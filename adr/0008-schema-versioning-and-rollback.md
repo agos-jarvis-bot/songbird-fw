@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-10-17 |
 | Deciders | Songbird team |
 | Related | R-019, R-020.2, R-021, R-023.3, R-033.1, C-005; components.md (Config Manager, Reconciler, Updater) |
