@@ -22,7 +22,7 @@ The plan is **incremental** (each release adds end-to-end capability) and **iter
 
 | Constraint | Consequence for the plan |
 |---|---|
-| Team of **2 people**, part-time **⟨fill: hours/week each⟩** | Serial dependencies hurt; the plan keeps two parallel tracks (data plane / control plane) that meet at integration points. |
+| Team of **2 people**, part-time **2h/week each** | Serial dependencies hurt; the plan keeps two parallel tracks (data plane / control plane) that meet at integration points. |
 | **71 Must** requirements in the RA (v2.0.6) | Must = "release 1.0 is not viable without it". It is **not** the MVP scope. 1.0 is the fourth release of this plan. |
 | C-001 eBPF data plane, C-004 Go + C | The eBPF track carries the highest technical risk and starts first. |
 | C-005 YAML in Git is the source of truth | The validator and the schema are the first deliverable, because every other component consumes them. |
@@ -37,12 +37,12 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 
 ### 2.1 Overview
 
-| Release | Capability statement | Closes (RA IDs) | Target **⟨fill⟩** |
-|---|---|---|---|
-| **0.1 "Vertical slice"** | A Linux VM with Songbird installed forwards IPv4 between two interfaces as a *stateful*, YAML-configured firewall with SNAT/DNAT, managed only through the CLI, with flow events on stdout/file. | 41 requirements (39 M, 2 S), see §2.2 | |
-| **0.2 "Network appliance"** | Adds DHCP, DNS, NTP, the read-only Web UI with live traffic log and the first rule editor; still a dev VM image. | see §2.3 | |
-| **0.3 "Product"** | Immutable Hadron image with A/B updates, HTTPS management with authentication/audit, GitOps commit/push, setup wizard. First version someone else can install. | see §2.3 | |
-| **1.0 "Must complete"** | All remaining Must requirements (FQDN and MAC Addresses in Policies, GDPR masking, performance targets met on the reference platform) plus the Should items the team selects. | all remaining M + selected S | |
+| Release | Capability statement | Closes (RA IDs) |
+|---|---|---|
+| **0.1 "Vertical slice"** | A Linux VM with Songbird installed forwards IPv4 between two interfaces as a *stateful*, YAML-configured firewall with SNAT/DNAT, managed only through the CLI, with flow events on stdout/file. | 41 requirements (39 M, 2 S), see §2.2 |
+| **0.2 "Network appliance"** | Adds DHCP, DNS, NTP, the read-only Web UI with live traffic log and the first rule editor; still a dev VM image. | see §2.3 |
+| **0.3 "Product"** | Immutable Hadron image with A/B updates, HTTPS management with authentication/audit, GitOps commit/push, setup wizard. First version someone else can install. | see §2.3 |
+| **1.0 "Must complete"** | All remaining Must requirements (FQDN and MAC Addresses in Policies, GDPR masking, performance targets met on the reference platform) plus the Should items the team selects. | all remaining M + selected S |
 
 ### 2.2 MVP 0.1 — scope decision
 
@@ -101,7 +101,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 
 ## 3. Milestones for 0.1
 
-Milestones are gates, each with a deliverable that is reviewed in a PR. Estimates are **effort** in person-days (pd) for people already familiar with Go and the Linux network stack; calendar dates follow from availability **⟨fill⟩**.
+Milestones are gates, each with a deliverable that is reviewed in a PR. Estimates are **effort** in person-days (pd) for people already familiar with Go and the Linux network stack; calendar dates follow from availability.
 
 | # | Milestone | Deliverables | Exit gate | Effort (pd) |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 
 **Parallelism**: M1 and M2 start together (one person each); M3 depends on M1 and on M2's map layout; M4 depends on M2+M3; M5 integrates. Critical path: M0 → M2 → M4 → M5.
 
-**Sanity check ⟨fill⟩**: at 2 × *h* hours/week, 0.1 takes roughly `(75 × 8) / (2 × h)` weeks — e.g. 30 weeks at 10 h/week each, 15 weeks at 20 h/week each. If that is too long, the lever is scope (drop VLAN or DNAT port translation from 0.1), **not** quality gates.
+**Sanity check**: at 2 × 2 hours/week, 0.1 takes roughly 150 weeks — e.g. 30 weeks at 10 h/week each, 15 weeks at 20 h/week each. If that is too long, the lever is scope (drop VLAN or DNAT port translation from 0.1), **not** quality gates.
 
 ---
 
@@ -193,14 +193,14 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 
 Two people, so roles are *hats*, not positions; every artifact has one owner and one reviewer, never the same person.
 
-| Hat | Responsibilities | Owner ⟨fill⟩ |
+| Hat | Responsibilities | Owner |
 |---|---|---|
-| Product / requirements | RA ownership, priority decisions, acceptance of releases | |
-| Architect | ADRs, architecture docs, cross-track consistency | |
-| Data-plane lead | WBS 3, benchmark | |
-| Control-plane lead | WBS 2, 4 | |
-| Verification | WBS 5, traceability matrix, CI health | |
-| Release manager | WBS 6, tagging, CHANGELOG | |
+| Product / requirements | RA ownership, priority decisions, acceptance of releases | thelooser09 |
+| Architect | ADRs, architecture docs, cross-track consistency | Gu35t09 |
+| Data-plane lead | WBS 3, benchmark | thelooser09 |
+| Control-plane lead | WBS 2, 4 | Gu35t09 |
+| Verification | WBS 5, traceability matrix, CI health | thelooser09 |
+| Release manager | WBS 6, tagging, CHANGELOG | Gu35t09 |
 
 Rule: **nothing merges without a review by the other person.** For a two-person team this is the whole quality system; it is non-negotiable even for docs.
 
