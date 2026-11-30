@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-10-17 |
 | Deciders | Songbird team |
 | Related | C-001, R-045, R-045.1, R-045.2, R-023; RA open issue #3; dataplane.md §9; dataplane v2 open question 2 |
