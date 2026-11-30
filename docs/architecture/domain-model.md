@@ -557,7 +557,6 @@ Decisions of 2026-10-19 that the schema does not reflect yet. The schema is main
 ## Open questions
 
 - **DHCP server**: keep it in the Interface (`dhcp`) or move it to SystemServices with the DNS and NTP servers (RA open issue #13).
-- **`sourcePort`** in ProtocolEntry exists in the schema but not in the Data Plane classifier: keep it (and add a dimension) or drop it.
 - **InterfaceAddresses name**: a format that cannot collide with user names, e.g. a reference syntax such as `lan1:addresses` (needs a schema extension, since `:` is not allowed in names).
 - **DnsService details**: forwarder/recursor settings (R-018), local names (R-018.2) and failover (R-034) still to be modelled.
 - **Still to model**: User and Role (R-043), Repository (R-021), notifications (R-030), TLS/ACME (R-038), HA (R-023).
