@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed (R-053 accepted in RA 2.0.6) |
+| Status | Accepted (R-053 accepted in RA 2.0.6) |
 | Date | 2026-10-17 |
 | Deciders | Songbird team |
 | Related | R-053, R-018.5, R-033; dataplane.md §5; dataplane v2 open question 4 |
