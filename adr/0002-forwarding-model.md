@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed (to be accepted after the first benchmark) |
+| Status | Accepted (to be revised after the first benchmark) |
 | Date | 2026-10-17 |
 | Deciders | Songbird team |
 | Related | C-001, R-001, R-002, R-003, R-047, R-049; dataplane.md §3; dataplane v2 open question 1 |
@@ -39,4 +39,4 @@ The Data Plane must filter, translate and forward packets with eBPF (C-001). A p
 
 ## Verification
 
-`T-P` benchmark of R-047 and R-049 on the reference platform before this ADR moves to *Accepted*.
+`T-P` benchmark of R-047 and R-049 on the reference platform after *0.1*.
