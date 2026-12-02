@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.1-draft (v0, milestone M0) |
+| **Version** | 0.1.2-draft (v0, milestone M0) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -96,11 +96,14 @@ The matrix is **generated**, never edited by hand: a CI job (`matrix`) scans the
 | Env | What | Used by | Status |
 |---|---|---|---|
 | **CI-fast** | GitHub `ubuntu-latest`, unprivileged Go toolchain, `golangci-lint`, corpus | L1 (non-BPF), L5/L6 CI parts | Active (schema-validate workflow) |
-| **CI-bpf** | Runner with CAP_BPF/root for `PROG_TEST_RUN` and L2 netns. GitHub-hosted with `sudo`, or self-hosted on Agos' Proxmox | L1 (BPF), L2 | **Open — plan decision #7, needed by M1** |
-| **Bench** | Reference platform (C-003): bare metal or pinned VM, TRex/pktgen, kernel per ADR-0013 | L4 | Pending ADR-0007/0013; needed by M5 |
+| **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships (7.0 on 2026-12-01), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Decided — ADR-0019; live from M1 |
+| **CI-target** | Scheduled job on `main`: the CI-bpf suites in a nested VM (virtme-ng, `--disable-microvm`) booting the current Debian 13 kernel package, the 0.1 target of ADR-0013 | L1 (BPF), L2, nightly | Decided — ADR-0019; created with the first L2 suite (M2-05); removed when the 0.1 target changes |
+| **Bench** | Reference platform (C-003) in the Proxmox lab: bare metal or pinned VM with PCIe passthrough, TRex/pktgen, kernel per ADR-0013. Self-hosted runner, triggered manually or on schedule on `main` only, never by pull requests (ADR-0019) | L4 | Pending ADR-0007/0013; needed by M5 |
 | **VM lab** | Packer-built VM of the appliance image; Playwright | L3 | 0.3 |
 
-Environment prerequisites are code: a `test/env` check runs first in every job and fails fast with the missing capability named (kernel version ≥ 6.6 per ADR-0013, CAP_BPF, `iproute2`, TRex).
+Environment prerequisites are code: a `test/env` check runs first in every job and fails fast with the missing capability named (kernel version ≥ 6.6 per ADR-0013, CAP_BPF, `iproute2`, TRex). It also prints the kernel release in the job log and summary, because the CI-bpf kernel follows GitHub's runner image (ADR-0019).
+
+No performance number comes from CI-fast, CI-bpf or CI-target: hosted machines are not homogeneous (the spike for ADR-0019 measured the same XDP test-run at 9 and 41 ns per packet in one run). T-P results come from Bench only.
 
 ---
 
@@ -152,12 +155,12 @@ S3's fuzz and S5's PMTUD are the two suites most likely to surface design bugs; 
 
 | Milestone | Test work besides the suites |
 |---|---|
-| M0 | This plan reviewed; netns helper designed; CI-bpf runner chosen (plan decision #7) |
-| M1 | S1 in CI; matrix job live (annotations parsed, even if mostly `uncovered`) |
-| M2 | S2–S5; fuzz equivalence running nightly if too slow for per-PR |
+| M0 | This plan reviewed; netns helper designed |
+| M1 | S1 in CI; matrix job live (annotations parsed, even if mostly `uncovered`); CI-bpf workflow with the `test/env` preflight (ADR-0019) |
+| M2 | S2–S5; fuzz equivalence running nightly if too slow for per-PR; CI-target nightly job with the first L2 suite |
 | M3 | S7 |
 | M4 | S6 |
-| M5 | S8; release gate §7 enforced on the tag |
+| M5 | S8 on the Bench self-hosted runner; release gate §7 enforced on the tag |
 
 The person who ships a feature writes its tests; the other person reviews both. The matrix is the single source of truth for "are we done".
 
@@ -167,7 +170,7 @@ The person who ships a feature writes its tests; the other person reviews both. 
 
 | # | Item | Needed by |
 |---|---|---|
-| 1 | CI-bpf runner choice (GitHub-hosted sudo vs self-hosted Proxmox) — plan decision #7 | M1 |
+| 1 | ~~CI-bpf runner choice (GitHub-hosted sudo vs self-hosted Proxmox) — plan decision #7~~ Resolved by ADR-0019 (2026-12-02) | M1 |
 | 2 | Reference platform + kernel (ADR-0007, ADR-0013) | M5 |
 | 3 | Fuzz budget: per-PR subset vs nightly full run | M2 |
 | 4 | Traceability publication target: generated markdown vs docs site | M1 |
@@ -180,3 +183,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 |---|---|---|---|
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | v0 for milestone M0: levels, test-ID convention, traceability matrix, environments, 0.1 suites S1–S8, entry/exit criteria, defect rules, calendar. |
 | 0.1.1-draft | 2026-10-23 | Hermes (for team review) | Review fixes: added the FWD area (used by suite S5); matrix enforcement now ramps (red from M1, uncovered Must blocking from M5), removing the contradiction with the M1 "mostly uncovered" state; `test/env` kernel floor tied to ADR-0013. |
+| 0.1.2-draft | 2026-12-02 | Claude (for team review) | ADR-0019 (#38): CI-bpf defined as GitHub-hosted with `sudo`; new CI-target nightly environment (Debian 13 kernel in a nested VM); Bench on a self-hosted Proxmox runner, never on pull requests; `test/env` records the kernel release; no performance numbers from hosted runners; §9 calendar updated; open item 1 closed. |
