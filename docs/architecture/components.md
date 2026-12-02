@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.2-draft |
+| Version | 0.2.1-draft (2026-12-02: CLI and local socket, ADR-0020) |
 | Inputs | Requirements Analysis v2.0.3-draft, Domain Model v0.7-draft, `dataplane.md`; the loop itself is detailed in `reconciliation.md` |
 | Scope | Components, responsibilities, interfaces, dependency rules, requirement traceability |
 | Not covered here | Deployment on Hadron (separate `deployment.md`), internal design of the eBPF Data Plane (`dataplane.md`) |
@@ -87,7 +87,7 @@ flowchart LR
 | Component | Responsibility (one sentence) | Does **not** | Offers | Uses | Phase |
 |---|---|---|---|---|---|
 | **Web UI** | Lets an administrator view and edit configuration and status in a browser. | Hold state or talk to anything but the API. | — (browser UI) | REST API | 0.1 |
-| **CLI** | Provides command-line access, including `songbird validate <dir>`. | Apply configuration to a running system. | `songbird` commands | REST API; Validator (for `validate`) | 0.1 |
+| **CLI** | Provides command-line access, including `songbird validate <dir>`. | Write the repository or drive the subsystems itself: `apply` asks the daemon (ADR-0020). | `songbird` commands | Local API on a Unix socket in 0.1 (ADR-0020), the same routes as the REST API; Validator (for `validate`) | 0.1 |
 | **API Server** | Exposes the HTTPS API, authenticates requests and turns edits into commits. | Call drivers or the Data Plane; hold configuration. | REST API | Auth, Config Manager, Validator (pre-check), Observer, Updater | 0.1 |
 | **Auth** | Owns Users, Roles, sessions, TOTP and login lockout. | Decide what a Role may do on a given resource (the API does, from the Role's permissions). | `Authenticate`, `Authorize`, session tokens | Config Manager (Users/Roles are configuration), Audit Log | 0.1 |
 | **Config Manager** | Reads and writes the desired state in the local Git repository (one commit per saved change), creates the factory-default configuration on first boot, and encrypts secrets at rest. | Validate semantics, apply anything, talk to the remote. | `ConfigStore` | Git repository, Audit Log | 0.1 |
@@ -142,7 +142,7 @@ Informal contracts. Signatures belong to the Detailed Design.
 
 These rules are what makes the component view checkable. They should be enforced in CI (e.g. Go `internal` packages and an import linter).
 
-1. Web UI and CLI depend only on the REST API. The single exception is `songbird validate`, which links the Validator directly so it runs without an appliance.
+1. Web UI and CLI depend only on the REST API. The single exception is `songbird validate`, which links the Validator directly so it runs without an appliance. In 0.1, before the REST API exists, the CLI reaches the same routes through the local Unix socket (ADR-0020).
 2. The API Server never calls drivers, services or the Data Plane. It **writes** through the Config Manager and **reads** status through the Observer.
 3. Validator and Compiler are pure: no I/O, no clock, no global state.
 4. Only the Applier calls `Driver.Commit`. Only the Reconciler calls the Applier.
