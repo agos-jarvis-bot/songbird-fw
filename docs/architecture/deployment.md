@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | Deployment view |
-| **Version** | 0.1.0-draft (release 0.1 only) |
+| **Version** | 0.1.1-draft (release 0.1 only) |
 | **Status** | Draft for team review |
 | **Inputs** | Project Plan §2.2, §3; ADR-0013 (kernel floor, proposed); ADR-0015 (single Go binary); ADR-0016 (embedded BPF); ADR-0017 (Hadron, deferred to 0.3); C-004; R-031, R-033.1, R-038 |
 
@@ -45,9 +45,9 @@ Upgrade in 0.1: `apt install ./songbird_<new>.deb` → the unit restarts, the ne
 
 1. `systemd` runs `prestart` as root: mounts bpffs if needed, creates `/sys/fs/bpf/songbird`, hands it to the service user, loads the sysctl file.
 2. `songbird` starts; **preflight** (`test/env` rules, Test Plan §5): kernel ≥ 6.6, bpffs writable, CAP set present, `ip_forward` on. Failure → exit non-zero with the missing piece named; systemd logs it.
-3. Config Manager opens `/var/lib/songbird/config`. If the repository is missing or has no valid commit → **Initial Setup** (R-031): factory defaults are written (LAN `192.168.1.1/24` on the first non-WAN Interface with `allowAccess: ["https"]`), and the wizard is served **only on Interfaces with HTTPS management enabled** (R-031.1, R-056) until the first commit exists.
+3. Config Manager opens `/var/lib/songbird/config`. If the repository is missing or has no valid commit: in **0.1** the behaviour is decided in issue #41 (first configuration without locking SSH out). **From 0.3**, **Initial Setup** (R-031): factory defaults are written (LAN `192.168.1.1/24` on the first non-WAN Interface with `allowAccess: ["https"]`), and the wizard is served **only on Interfaces with HTTPS management enabled** (R-031.1, R-056) until the first commit exists.
 4. Reconciler: read HEAD → validate (schema + semantic rules; a corrupt tree never applies, R-020.3) → compile → apply atomically (R-020.6) → status. On restart after a crash it re-attaches to the pinned maps instead of reloading (R-033.1).
-5. API/UI listens on the configured HTTPS port (R-038; default 443 in production, the example configuration shows 8443) with HTTP→HTTPS redirect (R-038.1). Authentication is required for everything except `/health` and the login form (R-043).
+5. **From 0.2/0.3** (none of this exists in 0.1, which is CLI-only): API/UI listens on the configured HTTPS port (R-038; default 443 in production, the example configuration shows 8443) with HTTP→HTTPS redirect (R-038.1). Authentication is required for everything except `/health` and the login form (R-043).
 
 ## 4. The systemd unit (as shipped)
 
@@ -99,7 +99,7 @@ Notes:
 Songbird manages **only the Interfaces named in its configuration**: addresses, VLAN sub-interfaces, static routes (R-001.5), sysctls on those Interfaces, `rxvlan` offload (ADR-0013). Everything else on the host is left untouched. Two practical consequences for the stock VM:
 
 - Do **not** let netplan/networkd configure the Interfaces Songbird owns: the install docs ship a netplan snippet that marks them `unmanaged`. (The full "who owns the network configuration" decision is a candidate ADR in `docs/architecture/README.md`; 0.1's answer is: Songbird owns what its YAML names.)
-- Out-of-band access: keep the hypervisor console reachable. A bad first Apply can lock SSH out of the managed Interfaces; console access is the 0.1 recovery path (R-031's wizard listens on the LAN Interface).
+- Out-of-band access: keep the hypervisor console reachable. A bad first Apply can lock SSH out of the managed Interfaces; console access is the 0.1 recovery path (the R-031 wizard arrives in 0.3).
 
 ## 6. Hypervisor notes (Proxmox reference lab)
 
@@ -112,17 +112,21 @@ Songbird manages **only the Interfaces named in its configuration**: addresses, 
 
 ## 7. Quick start (0.1, as it will appear in the README)
 
+0.1 is managed only through the CLI (Project Plan §2.2): no wizard, no Web UI, no `/health` endpoint. Command names follow Project Plan M3; their exact syntax is set by the control-plane detailed design (M1).
+
 ```bash
 # Debian 13 VM, 2 NICs (wan on ens18, lan on ens19), console reachable
 curl -LO https://github.com/songbird-fw/songbird-fw/releases/download/v0.1.0/songbird_0.1.0_amd64.deb
 sudo apt install ./songbird_0.1.0_amd64.deb
 sudo systemctl enable --now songbird
 systemctl status songbird          # preflight must pass (kernel, caps, bpffs)
-# from a host on the LAN:
-xdg-open https://192.168.1.1       # wizard (R-031) → first admin, WAN/LAN → first commit
+# commit the configuration (one object per file) to /var/lib/songbird/config, then:
+sudo songbird validate /var/lib/songbird/config   # R-052
+sudo songbird apply                               # atomic apply, R-020.6
+sudo songbird status
 ```
 
-Verification right after install: `songbird validate /var/lib/songbird/config` (R-052) and `curl -k https://<lan-ip>/health` (R-032).
+How the first configuration reaches the VM without locking SSH out (nothing is enabled by default, R-056) is decided in issue #41; until then, keep the hypervisor console reachable (§5).
 
 ## 8. Explicitly not part of 0.1 deployment
 
@@ -135,3 +139,4 @@ Immutable rootfs, A/B partitions and rollback boot (R-019, ADR-0017 → 0.3); TP
 | Version | Date | Author | Summary |
 |---|---|---|---|
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | 0.1 deployment view: Debian 13 VM target, package layout, hardened systemd unit with prestart helper, boot/preflight/reconcile sequence, network ownership interim, Proxmox notes, quick start, 0.3 deferrals. |
+| 0.1.1-draft | 2026-12-02 | Claude (for team review) | Aligned with the 0.1 scope of the Project Plan: the quick start (§7) uses the CLI only (no wizard, Web UI or `/health`); §3 steps 3 and 5 marked as 0.2/0.3 behaviour, with the 0.1 first-configuration case pointing to issue #41; §5 no longer cites the wizard as 0.1 recovery. |

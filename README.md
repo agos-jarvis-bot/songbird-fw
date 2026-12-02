@@ -28,7 +28,7 @@ Planned (see project plan §10): `cmd/`, `internal/`, `bpf/`, `ui/`, `test/`, `i
 ```bash
 cd schema
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python validate.py examples/valid      # 43 objects, 0 errors
+.venv/bin/python validate.py examples/valid      # 57 objects, 0 errors
 ```
 
 ## License
