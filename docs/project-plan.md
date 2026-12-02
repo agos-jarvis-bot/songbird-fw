@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.2-draft |
+| **Version** | 0.2.3-draft |
 | **Status** | Draft for team decision |
-| **Inputs** | RA v2.0.6, architecture docs (domain model v0.7), ADR-0001…0018, YAML schema v1alpha1, prototypes |
+| **Inputs** | RA v2.0.6, architecture docs (domain model v0.7), ADR-0001…0019, YAML schema v1alpha1, prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
 
 > Items marked **⟨decide⟩** need a team decision before the plan is baselined. Items marked **⟨fill⟩** need numbers only the team has (availability, dates).
@@ -166,7 +166,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 
 ## 5. Architecture decisions to record before coding (M0)
 
-`adr/` holds ADR-0001…0018. ADR-0011, 0012 and 0015…0018 were written in M0 (#31, #34); ADR-0013 is written and *Proposed*. M0 consists of moving the remaining *Proposed* ones to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them.
+`adr/` holds ADR-0001…0019. ADR-0011, 0012 and 0015…0018 were written in M0 (#31, #34); ADR-0013 is written and *Proposed*. M0 consists of moving the remaining *Proposed* ones to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them.
 
 | ADR | Decision | Status today | M0 action |
 |---|---|---|---|
@@ -188,6 +188,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | 0016 | eBPF programs are managed with cilium/ebpf and generated with bpf2go | Accepted (retroactive) | — |
 | 0017 | Hadron (Kairos) is the appliance operating system | Proposed (verification ongoing) | Accept after spike 7.1 |
 | 0018 | Configuration objects follow the Kubernetes resource shape | Accepted (retroactive) | — |
+| **0019** | Privileged tests on GitHub-hosted runners; benchmarks on the Proxmox lab; Debian 13 kernel checked nightly | Accepted (#38) | — |
 
 ## 6. Roles and responsibilities
 
@@ -250,7 +251,7 @@ The Test Plan is produced as **v0 at M0** (methods below, infrastructure, enviro
 | Method | Infrastructure | Lives in |
 |---|---|---|
 | T-U | `go test`; `PROG_TEST_RUN` with gopacket-built packets; corpus for the validator | `*_test.go`, `testdata/` |
-| T-I | netns + veth topologies created by a Go test helper; runs on a privileged CI runner (self-hosted or GitHub `ubuntu-latest` with `sudo`) | `test/integration/` |
+| T-I | netns + veth topologies created by a Go test helper; runs as root on a GitHub-hosted runner, plus a nightly run on the Debian 13 kernel in a nested VM (ADR-0019) | `test/integration/` |
 | T-S | VM-based (0.3+), browser automation (Playwright) for the UI (0.2+) | `test/system/` |
 | T-P | pktgen in netns for CI smoke; TRex on the reference platform for release numbers | `test/bench/` |
 | I / A | Review checklists attached to PR templates | `.github/PULL_REQUEST_TEMPLATE.md` |
@@ -288,7 +289,6 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 4 | Reference platform (ADR-0007) and numeric performance targets. | M2 → M5 | #7 |
 | 5 | Minimum kernel: 6.6 (TCX, bpf_link for TC) vs 5.15 LTS (clsact fallback) (ADR-0013); Debian 12 ships 6.1, Debian 13 ships 6.12. | ADR-0013 written and *Proposed* (6.6 + TCX); closes when it is accepted after spike 7.1. | #31 |
 | 6 | 0.1 packaging target: Debian 13 `.deb` vs tarball + systemd unit only. | M5 | #37 |
-| 7 | CI runner for privileged netns tests: GitHub-hosted with sudo vs self-hosted (Agos' Proxmox). | M1 | #38 |
 | 8 | Management access to the 0.1 appliance without locking out SSH (R-056). | M2 | #41 |
 
 ### Resolved
@@ -297,6 +297,7 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 |---|---|---|
 | 1 | Accept RA proposals R-045…R-054 and R-059. | RA 2.0.6 (2026-10-21): R-045, R-050…R-054, R-059 accepted, R-052 promoted to Must; R-047…R-049 deferred until the benchmark (#6). |
 | 3 | Monorepo (ADR-0011). | Implemented: `songbird-fw` imported, old repos archived; recorded retroactively in ADR-0011. |
+| 7 | CI runner for privileged netns tests (#38). | ADR-0019 (2026-12-02): GitHub-hosted with `sudo` on every PR (kernel follows the runner image, 7.0 today); nightly job on the Debian 13 kernel in a nested VM while 0.1 targets Debian 13; benchmarks on a self-hosted Proxmox runner, never on pull requests. Decided after a spike that measured both hosted options. |
 
 ---
 
@@ -308,3 +309,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.0-draft | 2026-10-21 | Claude (for team review) | Aligned with RA 2.0.6 (#40). IPv6 (incl. NAT64/DNS64, DHCPv6-PD) moved from 0.2/1.0 to post-1.0 candidates. Must requirements missing from every release assigned: R-001.5, R-002.1, R-010.1, R-012.1, R-012.4, R-020.7, R-046.1, R-056, R-057 to 0.1; R-017.5, R-017.6, R-046.3, R-058 to 0.2; R-012.2, R-012.3 to 1.0. Should items placed: R-002.2, R-046.2 in 0.1, R-059 in 0.2; R-050 and R-012.5 not tied to a release. Counts fixed (0.1 = 41 requirements, 71 Must in the RA). M0 gate no longer requires ADR-0002/0006/0007 to be final; ADR-0010 shown as Accepted; risk R7 cites ADR-0010; monorepo described as done; M3 uses effective Policy lists (DM-42); exit criterion 1 refers to the corpus instead of fixed counts. Open decisions linked to their issues; 1 and 3 resolved. |
 | 0.2.1-draft | 2026-10-21 | Hermes (for team review) | Milestones carry detailed-design deliverables (issue #42): Test Plan v0 + data-plane detailed design at M0, control-plane detailed design at M1, REST API design at M5; "detailed design before code" rule made explicit; totals adjusted. |
 | 0.2.2-draft | 2026-10-23 | Hermes (for team review) | Aligned with the ADRs written in M0: inputs list ADR-0001…0018; §5 table shows ADR-0011/0012 Accepted, ADR-0013 Proposed, ADR-0015…0018 added; open decision #5 points to ADR-0013; decision #3 points to ADR-0011. |
+| 0.2.3-draft | 2026-12-02 | Claude (for team review) | Decision 7 resolved by ADR-0019 (#38); inputs and §5 list ADR-0019; §9 T-I row names the GitHub-hosted runner and the nightly Debian 13 run. |
