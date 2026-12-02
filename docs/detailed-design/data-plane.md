@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.1-draft (milestone M0 deliverable) |
+| **Version** | 0.1.2-draft (milestone M0 deliverable) |
 | **Status** | Draft for team review |
 | **Codes against** | `docs/architecture/dataplane.md` v3.3 (design and rationale — **not** repeated here) |
 | **Decisions** | ADR-0002 (forwarding model), ADR-0003 (own conntrack), ADR-0004 (policy change), ADR-0005 (fragments), ADR-0006 (capacity limits), ADR-0010 (DNAT in Policy) |
@@ -68,6 +68,7 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`events_lost`, `snat_exhausted`, …) | no |
 | `events` | RINGBUF | — | `struct flow_event` | 8 MiB (ADR-0006) | no |
 | `gen_ctl` | ARRAY | `__u32 0` | `{__u32 active_gen; __u32 gen_seq}` | 1 | no |
+| `gen_header` | ARRAY | `__u32 slot` (0, 1) | `{__u32 gen; __u32 plan_version; __u8 commit_id[32]; __u8 section_hash[32]; __u64 applied_ns}` (80 B): `dataplane.md` §8 plus the hash of the compiled section, written before the flip; read by the Control Plane after a restart (control-plane DD §5.4) | 2 | no |
 | `gen_maps` | ARRAY_OF_MAPS | `__u32 slot` | inner-map fd | 2 | — |
 | `tail_calls` | PROG_ARRAY | `__u32 slot` | prog fd | 4 | no |
 
@@ -274,3 +275,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 |---|---|---|---|
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | v0 for M0: program/map inventory, wire structs, constants, generation-swap protocol, CT FSM, classifier mechanics, NAT detail, events and rate limiting, drop-reason enum, M2/M4 task breakdown mapped to Test Plan suites. |
 | 0.1.1-draft | 2026-10-23 | Hermes (for team review) | Review fixes: `ct_entry` realigned to dataplane.md §9 (adds `policy_gen` and `peer`, 96 B, no implicit padding); `flow_event` 80 B with `policy_gen`; `sb_meta` widened to 32 B to carry the DNAT target; staleness test uses `policy_gen`, not `rule_idx` (ADR-0004); attach choice aligned with ADR-0013. |
+| 0.1.2-draft | 2026-12-02 | Claude (for team review) | `gen_header` map added to §2 (per-slot header of `dataplane.md` §8 with the hash of the compiled section), needed by the Control Plane to detect the applied state after a restart (control-plane DD §5.4, issue #60). |

@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.0-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.1-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
-| **Codes against** | `docs/architecture/components.md` v0.2 and `docs/architecture/reconciliation.md` v0.1 (components, contracts and rationale — **not** repeated here) |
+| **Codes against** | `docs/architecture/components.md` v0.2.1 and `docs/architecture/reconciliation.md` v0.1 (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | ADR-0001 (YAML in Git), ADR-0008 (schema versioning), ADR-0012 (canonical YAML), ADR-0015 (Go), ADR-0016 (cilium/ebpf), ADR-0018 (Kubernetes-style objects), ADR-0019 (CI runners), ADR-0020 (local API on a Unix socket) |
 | **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-052; C-004, C-005 |
-| **Tested by** | Test Plan suites S1 (VALID), S7 (CFG); unit tests of Reconciler and Applier with fakes (`reconciliation.md` §12) |
-| **Built in** | M1 (§3, §4, §6 Validator, §8 `validate`), M3 (everything else) |
+| **Tested by** | Test Plan suites S1 (VALID), S3 (CLASS, reference classifier), S7 (CFG); unit tests of Reconciler and Applier with fakes (`reconciliation.md` §12) |
+| **Built in** | M1 (§3, §4, §5.2 Validator, §8 `validate`), M2 (classifier bitmaps and reference classifier, `internal/compile/classify`, data-plane DD M2-03, suite S3), M3 (everything else) |
 
 Rule of thumb, as for the Data Plane: `components.md` and `reconciliation.md` answer *what and why*; this document answers *which package, which type, which signature*. If they disagree, this document wins for M1/M3 and the architecture document is updated in the same PR.
 
@@ -48,6 +48,7 @@ Signatures are written in Go and are binding for names, parameters and results. 
 | Config Manager commit queue (serialises writers) | `internal/configstore` | Whole process |
 | Reconciler loop | `internal/reconcile` | Whole process |
 | Network fact watcher (netlink subscription) | `internal/driver/network` | Whole process |
+| Physical-NIC watcher: attaches XDP/TCX to NICs that appear (`dataplane.md` §12) | `internal/driver/dataplane` | Whole process |
 | Ring-buffer reader and log writer | `internal/events` | Whole process |
 | systemd watchdog notifier | `cmd/songbird` | Whole process |
 
@@ -69,6 +70,7 @@ internal/
   configstore/           Config Manager: Git repository, commits, subscription, schema migration (ADR-0008)
   validate/              Validator: schema layer + semantic rules (§6)
   compile/               Compiler: tree + facts -> Plan (pure)
+  compile/classify/      classifier bitmaps and the reference Go classifier (M2, suite S3)
   plan/                  Plan, section types and runtime facts, shared by compile, apply and drivers (§5.3)
   reconcile/             Reconciler loop and status (§9)
   apply/                 Applier: phased transaction across drivers (§5.5)
@@ -79,10 +81,11 @@ internal/
   events/                Event Collector: ring buffer -> JSON-lines
   observe/               status aggregation
   errs/                  error kinds (§6)
+  preflight/             start-up checks of the daemon (deployment.md §3 step 2): kernel floor, caps, bpffs
 bpf/                     C sources and bpf2go output (detailed-design/data-plane.md §11, M2-01)
 schema/                  JSON Schema, corpus, validate.py (until retired, issue #65)
 test/
-  env/                   preflight (Test Plan §5, ADR-0019, issue #67)
+  env/                   CI preflight (Test Plan §5, ADR-0019, issue #67); reuses internal/preflight
   netns/                 netns topology helper (M2-05)
   integration/           L2 suites
 ```
@@ -96,8 +99,10 @@ test/
 | `driver/*` | `driver`, `plan`, `errs`, `diag` | `config`, `configstore`, `validate`, `compile`, other drivers |
 | `apply` | `driver`, `plan`, `errs` | `config`, `compile`, `reconcile` |
 | `reconcile` | `configstore`, `config`, `validate`, `compile`, `apply`, `plan`, `driver`, `diag`, `errs` | `api`, `cli` |
-| `api` | `configstore`, `config`, `validate`, `diag`, `reconcile` (status, wait), `observe`, `errs` | `apply`, `driver/*`, `compile` |
-| `cli` | `api/client`, `config`, `validate`, `diag` | everything else |
+| `api` | `configstore`, `config`, `validate`, `diag`, `observe` (status and wait), `errs` | `reconcile`, `apply`, `driver/*`, `compile` (dependency rule 2) |
+| `observe` | `reconcile`, `driver`, `plan`, `errs` | `api`, `configstore` |
+| `events` | `errs`; receives the ring-buffer map from `cmd/songbird` | `driver/*`, `config`, `api` |
+| `cli` | `api/client`, `config`, `validate`, `diag`, `errs` (kind names only) | everything else |
 
 Generated code (`config/v1alpha1`, `bpf2go` output) is never edited by hand; CI fails when it is out of date (issues #62, #67).
 
@@ -164,7 +169,7 @@ type Issue struct {
 }
 ```
 
-Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R-012.1) are **not** stored in the repository. `config` adds them when a Tree is loaded, so every consumer sees the same complete set; `export` never writes them.
+Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R-012.1) are **stored in the repository** like any other object, with `predefined: true`, as in `schema/examples/valid/`. The factory-default commit of the Config Manager writes them, `export` writes them, and the Validator rejects any change to them (`predefined-immutable`, `predefined-hex`). When a tree lacks one, `Load` injects it (`schema/README.md` design decision 1), so every consumer sees the complete set; the next export writes it out.
 
 ### 4.2 Loading
 
@@ -183,7 +188,6 @@ func Load(fsys fs.FS) (*Tree, []diag.Issue, error)
 
 ```go
 // Format returns the canonical files of a Tree: path -> bytes (ADR-0012).
-// The predefined objects are omitted.
 func Format(t *Tree) (map[string][]byte, error)
 ```
 
@@ -200,7 +204,8 @@ package configstore
 type Revision string
 
 type Change struct {
-    Base    Revision          // optimistic locking (R-021.5); empty = must be the first commit
+    Base    Revision          // revision the change was made from (R-021.5); required unless Force
+    Force   bool              // replace HEAD without merging; explicit, never the default
     Files   map[string][]byte // complete new tree, canonical files; 0.1 replaces the whole tree
     Author  Author            // from SO_PEERCRED in 0.1 (ADR-0020)
     Message string
@@ -211,15 +216,18 @@ type Author struct{ Name, Email string }
 type Store interface {
     Head(ctx context.Context) (Revision, error)
     Read(ctx context.Context, rev Revision) (*config.Tree, error)
-    // Commit records a change. It returns ErrConflict when Base is not HEAD and
-    // the change cannot be merged at file level (components.md, R-021.5).
+    // Commit records a change. When Base is HEAD the files are committed as they are.
+    // When Base is older, it merges at file level (components.md, R-021.5): the
+    // change Base->Files and the change Base->HEAD, deleted files included, touch
+    // different files -> one merged commit; they touch the same file -> *errs.Error with Kind Conflict,
+    // the current content of those files and the diff. Nothing is lost silently.
     Commit(ctx context.Context, c Change) (Revision, error)
     // Subscribe delivers every new HEAD; slow readers see only the latest (level-triggered).
     Subscribe() (<-chan Revision, func())
 }
 ```
 
-At start, before the Reconciler runs, the Config Manager runs the schema migration of ADR-0008. 0.1 has one schema version, so the step only checks that the repository is not newer than the binary.
+At start, before the Reconciler runs, the Config Manager runs the schema migration of ADR-0008. 0.1 has one schema version (M = N). A repository newer than the binary (M > N, e.g. after installing an older `.deb`) follows ADR-0008 point 4: a new commit restores the newest compatible revision.
 
 **Library**: `go-git` (ADR-0015). Commits are serialised by one goroutine (§2); the repository is never written by another process.
 
@@ -307,8 +315,16 @@ type Applied struct {
 
 type Driver interface {
     Subsystem() plan.Subsystem
-    // Applied reports what is running now; for the Data Plane it is read from the
-    // pinned generation header, so it survives a Control Plane restart (R-033.1).
+    // Start opens the subsystem at daemon start. The Dataplane Driver loads the embedded
+    // BPF objects or re-opens the pinned ones, attaches to every physical NIC and starts
+    // watching for new NICs; it never detaches on Close (deployment.md §4).
+    Start(ctx context.Context) error
+    Close() error
+    // Applied reports what is running now. The Data Plane reads it from the pinned
+    // gen_header of the active generation (detailed-design/data-plane.md §2), so it
+    // survives a Control Plane restart (R-033.1). The Network Driver keeps no
+    // persistent state: after a restart it reports nothing applied, and the
+    // Reconciler re-applies its section with the ensure semantics below.
     Applied(ctx context.Context) (Applied, error)
     // Begin checks a section and stages it with no visible effect.
     // A rejection here stops the apply before anything changes.
@@ -319,8 +335,8 @@ type Driver interface {
 type Tx interface {
     // Step performs this driver's work for a phase; drivers with nothing to do return nil.
     Step(ctx context.Context, p Phase) error
-    // Rollback undoes every step done so far, in reverse order.
-    Rollback(ctx context.Context) error
+    // Undo reverts this driver's work for one phase that Step completed.
+    Undo(ctx context.Context, p Phase) error
 }
 
 // FactSource is implemented by the Network Driver.
@@ -331,7 +347,17 @@ type FactSource interface {
 }
 ```
 
-The Dataplane Driver does in `Step(PhaseSwitch)` what `components.md` calls *Prepare* and *Commit*: it resolves names to ifindexes (which exist after `PhaseAdd`), fills the inactive generation, runs the self-check of `detailed-design/data-plane.md` §5 and flips `active_gen`. Its `Rollback` flips back.
+The Dataplane Driver does in `Step(PhaseSwitch)` what `components.md` calls *Prepare* and *Commit*: it resolves names to ifindexes (which exist after `PhaseAdd`), fills the inactive generation, runs the self-check of `detailed-design/data-plane.md` §5, writes that slot's `gen_header` (revision and section hash) and flips `active_gen`, incrementing `gen_seq`.
+
+Its `Undo(PhaseSwitch)`:
+
+- does nothing if the flip did not happen (failure in the self-check: `detailed-design/data-plane.md` §5 step 7);
+- flips back to the previous generation **and increments `gen_seq` again**, so that Flows accepted by the rejected generation are re-classified at their next packet (ADR-0004);
+- rebuilds the previous section into the inactive slot with the current ifindexes, then flips, when an Interface it references was recreated with a new ifindex.
+
+**Network steps are idempotent** ("ensure" semantics): an existing link, address or route with the requested attributes counts as success (`EEXIST` is not an error), so re-applying after a restart is safe.
+
+**The Dataplane section follows the Network section.** Ifindexes are not part of the compiled hash (VLANs created in `PhaseAdd` have none at compile time), so the Reconciler applies the Dataplane section whenever the Network section is applied, and after every fact-change trigger, even if its hash did not change.
 
 ### 5.5 Applier
 
@@ -346,11 +372,13 @@ type Result struct {
 
 // Apply runs Begin on every driver with a section, then the phases in order,
 // each phase across drivers in the fixed order network, dataplane, dhcp, dns.
-// On failure it rolls back the started transactions in reverse order.
+// It records every completed (driver, phase) step. On failure it calls Undo on
+// those steps in reverse order across drivers: a failed PhaseRemove is undone
+// (devices restored) before the Data Plane flips back.
 func Apply(ctx context.Context, drivers []driver.Driver, sections []plan.Section) Result
 ```
 
-A failed rollback returns `errs.Degraded` (§6); the Reconciler then follows `reconciliation.md` §6.4.
+A failed `Undo` returns `errs.Degraded` (§6); the Reconciler then follows `reconciliation.md` §6.4 (§9).
 
 ## 6. Error model
 
@@ -364,7 +392,7 @@ const (
     Deterministic                 // apply rejected for a reason that will not change by itself: retry on new commit or fact change
     Transient                     // apply failed for a reason that may go away: retry with backoff
     Conflict                      // commit base is not HEAD and cannot be merged (R-021.5)
-    Degraded                      // rollback failed: system in neither state (reconciliation.md §6.4)
+    Degraded                      // rollback failed, or repository unreadable (reconciliation.md §4 step 1, §6.4)
     Bug                           // a broken invariant, e.g. Compile failing on a valid tree
 )
 
@@ -377,7 +405,7 @@ type Error struct {
 }
 ```
 
-Drivers classify their own failures (a missing NIC is `Deterministic`, netlink `EBUSY` is `Transient`). Everything above passes `*errs.Error` through unchanged; the local API maps it to a status code (§7) and the CLI to an exit code (§8).
+Drivers classify their own failures (a missing NIC is `Deterministic`, netlink `EBUSY` is `Transient`). Everything above passes `*errs.Error` through unchanged; the local API maps it to a status code (§7) and the CLI to an exit code (§8). In JSON, `kind` is the lower-case name (`"invalid"`, `"deterministic"`, `"transient"`, `"conflict"`, `"degraded"`, `"bug"`).
 
 ## 7. Local API (ADR-0020)
 
@@ -386,10 +414,12 @@ Drivers classify their own failures (a missing NIC is `Deterministic`, netlink `
 | Route | Purpose | Success | Errors |
 |---|---|---|---|
 | `GET /v1/status` | `ReconcilerStatus` of `reconciliation.md` §9, plus per-driver applied revision and hash | `200` | — |
-| `GET /v1/config?rev=<rev>` | Export: canonical files of a revision (default `HEAD`), `ETag` = revision | `200` `{"revision", "files": {path: content}}` | `404` unknown revision |
-| `PUT /v1/config` | Apply: replace the whole configuration. Body `{"files": {path: content}}`, header `If-Match: <base revision>` (optional, recommended). Query `wait=<duration>` | `200` `{"revision", "result": "applied" \| "failed" \| "pending", "status"}` | `409` conflict (R-021.5); `412` base given and not `HEAD`; `422` validation issues, nothing committed |
+| `GET /v1/config?rev=<rev>` | Export: canonical files of a revision (default `HEAD`), `ETag: "<revision>"` | `200` `{"revision", "files": {path: content}}` | `404` unknown revision |
+| `PUT /v1/config` | Apply: replace the whole configuration. Body `{"files": {path: content}}`. Header `If-Match: "<base revision>"`, or query `force=true` to replace `HEAD` without merging. Query `wait=<duration>` | `200` `{"revision", "result": "applied" \| "failed" \| "pending", "supersededBy", "status"}` | `400` malformed body or base; `404` unknown base revision; `409` conflict (R-021.5) with the current files and the diff; `422` validation issues, nothing committed; `428` neither `If-Match` nor `force` |
 
-`PUT /v1/config` loads and validates the body first (the API-side validation of `components.md`): with a `diag.Error` issue it answers `422` with the issues and commits nothing. Otherwise the Config Manager commits, the handler waits for the Reconciler to finish that revision or for `wait` to expire, and reports `applied`, `failed` (rolled back, with the error) or `pending` (still reconciling). The default `wait` is issue #27; 0.1 uses 30 s.
+`PUT /v1/config` loads and validates the body first (the API-side validation of `components.md`): with a `diag.Error` issue it answers `422` with the issues and commits nothing. Otherwise the Config Manager commits, merging when the base is older than `HEAD` (§5.1). The handler then waits, through the Observer (`components.md` dependency rule 2), for the Reconciler to finish that revision or for `wait` to expire, and reports `applied`, `failed` (rolled back, with the error) or `pending` (still reconciling). Reconciliation always runs on the latest `HEAD` (§9): if a newer revision, which contains this one, is reconciled first, the result is that reconciliation's, with `supersededBy` set to its revision. The default `wait` is issue #27; 0.1 uses 30 s.
+
+**Socket ownership**: systemd creates `/run/songbird` (`RuntimeDirectory=songbird`, mode `0755`, so members of `songbird-admin` can reach the socket inside). After `bind`, the daemon sets the socket's group to `songbird-admin` and its mode to `0660`; the group must be in the unit's `SupplementaryGroups=` for the daemon to be allowed to.
 
 Errors use one body shape: `{"kind", "step", "subsystem", "message", "issues": [...]}`, the JSON form of `errs.Error`.
 
@@ -413,7 +443,7 @@ sequenceDiagram
 
     Admin->>CLI: songbird apply ./config
     CLI->>CLI: Load + Format (canonical files, §4)
-    CLI->>API: PUT /v1/config, If-Match: base revision
+    CLI->>API: PUT /v1/config, If-Match: base from export (or force)
     API->>VAL: Validate(tree)
     alt Error issues
         VAL-->>API: issues
@@ -421,14 +451,14 @@ sequenceDiagram
         CLI-->>Admin: file:line: rule: message, exit 1
     end
     API->>CFG: Commit(files, base, author from SO_PEERCRED)
-    alt base is not HEAD and cannot be merged
-        CFG-->>API: conflict
-        API-->>CLI: 409 / 412
+    alt base is older than HEAD and the same file changed on both sides
+        CFG-->>API: conflict: current files and diff
+        API-->>CLI: 409
         CLI-->>Admin: exit 6
     end
     CFG-->>API: new revision
     CFG--)REC: new HEAD (subscription)
-    API->>REC: WaitFor(revision, wait)
+    API->>REC: WaitFor(revision, wait), through the Observer
     REC->>CFG: Read(HEAD)
     REC->>VAL: Validate(tree)
     REC->>CMP: Compile(tree, facts, revision)
@@ -441,8 +471,9 @@ sequenceDiagram
     APP->>DP: Step(PhaseSwitch): fill inactive generation, self-check, flip
     APP->>NET: Step(PhaseRemove): delete what is no longer configured
     alt a Step fails
-        APP->>DP: Rollback (flip back)
-        APP->>NET: Rollback (inverse operations)
+        APP->>NET: Undo(PhaseRemove): restore removed devices
+        APP->>DP: Undo(PhaseSwitch): flip back, gen_seq++
+        APP->>NET: Undo(PhaseAdd): remove what was added
         APP-->>REC: rolled back, first error
         REC-->>API: status failed
         API-->>CLI: 200, result "failed" + error
@@ -462,12 +493,14 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 | Command | Daemon needed | Does |
 |---|---|---|
 | `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: message (path)`; R-052 |
-| `songbird apply <dir> [--wait 30s] [--base <rev>]` | Yes | Load `<dir>`, `PUT /v1/config`, print the result |
+| `songbird apply <dir> [--wait 30s] [--base <rev>] [--force]` | Yes | Load `<dir>`, `PUT /v1/config` with the base read from `<dir>/.songbird/base` (written by `export`), or `--base`, or `--force`; print the result |
 | `songbird status [--json]` | Yes | `GET /v1/status` |
-| `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` (R-020.1, R-020.7) |
+| `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` and the revision into `<dir>/.songbird/base` (R-020.1, R-020.7) |
 | `songbird serve` | — | Run the daemon (§2); used by the systemd unit only |
 
-`apply` sends the canonical form of `<dir>` (`Format(Load(dir))`), so the repository only ever receives canonical files whatever layout the user keeps (ADR-0012 point 3).
+`apply` sends the canonical form of `<dir>` (`Format(Load(dir))`), so the repository only ever receives canonical files whatever layout the user keeps (ADR-0012 point 3). The usual cycle is `export` → edit → `validate` → `apply`: the base travels with the directory, so a concurrent change is merged or reported, never overwritten (R-021.5).
+
+The commit author is the caller's uid (ADR-0020). Members of `songbird-admin` run the CLI **without `sudo`**; with `sudo` every commit is authored by root.
 
 **Exit codes**, stable for scripts and CI:
 
@@ -475,12 +508,15 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 |---|---|
 | 0 | Success (for `validate`: no `diag.Error` issue; warnings allowed) |
 | 1 | Configuration invalid (`Invalid`, or `422`) |
-| 2 | Usage error |
+| 2 | Usage error, including `400`, `404` (unknown revision) and `428` (no base: run `export` first, or pass `--base` or `--force`) |
 | 3 | Daemon unreachable (socket missing or permission denied) |
 | 4 | Apply failed and rolled back (`failed`) |
 | 5 | Committed, not applied within `--wait` (`pending`) |
-| 6 | Conflict (`409`/`412`) |
-| 7 | System degraded (rollback failed) |
+| 6 | Conflict (`409`): the message lists the files changed on both sides |
+| 7 | System degraded (rollback failed, or repository unreadable) |
+| 8 | Internal error (`500`, kind `bug`) |
+
+When `supersededBy` is set, the exit code is that of the newer revision's result, and the CLI says which revision was applied.
 
 ## 9. Reconciler
 
@@ -490,7 +526,7 @@ Implements `reconciliation.md` as one goroutine.
 - **Steps** read → validate → compile → diff (section hashes against `Driver.Applied`) → apply → status, as in §4 there.
 - **Backoff** for `Transient`: 1 s doubling to 60 s; reset on success or new revision.
 - **Resync**: every 5 min (issue #25 may change it).
-- **Last known good**: the revision of the last successful apply, written atomically to `/var/lib/songbird/data/last-known-good`. At start, if `HEAD` fails, the Reconciler applies that revision's tree without committing (§7 there).
+- **Last known good**: the revision of the last successful apply, written atomically to `/var/lib/songbird/data/last-known-good`. At start, if `HEAD` fails, the Reconciler applies that revision's tree without committing (§7 there). After a failed `Undo` (state *degraded*) it schedules the same re-apply of the last known good revision, with the `Transient` backoff, until it succeeds (§6.4 there).
 
 ```go
 package reconcile
@@ -500,7 +536,7 @@ type State string // "starting", "reconciling", "in-sync", "failed", "degraded"
 type Attempt struct {
     At       time.Time
     Revision string
-    Result   string // "applied", "failed", "rolled-back", "no-op"
+    Result   string // "applied", "failed" (always rolled back), "degraded", "no-op"
 }
 
 type Status struct {
@@ -515,7 +551,8 @@ type Status struct {
 type Reconciler interface {
     Run(ctx context.Context) error
     Status() Status
-    // WaitFor blocks until the given revision has been reconciled (applied or failed) or ctx ends.
+    // WaitFor blocks until the given revision, or a newer revision that contains it,
+    // has been reconciled (applied, failed or degraded), or until ctx ends.
     WaitFor(ctx context.Context, rev string) (Status, error)
 }
 ```
@@ -566,4 +603,5 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.1-draft | 2026-12-02 | Claude (for team review) | Fixes from an independent review: predefined objects stored in the repository and exported (§4.1); merge on an older base, `409` with diff, `428` without base, base file written by `export` (§5.1, §7, §8); API reads status and waits through the Observer (§3, §7); driver lifecycle `Start`/`Close`, NIC watcher, idempotent network steps (§2, §5.4); per-phase `Undo` in reverse order across drivers, `gen_seq` bump on flip-back, Dataplane re-applied after Network changes (§5.4, §5.5); `gen_header` with section hash added to the data-plane DD; reference classifier in M2 (`compile/classify`); superseded revisions in `WaitFor`; `internal/preflight`; socket ownership; exit codes 2 and 8 completed; ADR-0008 path for a newer repository. |
 | 0.1.0-draft | 2026-12-02 | Claude (for team review) | First version for issue #60: 0.1 scope, single process, module and package layout with import rules, configuration model and loader, Go signatures of Config Manager, Validator, Compiler/Plan, drivers and Applier, error model, local API (ADR-0020), CLI and exit codes, Reconciler, runtime files, testing hooks, open items. |

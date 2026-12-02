@@ -30,7 +30,7 @@ Three facts constrain the answer:
 ## Decision
 
 1. **`songbird serve`** (the daemon) listens on the Unix socket **`/run/songbird/api.sock`**, speaking **HTTP/1.1 with JSON bodies**. Routes live under `/v1/` and use the same resource model and handlers that the REST API will serve over HTTPS from 0.2/0.3. No other listener exists in 0.1.
-2. **Access control is the socket's file mode**: owner `songbird`, group `songbird-admin`, mode `0660`. Members of `songbird-admin` and root can use it. The daemon reads the caller's uid with `SO_PEERCRED` and records it as the author of every commit it makes. There is no login on the socket: it is not reachable from the network, and R-038/R-043 govern the network-facing UI and API.
+2. **Access control is the socket's file mode**: owner `songbird`, group `songbird-admin`, mode `0660`, set by the daemon after `bind`; the directory `/run/songbird` is `0755`. Members of `songbird-admin` and root can use it. The daemon reads the caller's uid with `SO_PEERCRED` and records it as the author of every commit it makes. There is no login on the socket: it is not reachable from the network, and R-038/R-043 govern the network-facing UI and API.
 3. **0.1 routes** (detailed in `detailed-design/control-plane.md` §7): read the status, read the configuration as canonical files (export), and submit a new configuration (apply). Submitting is a commit by the Config Manager, followed by a wait for the reconciliation of that commit with a timeout (open question #27 sets the default).
 4. **`songbird validate` stays local**: it links the Validator, needs no daemon and no socket (R-052, `components.md` dependency rule 1 unchanged).
 5. The CLI **never writes** the Git repository, the state directory or the pinned maps directly.
@@ -48,6 +48,6 @@ Three facts constrain the answer:
 
 - Three routes of the API are designed in M1, earlier than the REST API design planned in M5. M5 extends them; it does not start from scratch.
 - Access to the socket is equivalent to full administrative access: membership of `songbird-admin` must be granted like `sudo`.
-- The systemd unit needs `RuntimeDirectory=songbird` and the `songbird-admin` group in `SupplementaryGroups=` so that the daemon can create the socket with that group.
+- The systemd unit needs `RuntimeDirectory=songbird` with `RuntimeDirectoryMode=0755`, and the `songbird-admin` group in `SupplementaryGroups=`, so that the daemon can give the socket that group and its members can reach it.
 
 **Documents changed**: `components.md` (the CLI row and dependency rule 1 mention the local socket for 0.1); `deployment.md` §2 and §4 (socket path, group, unit directives); `detailed-design/control-plane.md` §7, §8.

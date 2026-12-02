@@ -87,7 +87,7 @@ flowchart LR
 | Component | Responsibility (one sentence) | Does **not** | Offers | Uses | Phase |
 |---|---|---|---|---|---|
 | **Web UI** | Lets an administrator view and edit configuration and status in a browser. | Hold state or talk to anything but the API. | — (browser UI) | REST API | 0.1 |
-| **CLI** | Provides command-line access, including `songbird validate <dir>`. | Apply configuration to a running system. | `songbird` commands | Local API on a Unix socket in 0.1 (ADR-0020), the same routes as the REST API; Validator (for `validate`) | 0.1 |
+| **CLI** | Provides command-line access, including `songbird validate <dir>`. | Write the repository or drive the subsystems itself: `apply` asks the daemon (ADR-0020). | `songbird` commands | Local API on a Unix socket in 0.1 (ADR-0020), the same routes as the REST API; Validator (for `validate`) | 0.1 |
 | **API Server** | Exposes the HTTPS API, authenticates requests and turns edits into commits. | Call drivers or the Data Plane; hold configuration. | REST API | Auth, Config Manager, Validator (pre-check), Observer, Updater | 0.1 |
 | **Auth** | Owns Users, Roles, sessions, TOTP and login lockout. | Decide what a Role may do on a given resource (the API does, from the Role's permissions). | `Authenticate`, `Authorize`, session tokens | Config Manager (Users/Roles are configuration), Audit Log | 0.1 |
 | **Config Manager** | Reads and writes the desired state in the local Git repository (one commit per saved change), creates the factory-default configuration on first boot, and encrypts secrets at rest. | Validate semantics, apply anything, talk to the remote. | `ConfigStore` | Git repository, Audit Log | 0.1 |
