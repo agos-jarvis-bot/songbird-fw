@@ -393,6 +393,70 @@ Drivers classify their own failures (a missing NIC is `Deterministic`, netlink `
 
 Errors use one body shape: `{"kind", "step", "subsystem", "message", "issues": [...]}`, the JSON form of `errs.Error`.
 
+### 7.1 Sequence: `songbird apply`
+
+The whole path of one apply, with the section that designs each step. The three `alt` blocks are the outcomes other than success; their exit codes are in §8.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin
+    participant CLI as songbird apply (§8)
+    participant API as Local API (§7)
+    participant VAL as Validator (§5.2)
+    participant CFG as Config Manager (§5.1)
+    participant REC as Reconciler (§9)
+    participant CMP as Compiler (§5.3)
+    participant APP as Applier (§5.5)
+    participant NET as Network Driver (§5.4)
+    participant DP as Dataplane Driver (§5.4)
+
+    Admin->>CLI: songbird apply ./config
+    CLI->>CLI: Load + Format (canonical files, §4)
+    CLI->>API: PUT /v1/config, If-Match: base revision
+    API->>VAL: Validate(tree)
+    alt Error issues
+        VAL-->>API: issues
+        API-->>CLI: 422 + issues, nothing committed
+        CLI-->>Admin: file:line: rule: message, exit 1
+    end
+    API->>CFG: Commit(files, base, author from SO_PEERCRED)
+    alt base is not HEAD and cannot be merged
+        CFG-->>API: conflict
+        API-->>CLI: 409 / 412
+        CLI-->>Admin: exit 6
+    end
+    CFG-->>API: new revision
+    CFG--)REC: new HEAD (subscription)
+    API->>REC: WaitFor(revision, wait)
+    REC->>CFG: Read(HEAD)
+    REC->>VAL: Validate(tree)
+    REC->>CMP: Compile(tree, facts, revision)
+    CMP-->>REC: Plan (hashed sections)
+    REC->>REC: diff hashes with Driver.Applied
+    REC->>APP: Apply(changed sections)
+    APP->>NET: Begin(network section)
+    APP->>DP: Begin(dataplane section)
+    APP->>NET: Step(PhaseAdd): create links, addresses, routes
+    APP->>DP: Step(PhaseSwitch): fill inactive generation, self-check, flip
+    APP->>NET: Step(PhaseRemove): delete what is no longer configured
+    alt a Step fails
+        APP->>DP: Rollback (flip back)
+        APP->>NET: Rollback (inverse operations)
+        APP-->>REC: rolled back, first error
+        REC-->>API: status failed
+        API-->>CLI: 200, result "failed" + error
+        CLI-->>Admin: exit 4 (exit 7 if a rollback failed)
+    end
+    APP-->>REC: applied
+    REC->>REC: write last-known-good
+    REC-->>API: status in-sync at revision
+    API-->>CLI: 200, result "applied"
+    CLI-->>Admin: applied at revision, exit 0
+```
+
+If `wait` expires before the Reconciler reports on the revision, the API answers `200` with result `pending` and the CLI exits 5; the reconciliation carries on and `songbird status` shows its outcome.
+
 ## 8. CLI
 
 | Command | Daemon needed | Does |
