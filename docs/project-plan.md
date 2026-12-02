@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.3-draft |
+| **Version** | 0.2.4-draft |
 | **Status** | Draft for team decision |
-| **Inputs** | RA v2.0.6, architecture docs (domain model v0.7), ADR-0001…0019, YAML schema v1alpha1, prototypes |
+| **Inputs** | RA v2.0.6, architecture docs (domain model v0.7), ADR-0001…0020, YAML schema v1alpha1, prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
 
 > Items marked **⟨decide⟩** need a team decision before the plan is baselined. Items marked **⟨fill⟩** need numbers only the team has (availability, dates).
@@ -166,7 +166,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 
 ## 5. Architecture decisions to record before coding (M0)
 
-`adr/` holds ADR-0001…0019. ADR-0011, 0012 and 0015…0018 were written in M0 (#31, #34); ADR-0013 is written and *Proposed*. M0 consists of moving the remaining *Proposed* ones to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them.
+`adr/` holds ADR-0001…0020. ADR-0011, 0012 and 0015…0018 were written in M0 (#31, #34); ADR-0013 is written and *Proposed*. M0 consists of moving the remaining *Proposed* ones to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them.
 
 | ADR | Decision | Status today | M0 action |
 |---|---|---|---|
@@ -189,6 +189,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | 0017 | Hadron (Kairos) is the appliance operating system | Proposed (verification ongoing) | Accept after spike 7.1 |
 | 0018 | Configuration objects follow the Kubernetes resource shape | Accepted (retroactive) | — |
 | **0019** | Privileged tests on GitHub-hosted runners; benchmarks on the Proxmox lab; Debian 13 kernel checked nightly | Accepted (#38) | — |
+| **0020** | In 0.1 the CLI talks to the daemon through a local HTTP API on a Unix socket | Accepted (#60) | — |
 
 ## 6. Roles and responsibilities
 
@@ -310,3 +311,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.1-draft | 2026-10-21 | Hermes (for team review) | Milestones carry detailed-design deliverables (issue #42): Test Plan v0 + data-plane detailed design at M0, control-plane detailed design at M1, REST API design at M5; "detailed design before code" rule made explicit; totals adjusted. |
 | 0.2.2-draft | 2026-10-23 | Hermes (for team review) | Aligned with the ADRs written in M0: inputs list ADR-0001…0018; §5 table shows ADR-0011/0012 Accepted, ADR-0013 Proposed, ADR-0015…0018 added; open decision #5 points to ADR-0013; decision #3 points to ADR-0011. |
 | 0.2.3-draft | 2026-12-02 | Claude (for team review) | Decision 7 resolved by ADR-0019 (#38); inputs and §5 list ADR-0019; §9 T-I row names the GitHub-hosted runner and the nightly Debian 13 run. |
+| 0.2.4-draft | 2026-12-02 | Claude (for team review) | ADR-0020 (local API on a Unix socket, #60) added to the inputs and to §5. |

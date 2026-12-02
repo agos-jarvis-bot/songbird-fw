@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | Deployment view |
-| **Version** | 0.1.1-draft (release 0.1 only) |
+| **Version** | 0.1.2-draft (release 0.1 only) |
 | **Status** | Draft for team review |
 | **Inputs** | Project Plan §2.2, §3; ADR-0013 (kernel floor, proposed); ADR-0015 (single Go binary); ADR-0016 (embedded BPF); ADR-0017 (Hadron, deferred to 0.3); C-004; R-031, R-033.1, R-038 |
 
@@ -33,6 +33,7 @@ One package: `songbird_<version>_amd64.deb` (a plain tarball with the same layou
 | `/var/lib/songbird/config/` | The **local Git repository** — the configuration, source of truth (ADR-0001) | songbird:songbird 0750 |
 | `/var/lib/songbird/data/` | Runtime data that survives restarts (e.g. sealed secrets, R-020.5, from 0.3) | songbird:songbird 0750 |
 | `/var/lib/songbird/log/` | Traffic Log and Audit Log, rotated (R-029, R-035.1) | songbird:songbird 0750 |
+| `/run/songbird/api.sock` | Local API for the CLI (ADR-0020); created by the service in its `RuntimeDirectory` | songbird:songbird-admin 0660 |
 | `/etc/songbird/songbird.env` | Optional service overrides (listen address, data dir) — not configuration: configuration is the Git repo | root:songbird 0640 |
 | `/sys/fs/bpf/songbird/` | Pinned maps and links (bpffs) | created by `prestart` |
 | `/usr/lib/sysctl.d/60-songbird.conf` | `net.ipv4.ip_forward=1`, `net.ipv6.conf.all.forwarding=1` (from 0.2) | root:root 0644 |
@@ -63,6 +64,10 @@ Before=network.target
 Type=notify
 User=songbird
 Group=songbird
+# the CLI socket is group-owned by songbird-admin (ADR-0020)
+SupplementaryGroups=songbird-admin
+RuntimeDirectory=songbird
+RuntimeDirectoryMode=0750
 EnvironmentFile=-/etc/songbird/songbird.env
 # privileged one-shot setup (the '+' runs it as root)
 ExecStartPre=+/usr/lib/songbird/prestart
@@ -139,4 +144,5 @@ Immutable rootfs, A/B partitions and rollback boot (R-019, ADR-0017 → 0.3); TP
 | Version | Date | Author | Summary |
 |---|---|---|---|
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | 0.1 deployment view: Debian 13 VM target, package layout, hardened systemd unit with prestart helper, boot/preflight/reconcile sequence, network ownership interim, Proxmox notes, quick start, 0.3 deferrals. |
+| 0.1.2-draft | 2026-12-02 | Claude (for team review) | Local API socket for the CLI (ADR-0020): `/run/songbird/api.sock` in §2; `SupplementaryGroups=songbird-admin` and `RuntimeDirectory=songbird` in the unit (§4). The package creates the `songbird-admin` group; administrators are added to it. |
 | 0.1.1-draft | 2026-12-02 | Claude (for team review) | Aligned with the 0.1 scope of the Project Plan: the quick start (§7) uses the CLI only (no wizard, Web UI or `/health`); §3 steps 3 and 5 marked as 0.2/0.3 behaviour, with the 0.1 first-configuration case pointing to issue #41; §5 no longer cites the wizard as 0.1 recovery. |
