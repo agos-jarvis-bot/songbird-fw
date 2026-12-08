@@ -19,7 +19,7 @@ examples/
   valid/                    a complete small-office configuration in the canonical export layout, one object per file (57 objects):
                               system.yaml, interfaces/, zones/, addresses/, address-groups/, services/,
                               service-groups/, colors/ (16 predefined + 1 user), rulesets/
-  invalid/                  48 cases, one directory each, violating exactly one rule
+  invalid/                  49 cases, one directory each, violating exactly one rule
 validate.py                 prototype of `songbird validate <dir>` (schema + semantic checks)
 ```
 
@@ -95,7 +95,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 # one-off, with uv
 uv venv .venv && uv pip install --python .venv/bin/python jsonschema pyyaml
 .venv/bin/python validate.py examples/valid        # → 57 objects, 0 errors (exit 0)
-for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # every case exits 1 (48)
+for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # every case exits 1 (49)
 
 # editor autocomplete: first line of any YAML file
 # yaml-language-server: $schema=../../schema/songbird.schema.json

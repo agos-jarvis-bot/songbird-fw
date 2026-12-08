@@ -233,7 +233,7 @@ Consequences on this model:
 
 - Predefined Services use valid names: `http`, `https`, `dns`, … (no longer `HTTP`, `ALL`).
 - "Any address" is the predefined Address `any` (`0.0.0.0/0`), and `any6` (`::/0`) once IPv6 is supported; "any service" is the predefined Service `any`. They are ordinary references, not keywords. The Address `any` and the Service `any` are **two different objects with the same name**: they live in different namespaces (*address* and *service*, DM-01), and the field of the reference decides which one is meant (`source`, `destination` → Address; `service` → Service). No object may be named `all` or `none`.
-- The derived name `<interface> addresses` contains a space and is not a valid name. Its new form is still open (see InterfaceAddresses).
+- The derived name of an Interface's addresses is `<interface>-addresses` (e.g. `lan1-addresses`), decided for issue #14. It is a valid object name, so no schema change is needed. A user Address or AddressGroup may not take that name while the Interface exists; the validator rejects it (`derived-name-reserved`).
 
 **Legend.** Solid arrow = reference (by name in the YAML). Filled diamond = composition (nested in the YAML). Hollow diamond = aggregation (a Zone groups existing Interfaces). Triangle = specialisation. The Policies are composed in their RuleSet: they are nested in its YAML. `<<derived>>` = computed concept with no YAML file of its own.
 
@@ -369,7 +369,7 @@ A `dnat` Policy matches its `destination` and `service` **before** translation, 
 
 ### InterfaceAddresses (derived, extends AddressRef)
 
-Derived name, format **to be decided** (the former `<interface> addresses` is not a valid name, see [Names](#names)), resolved to the subnets in `Interface.addresses`. It has no YAML file: it follows IP changes automatically, and the Compiler recompiles the Policies that use it. It is bound to its Interface like an Address with `interface` set.
+Derived name `<interface>-addresses` (decided, issue #14; e.g. `lan1-addresses`), resolved to the subnets in `Interface.addresses`. It has no YAML file: it follows IP changes automatically, and the Compiler recompiles the Policies that use it. It is bound to its Interface like an Address with `interface` set.
 
 ### Service (extends ServiceRef)
 
@@ -557,6 +557,5 @@ Decisions of 2026-10-19 that the schema does not reflect yet. The schema is main
 ## Open questions
 
 - **DHCP server**: keep it in the Interface (`dhcp`) or move it to SystemServices with the DNS and NTP servers (RA open issue #13).
-- **InterfaceAddresses name**: a format that cannot collide with user names, e.g. a reference syntax such as `lan1:addresses` (needs a schema extension, since `:` is not allowed in names).
 - **DnsService details**: forwarder/recursor settings (R-018), local names (R-018.2) and failover (R-034) still to be modelled.
 - **Still to model**: User and Role (R-043), Repository (R-021), notifications (R-030), TLS/ACME (R-038), HA (R-023).
