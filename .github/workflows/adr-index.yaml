@@ -1,0 +1,29 @@
+name: adr-index
+
+on:
+  push:
+    branches: [main]
+    paths: ["adr/**", "docs/**", "README.md", "schema/README.md", "scripts/adr_index.py", ".github/workflows/adr-index.yaml"]
+  pull_request:
+    paths: ["adr/**", "docs/**", "README.md", "schema/README.md", "scripts/adr_index.py", ".github/workflows/adr-index.yaml"]
+
+permissions:
+  contents: read
+
+jobs:
+  adr-index:
+    name: ADR index is current and statuses agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generated adr/README.md must match the ADR files
+        run: python3 scripts/adr_index.py --check
+
+      - name: Status references in docs must match the ADR files
+        # Warnings only for now; flip to a hard failure once the docs are clean.
+        run: python3 scripts/adr_index.py --refs
