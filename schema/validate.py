@@ -22,6 +22,7 @@ SCHEMA_DIR = pathlib.Path(__file__).parent
 ADDRESS_NS = {"Address", "AddressGroup"}
 SERVICE_NS = {"Service", "ServiceGroup"}
 NETWORK_NS = {"Interface", "Zone"}
+DERIVED_SUFFIX = "-addresses"  # InterfaceAddresses reference: <interface>-addresses
 NAMESPACE_OF = ({k: "address" for k in ADDRESS_NS} | {k: "service" for k in SERVICE_NS}
                 | {k: "network" for k in NETWORK_NS} | {"RuleSet": "ruleset", "Color": "color", "System": "system"})
 
@@ -91,6 +92,14 @@ def semantic(objs, errors):
         else:
             byname[ns][o.name] = o
     addr, svc, net, colors = byname["address"], byname["service"], byname["network"], byname["color"]
+
+    # --- derived InterfaceAddresses name: <interface>-addresses is reserved (issue #14)
+    for o in objs:
+        if o.kind in ("Address", "AddressGroup") and o.name.endswith(DERIVED_SUFFIX):
+            base = o.name[: -len(DERIVED_SUFFIX)]
+            if base in net and net[base].kind == "Interface":
+                err(o, "derived-name-reserved",
+                    f"'{o.name}' is the derived name of the addresses of Interface '{base}'; choose another name")
 
     def ref(o, ns_table, name, field, allowed_kinds=None):
         t = ns_table.get(name)
