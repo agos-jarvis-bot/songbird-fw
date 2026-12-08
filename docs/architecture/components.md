@@ -7,7 +7,7 @@
 | Scope | Components, responsibilities, interfaces, dependency rules, requirement traceability |
 | Not covered here | Deployment on Hadron (separate `deployment.md`), internal design of the eBPF Data Plane (`dataplane.md`) |
 
-This view is **deployment-agnostic**: it does not depend on how the product is distributed (Hadron image upgraded in place, or a custom ISO using Hadron as a base with separate configuration). The only component sensitive to that choice is the [Updater](#updater), which hides it behind the `UpdateBackend` interface.
+This view is **deployment-agnostic**: it does not depend on how the product is distributed (Hadron image upgraded in place, or a custom ISO using Hadron as a base with separate configuration). The only component sensitive to that choice is the the Updater (see the Components table), which hides it behind the `UpdateBackend` interface.
 
 ## Design principles
 

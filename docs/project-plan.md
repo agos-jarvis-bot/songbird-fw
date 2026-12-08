@@ -218,7 +218,7 @@ Rule: **nothing merges without a review by the other person.** For a two-person 
 | Definition of Ready | Issue links the requirement IDs and the ADR(s) it depends on; verification method known. |
 | Definition of Done | Code + tests merged; CI green; traceability matrix updated; docs updated if behaviour changed; reviewer approved. |
 | ADR | Required for any decision that is expensive to reverse. Template in `adr/0000-template.md`. Superseding is done by a new ADR, never by editing. |
-| Documentation | Markdown in-repo, Mermaid diagrams, rendered with MkDocs (Material) to GitHub Pages **⟨decide⟩**. The old LyX/PDF toolchain is not used. |
+| Documentation | Markdown in-repo, Mermaid diagrams, built with Zensical from `mkdocs.yml` and published to GitHub Pages (decided in #39; `.github/workflows/docs.yaml`). The old LyX/PDF toolchain is not used. |
 | Meetings | One 30-min sync per week; one milestone review per gate; decisions written as issues/ADRs, not minutes. |
 | Code quality | `golangci-lint`, `gofmt`, `clang-format` for BPF C, `go test -race`, coverage reported (target ≥ 70% control plane). |
 | Security | No secrets in Git (schema enforces `ENC[...]`); Dependabot; `govulncheck` in CI; signed tags for releases. |

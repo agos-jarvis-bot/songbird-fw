@@ -23,6 +23,15 @@ Planned (see project plan §10): `cmd/`, `internal/`, `bpf/`, `ui/`, `test/`, `i
 - [`songbird-site`](https://github.com/songbird-fw/songbird-site) — project website.
 - `songbird-requirements-analysis`, `songbird-architecture`, `songbird-yaml-schema` — imported here with full history on 2026-10-19; to be archived.
 
+## Documentation
+
+The documentation site is built with [Zensical](https://zensical.org/) from `mkdocs.yml` and published to GitHub Pages on every push to `main`. Navigation and the ADR index are derived from the files, not maintained by hand.
+
+```bash
+pip install -r requirements-docs.txt
+python3 scripts/build_docs.py --build     # output in site/
+```
+
 ## Validating a configuration
 
 ```bash
