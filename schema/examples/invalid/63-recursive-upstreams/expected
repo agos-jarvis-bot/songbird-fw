@@ -1,0 +1,3 @@
+# Findings this case must produce, one per line: <file> <rule> <JSON pointer, or - for the whole object>
+# Test Plan S1: the case is rejected with exactly these rules, and no other.
+system.yaml recursive-upstreams /spec/systemServices/dns/upstreams

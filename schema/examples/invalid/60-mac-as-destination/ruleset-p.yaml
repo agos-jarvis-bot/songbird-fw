@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "RuleSet"
+metadata: { name: "p" }
+spec: { from: "lan", to: "wan", rules: [{ name: "x", enabled: false, source: ["host"], destination: ["m"], service: ["https"], action: "accept" }] }

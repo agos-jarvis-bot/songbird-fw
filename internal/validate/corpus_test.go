@@ -141,23 +141,36 @@ func TestS1InvalidCases(t *testing.T) {
 	}
 }
 
-// A rule that is implemented should be exercised by the corpus or by a scenario
-// of TestSemanticRules; this keeps the corpus honest by listing, in the test
-// log, the rules that only a scenario covers. It does not fail: Test Plan §2.1
-// rule 4 asks for a case per rule change, and the list shows what is left.
-func TestS1RulesWithoutACorpusCase(t *testing.T) {
-	cases, _ := filepath.Glob(filepath.Join(corpusDir, "invalid", "*", "expected"))
+// noCorpusCase lists the rules that no invalid case can show, each with the
+// reason. Every other rule of the validator needs a case (Test Plan §2.1 rule 4).
+var noCorpusCase = map[string]string{
+	// The schema formats stop a value that is not an IP address before the
+	// semantic layer sees it, so a case would be rejected for "schema:..." and
+	// not for this rule. TestIPAddressRuleWithoutSchema exercises it directly.
+	validate.RuleIPAddress: "stopped by the schema formats; covered by TestIPAddressRuleWithoutSchema",
+}
+
+// Verifies: R-020.2
+func TestS1EveryRuleHasACase(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(corpusDir, "invalid", "*", "expected"))
 	covered := map[string]bool{}
-	for _, p := range cases {
+	for _, p := range files {
 		for _, e := range readExpected(t, filepath.Dir(p)) {
 			covered[e.rule] = true
 		}
 	}
-	var missing []string
 	for _, r := range validate.Rules {
-		if !covered[r] {
-			missing = append(missing, r)
+		_, excused := noCorpusCase[r]
+		switch {
+		case !covered[r] && !excused:
+			t.Errorf("rule %q has no case in schema/examples/invalid/ (add one, or excuse it in noCorpusCase with the reason)", r)
+		case covered[r] && excused:
+			t.Errorf("rule %q now has a case: remove it from noCorpusCase", r)
 		}
 	}
-	t.Logf("%d of %d semantic rules have a corpus case; scenarios only: %v", len(validate.Rules)-len(missing), len(validate.Rules), missing)
+	for r := range noCorpusCase {
+		if !slices.Contains(validate.Rules, r) {
+			t.Errorf("noCorpusCase names %q, which is not a rule", r)
+		}
+	}
 }

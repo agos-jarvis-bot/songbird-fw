@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Interface"
+metadata: { name: "v1" }
+spec: { type: "vlan", parent: "lan", vlanId: 10 }
