@@ -43,6 +43,8 @@ go run ./cmd/songbird validate schema/examples/valid
 
 `go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
 
+`go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
+
 ## License
 
 AGPL-3.0 — see [LICENSE](LICENSE).
