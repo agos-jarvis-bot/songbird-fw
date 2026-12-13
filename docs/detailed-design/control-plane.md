@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.3-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.4-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -117,9 +117,11 @@ The Go types of every kind live in `internal/config/v1alpha1` (issue #62). The r
 ```go
 package config
 
-// Tree is one complete Configuration: every object of a revision.
+// Tree is one complete Configuration: every object of a revision, typed, in
+// file order. It can hold things that are not valid together (two Systems, two
+// objects with one name): finding them is the semantic layer's job.
 type Tree struct {
-    System        *v1alpha1.System
+    Systems       []*v1alpha1.System
     Interfaces    []*v1alpha1.Interface
     Zones         []*v1alpha1.Zone
     Addresses     []*v1alpha1.Address
@@ -128,16 +130,14 @@ type Tree struct {
     ServiceGroups []*v1alpha1.ServiceGroup
     Colors        []*v1alpha1.Color
     RuleSets      []*v1alpha1.RuleSet
-
-    // Origin of every object and field, for errors with file and line (R-020.3).
-    Origins OriginIndex
 }
 
-// OriginIndex maps a JSON pointer inside an object to its origin,
-// e.g. ("RuleSet", "lan-to-wan", "/spec/rules/2/service") -> diag.Origin.
-type OriginIndex interface {
-    Lookup(kind, name, pointer string) (diag.Origin, bool)
-}
+// Origin returns where the value at a JSON pointer inside obj was written, for
+// errors with file and line (R-020.3). An object that BuildTree added (see
+// below) is in no file: only File is set, to "<shipped>".
+func (t *Tree) Origin(obj v1alpha1.Object, pointer string) diag.Origin
+func (t *Tree) System() *v1alpha1.System   // the first one, or nil
+func (t *Tree) Objects() []v1alpha1.Object // file order, shipped ones last
 ```
 
 Findings are a small package of their own, so that `config` (syntax errors while loading) and `validate` (schema and semantic rules) report in one shape without importing each other:
@@ -182,12 +182,14 @@ Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R
 // Go errors. Every Document keeps the position of every value.
 func LoadDocuments(fsys fs.FS) ([]*Document, []diag.Issue, error)
 
-// Load builds the typed Tree from the documents that passed the schema layer
-// (issue #64).
-func Load(fsys fs.FS) (*Tree, []diag.Issue, error)
+// BuildTree decodes documents that passed the schema layer into typed objects
+// (issue #64) and adds the shipped objects the files lack.
+func BuildTree(docs []*Document) (*Tree, []diag.Issue)
 ```
 
-Loading is two steps because a document must be checked against the schema *before* it can be decoded into the typed objects: `LoadDocuments` (issue #63) gives `validate.Schema` the JSON-shaped value and the origin of each path, and `Load` (issue #64) decodes what passed with `v1alpha1.Decode` and fills the `Tree`. `Document.Origin(pointer)` returns file, line and column of a JSON pointer inside a document; for a pointer that ends at a mapping key it is the key, which is where the user looks.
+Loading is two steps because a document must be checked against the schema *before* it can be decoded into the typed objects: `LoadDocuments` (issue #63) gives `validate.Schema` the JSON-shaped value and the origin of each path, and `BuildTree` (issue #64) decodes what passed with `v1alpha1.Decode` and fills the `Tree`. The Config Manager and the API will compose them the same way as `validate.Documents` does.
+
+**Shipped objects.** Address `any` (`0.0.0.0/0`) and `any6` (`::/0`) and Service `any` are part of the product (R-010.1, R-012.1). `BuildTree` appends the ones that no object of the same namespace already names, so every consumer sees the complete set; a tree that has one must keep it unchanged (rule `predefined-immutable`). The palette Colors are not added: the shipped palette (`config.PredefinedPalette`) only constrains the Colors that the files declare. `Document.Origin(pointer)` returns file, line and column of a JSON pointer inside a document; for a pointer that ends at a mapping key it is the key, which is where the user looks.
 
 `Load` takes an `fs.FS`, so the same code reads a directory (CLI `validate`), a Git revision (Config Manager) or an in-memory request body (local API).
 
@@ -245,11 +247,17 @@ At start, before the Reconciler runs, the Config Manager runs the schema migrati
 ```go
 package validate
 
-// Validate is pure: no I/O, no clock, no global state (components.md rule 3).
-func Validate(t *config.Tree) []diag.Issue
+// Semantic is pure: no I/O, no clock, no global state (components.md rule 3).
+// It expects a tree of objects that passed the schema layer.
+func Semantic(t *config.Tree) []diag.Issue
+
+// Documents runs both layers over loaded documents and returns the typed tree.
+func Documents(docs []*config.Document) (*config.Tree, []diag.Issue, error)
 ```
 
 Two layers, in order: JSON Schema with `santhosh-tekuri/jsonschema` and the schemas embedded with `go:embed` (issue #63), then the semantic rules of `schema/README.md`, one function each, keyed by rule ID (issue #64). Semantic rules run only on objects that passed the schema layer.
+
+The semantic layer is one `Semantic(tree)` call; its checks are grouped by what they inspect (names, colours, Interfaces, Zones, Addresses, groups, shipped objects, System and DHCP, RuleSets and NAT), and every finding carries the rule ID of the table in `schema/README.md`, which a test keeps equal to `validate.Rules`. Rules run on the objects that passed the schema; as in `validate.py`, a reference to an object that failed the schema is reported as `dangling-ref`. Values the schema lets through but that are not valid (an IPv6 range end such as `1:2`) are reported as `ip-address` instead of stopping the run. A shipped object that the files lack resolves in every reference, including references from groups, which `validate.py` did not.
 
 The schema layer is `validate.Schema(docs []*config.Document) (issues []diag.Issue, valid []*config.Document, err error)`; `valid` is what the semantic layer receives, as a `Tree`. Each finding has the rule `schema:<keyword>` (`schema:required`, `schema:pattern`, `schema:enum`, …), the object's kind and name, the JSON pointer of the value and its position. For `additionalProperties` the pointer names the unknown field; for `anyOf` and `oneOf` the finding is the choice itself, not each failed branch. String formats (`uuid`, `ipv4`, `ipv6`, `hostname`, `email`, `uri`) are asserted, as `validate.py` does. The schema patterns must be RE2-compatible (no look-ahead; lengths are limits, not patterns), because Go's `regexp` is RE2.
 
@@ -614,6 +622,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
 | 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | Issue #63: YAML library decided (§4.2); loading split into `LoadDocuments` and `Load` (§4.2); schema layer API and finding format (§5.2, §8); open item 1 resolved (§12). |
 | 0.1.2-draft | 2026-12-13 | Hermes (for Agos review) | Issue #62: the types of `config/v1alpha1` are hand-written and checked against the schema by a test instead of generated (§3, §4.1, §12). |
 | 0.1.1-draft | 2026-12-02 | Claude (for team review) | Fixes from an independent review: predefined objects stored in the repository and exported (§4.1); merge on an older base, `409` with diff, `428` without base, base file written by `export` (§5.1, §7, §8); API reads status and waits through the Observer (§3, §7); driver lifecycle `Start`/`Close`, NIC watcher, idempotent network steps (§2, §5.4); per-phase `Undo` in reverse order across drivers, `gen_seq` bump on flip-back, Dataplane re-applied after Network changes (§5.4, §5.5); `gen_header` with section hash added to the data-plane DD; reference classifier in M2 (`compile/classify`); superseded revisions in `WaitFor`; `internal/preflight`; socket ownership; exit codes 2 and 8 completed; ADR-0008 path for a newer repository. |

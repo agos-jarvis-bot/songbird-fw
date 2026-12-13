@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -118,6 +119,8 @@ func LoadDocuments(fsys fs.FS) ([]*Document, []diag.Issue, error) {
 		issues = append(issues, fileIssues...)
 		return nil
 	})
+	// File order, as the semantic rules report "first defined by" in it.
+	slices.SortStableFunc(docs, func(a, b *Document) int { return strings.Compare(a.File, b.File) })
 	return docs, issues, err
 }
 
