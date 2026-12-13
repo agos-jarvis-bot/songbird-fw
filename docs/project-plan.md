@@ -171,13 +171,13 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | ADR | Decision | Status today | M0 action |
 |---|---|---|---|
 | 0001 | YAML in Git is the single source of truth | Accepted | — |
-| 0002 | Forwarding model: XDP decides, kernel forwards, TC rewrites | Proposed | Accept as *target* for 0.1; confirmed by the benchmark (issue #24); fast path (all-XDP for established flows) is a later ADR |
-| 0003 | Own conntrack, no `nf_conntrack` | Proposed | Accept; confirms the reading of C-001 |
-| 0004 | Flows no longer permitted are terminated at the next packet | Proposed | Accept (`System.session.onRuleChange`, R-054 accepted in RA 2.0.6) |
-| 0005 | Non-initial IPv4 fragments dropped | Proposed | Accept (R-053 accepted in RA 2.0.6) |
+| 0002 | Forwarding model: XDP decides, kernel forwards, TC rewrites | Accepted | Accepted as *target* for 0.1; confirmed by the benchmark (issue #24); fast path (all-XDP for established flows) is a later ADR |
+| 0003 | Own conntrack, no `nf_conntrack` | Accepted | Accepted; confirms the reading of C-001 |
+| 0004 | Flows no longer permitted are terminated at the next packet | Accepted | Accepted (`System.session.onRuleChange`, R-054 accepted in RA 2.0.6) |
+| 0005 | Non-initial IPv4 fragments dropped | Accepted | Accepted (R-053 accepted in RA 2.0.6) |
 | 0006 | Capacity limits of the Data Plane | Proposed | Accept as *targets*; numbers confirmed by the M5 benchmark |
 | 0007 | Reference platform | Proposed | Accept after spike 7.2 (C-003) |
-| 0008 | Schema versioning, migration, rollback | Proposed | Accept; needed before M1 generates Go types |
+| 0008 | Schema versioning, migration, rollback | Accepted | Accepted; was needed before the M1 Go types |
 | 0009 | Secrets encryption key protection | Proposed | Accept; implementation deferred to 0.3 |
 | 0010 | DNAT is a section of the Policy, matched before translation | Accepted | — |
 | **0011** | Repository layout: monorepo `songbird-fw` | Accepted (retroactive) | — |

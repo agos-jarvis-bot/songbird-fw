@@ -7,7 +7,9 @@ The ADR file header is the single source of truth for an ADR's status.
   scripts/adr_index.py --check    exit 1 if adr/README.md is stale or a status is invalid
   scripts/adr_index.py --stats    print counts as JSON (used for the website numbers)
   scripts/adr_index.py --refs     warn about ADR status words in docs that disagree
-                                  with the ADR file (warnings only, exit 0)
+                                  with the ADR file, in running text ("ADR-0010 is
+                                  Accepted") and in table rows that start with the ADR
+                                  number (warnings only, exit 0)
 
 Stdlib only; no dependencies.
 """
@@ -79,13 +81,24 @@ def check_refs(adrs):
     # "ADR-0010 ... Accepted" or "ADR-0013 written and *Proposed*" on the same line,
     # with the status word within ~60 characters after the reference.
     pat = re.compile(rf"ADR-(\d{{4}})\b[^\n]{{0,60}}?\*?\b({STATUS_WORDS})\b")
+    # Table rows whose first cell is the ADR number ("| 0002 |", "| **0013** |",
+    # "| [0016](../adr/...) |"): the first later cell that starts with a status word.
+    row = re.compile(r"^\|\s*\**\[?(\d{4})\]?(?:\([^)]*\))?\**\s*\|")
+    status_cell = re.compile(rf"^\**({STATUS_WORDS})\b")
     warnings = []
     for path in sorted(set(files)):
         if "/legacy/" in path or "graphify" in path:
             continue
         for lineno, line in enumerate(open(path, encoding="utf-8"), 1):
-            for m in pat.finditer(line):
-                num, claimed = int(m.group(1)), m.group(2)
+            claims = [(int(m.group(1)), m.group(2)) for m in pat.finditer(line)]
+            r = row.match(line)
+            if r:
+                for cell in line.split("|")[2:]:
+                    c = status_cell.match(cell.strip())
+                    if c:
+                        claims.append((int(r.group(1)), c.group(1)))
+                        break
+            for num, claimed in claims:
                 adr = by_num.get(num)
                 if adr is None:
                     warnings.append(f"{os.path.relpath(path, ROOT)}:{lineno}: ADR-{num:04d} does not exist")
