@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.4-draft (v0, milestone M0) |
+| **Version** | 0.1.5-draft (v0, milestone M0) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -78,7 +78,7 @@ Examples: `L1-VALID-007` (validator rejects nested groups), `L2-NAT-003` (DNAT w
 
 ## 4. Traceability matrix
 
-The matrix is **generated**, never edited by hand: a CI job (`matrix`) scans the tree for `// Verifies: R-…` annotations, cross-references the RA table, and publishes `docs/generated/traceability-matrix.md` (or the docs site) with, per requirement: ID, priority, primary method, test IDs, last CI result, and coverage flag.
+The matrix is **generated**, never edited by hand: the CI workflow `matrix` runs `scripts/traceability.py`, which scans the Go tests for `// Verifies: R-…` annotations (on the comment of the test function they describe), cross-references the RA table, takes the result of each test from `go test -json` of the same run, and writes, per requirement: ID, priority, whether it is in the 0.1 scope (Project Plan §2.2), primary method, the tests with their last result, and the state. It is published as the job summary and as the artifact `traceability-matrix` of every run; it is not committed, so it cannot lag or conflict (open item 4 below). The matrix lists each test as package and function name, which carries the test ID when the function follows the convention of §3. An annotation that names an unknown requirement, or is not on a test function, fails the job.
 
 | Matrix state | Meaning | Rule |
 |---|---|---|
@@ -173,7 +173,7 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 1 | ~~CI-bpf runner choice (GitHub-hosted sudo vs self-hosted Proxmox) — plan decision #7~~ Resolved by [ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) | M1 |
 | 2 | Reference platform + kernel (ADR-0007, ADR-0013) | M5 |
 | 3 | Fuzz budget: per-PR subset vs nightly full run | M2 |
-| 4 | Traceability publication target: generated markdown vs docs site | M1 |
+| 4 | ~~Traceability publication target: generated markdown vs docs site~~ Resolved (#66): job summary and artifact of the `matrix` workflow, nothing committed; the docs site can publish the `main` artifact once the docs workflow consumes it | M1 |
 
 ---
 
@@ -186,3 +186,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.2-draft | 2026-12-02 | Claude (for team review) | ADR-0019 (#38): CI-bpf defined as GitHub-hosted with `sudo`; new CI-target nightly environment (Debian 13 kernel in a nested VM); Bench on a self-hosted Proxmox runner, never on pull requests; `test/env` records the kernel release; no performance numbers from hosted runners; §9 calendar updated; open item 1 closed. |
 | 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | S1 is run by `go test`: each invalid case declares its findings in an `expected` file; case NN is test `L1-VALID-0NN`; CI-fast is the `go` workflow (#65). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | S1 includes the round trip: `config.Format` and its tests exist (#65 follow-up). |
+| 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Traceability matrix job live (#66): `scripts/traceability.py`, workflow `matrix`; publication target decided (§4, open item 4). |
