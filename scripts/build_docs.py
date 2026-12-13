@@ -38,6 +38,7 @@ DIR_MAP = {
     "docs/architecture": "03-architecture",
     "docs/detailed-design": "05-detailed-design",
     "docs/legacy": "08-legacy",
+    "docs/guides": "09-guides",
     "docs/assets": "assets",
     "adr": "04-adr",
     "schema": "07-schema",
@@ -80,6 +81,7 @@ SECTION_TITLES = {  # staged top-level entry (in reading order) -> menu title
     "06-test-plan.md": "Test Plan",
     "07-schema": "Schema",
     "08-legacy": "Legacy",
+    "09-guides": "Guides",
 }
 # Staged top-level entries that are not menu sections.
 NOT_IN_MENU = {"index.md", "LICENSE", "assets", "404.html"}

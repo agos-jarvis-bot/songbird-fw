@@ -14,6 +14,7 @@ Open-source network firewall appliance: FortiGate-like operational simplicity on
 | [`adr/`](adr/) | Architecture Decision Records (one file per decision; never deleted, only superseded) |
 | [`schema/`](schema/) | Configuration schema (JSON Schema 2020-12, `config.songbird-fw.com/v1alpha1`), example configuration, negative test corpus, validator prototype |
 | [`docs/legacy/`](docs/legacy/) | Superseded documents kept for reference |
+| [`docs/guides/`](docs/guides/) | Guides for contributors that are not project documents, e.g. a [Go primer](docs/guides/go-primer.md) |
 
 Planned (see project plan §10): `cmd/`, `internal/`, `bpf/`, `ui/`, `test/`, `image/`.
 
