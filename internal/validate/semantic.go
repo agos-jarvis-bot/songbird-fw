@@ -307,7 +307,7 @@ func (c *checker) addresses() {
 		}
 		if a.Spec.Subnet != nil {
 			if _, err := netip.ParsePrefix(string(*a.Spec.Subnet)); err != nil {
-				c.report(a, RuleCIDR, "/spec/subnet", "%v", err)
+				c.report(a, RuleCIDR, "/spec/subnet", "%q is not a valid CIDR prefix", string(*a.Spec.Subnet))
 			}
 		}
 	}

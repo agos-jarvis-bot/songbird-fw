@@ -1,0 +1,9 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "System"
+metadata: { name: "system" }
+spec:
+  hostname: "fw01"
+  systemServices:
+    dns: { mode: "forwarder", upstreams: ["9.9.9.9"], listenOn: ["lan"] }
+    dhcp:
+      lan: { range: { start: "192.168.0.100", end: "192.168.0.200" }, reservations: [{ mac: "aa:bb:cc:dd:ee:01", address: "192.168.0.50" }, { mac: "AA:BB:CC:DD:EE:01", address: "192.168.0.51" }] }
