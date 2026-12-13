@@ -5,10 +5,17 @@
 
 /* Tables: the theme fixes every cell at 100px, so the columns cannot shrink to
    their content and the last columns run under the "On this page" column on
-   16:10 screens. Let the columns size to their content, with tighter padding. */
+   16:10 screens. Let the columns size to their content, with tighter padding.
+   Same selector as the theme's rule, so this one wins (loaded after it). */
 .md-typeset table:not([class]) th,
 .md-typeset table:not([class]) td {
   width: auto;
   min-width: 0;
   padding: 0.5em 0.6em;
+}
+
+/* The first document has no previous page: Material links the home page there.
+   Hide that link (href of the home page as seen from the first document). */
+.md-footer__link--prev[href="./.."] {
+  display: none;
 }
