@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.1-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.2-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | `docs/architecture/components.md` v0.2.1 and `docs/architecture/reconciliation.md` v0.1 (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | ADR-0001 (YAML in Git), ADR-0008 (schema versioning), ADR-0012 (canonical YAML), ADR-0015 (Go), ADR-0016 (cilium/ebpf), ADR-0018 (Kubernetes-style objects), ADR-0019 (CI runners), ADR-0020 (local API on a Unix socket) |
@@ -66,7 +66,7 @@ internal/
   api/client/            typed client used by the CLI
   diag/                  Issue, Severity, Origin: findings with file and line, shared by config and validate (§4.1)
   config/                configuration tree, loader, canonical formatter (§4)
-  config/v1alpha1/       Go types generated from schema/*.schema.json (issue #62)
+  config/v1alpha1/       Go types of every kind, written by hand and checked against schema/*.schema.json by a test (issue #62)
   configstore/           Config Manager: Git repository, commits, subscription, schema migration (ADR-0008)
   validate/              Validator: schema layer + semantic rules (§6)
   compile/               Compiler: tree + facts -> Plan (pure)
@@ -104,13 +104,15 @@ test/
 | `events` | `errs`; receives the ring-buffer map from `cmd/songbird` | `driver/*`, `config`, `api` |
 | `cli` | `api/client`, `config`, `validate`, `diag`, `errs` (kind names only) | everything else |
 
-Generated code (`config/v1alpha1`, `bpf2go` output) is never edited by hand; CI fails when it is out of date (issues #62, #67).
+Generated code (`bpf2go` output) is never edited by hand; CI fails when it is out of date (issue #67). The types of `config/v1alpha1` are hand-written; CI fails when they drift from the schema (issue #62, §4.1).
 
 ## 4. Configuration model
 
 ### 4.1 Types
 
-The Go types of every kind are generated from `schema/*.schema.json` into `internal/config/v1alpha1` (issue #62). The rest of the Control Plane uses them directly; there is no second, hand-written domain model. Derived concepts (effective Policy lists, `InterfaceAddresses`) are computed by the Compiler, not stored in the tree.
+The Go types of every kind live in `internal/config/v1alpha1` (issue #62). The rest of the Control Plane uses them directly; there is no second domain model on top of them.
+
+**They are written by hand and checked against the schema**, not generated. The generator named in `schema/README.md` (`go-jsonschema`) was tried on the real schemas: it turns the `anyOf` types (IP address, CIDR, port or range, name or address) and the `const` fields (`apiVersion`, `kind`) into `interface{}`, and it emits optional booleans as plain `bool` with `omitempty`, so `enabled: false` (schema default `true`) disappears on the way back to YAML. Both defects break the round trip that R-020.1 needs. The schema stays normative because `types_test.go` walks `schema/*.schema.json` and fails on any difference in properties, required/optional status, JSON type or enum values, and because every object of `schema/examples/valid/` must decode and encode again unchanged. Conventions (also in the package comment): optional scalars and objects are pointers, optional lists and maps use `omitzero`, enums are string types with one constant per value, value types such as addresses and names are string types that keep the text as written. `v1alpha1.Decode` picks the type from `kind`, requires `apiVersion: config.songbird-fw.com/v1alpha1` (`ErrUnsupportedAPIVersion` otherwise; the ADR-0008 migration runs before it) and rejects unknown fields. Derived concepts (effective Policy lists, `InterfaceAddresses`) are computed by the Compiler, not stored in the tree.
 
 ```go
 package config
@@ -587,7 +589,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | # | Item | Blocks | Tracked in |
 |---|---|---|---|
 | 1 | YAML library (positions + quoting control) | M1 loader | #63 |
-| 2 | Type generator, generated code committed or rebuilt | M1 types | #62 |
+| 2 | ~~Type generator, generated code committed or rebuilt~~ Resolved in #62: hand-written types, conformance test (§4.1) | — | #62 |
 | 3 | Import linter | M1 CI | #61 |
 | 4 | Default `wait` of apply | M3 API | #27 |
 | 5 | Behaviour with no configuration at first start (SSH lockout) | M3 serve | #41 |
@@ -603,5 +605,6 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.2-draft | 2026-12-13 | Hermes (for Agos review) | Issue #62: the types of `config/v1alpha1` are hand-written and checked against the schema by a test instead of generated (§3, §4.1, §12). |
 | 0.1.1-draft | 2026-12-02 | Claude (for team review) | Fixes from an independent review: predefined objects stored in the repository and exported (§4.1); merge on an older base, `409` with diff, `428` without base, base file written by `export` (§5.1, §7, §8); API reads status and waits through the Observer (§3, §7); driver lifecycle `Start`/`Close`, NIC watcher, idempotent network steps (§2, §5.4); per-phase `Undo` in reverse order across drivers, `gen_seq` bump on flip-back, Dataplane re-applied after Network changes (§5.4, §5.5); `gen_header` with section hash added to the data-plane DD; reference classifier in M2 (`compile/classify`); superseded revisions in `WaitFor`; `internal/preflight`; socket ownership; exit codes 2 and 8 completed; ADR-0008 path for a newer repository. |
 | 0.1.0-draft | 2026-12-02 | Claude (for team review) | First version for issue #60: 0.1 scope, single process, module and package layout with import rules, configuration model and loader, Go signatures of Config Manager, Validator, Compiler/Plan, drivers and Applier, error model, local API (ADR-0020), CLI and exit codes, Reconciler, runtime files, testing hooks, open items. |

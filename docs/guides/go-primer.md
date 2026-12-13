@@ -165,7 +165,7 @@ They are not needed for #61 but will show up in the next Control Plane pull requ
 
 | Concept | In short | Where it will appear |
 |---|---|---|
-| Struct | A type with named fields; like a class without inheritance. Methods are declared outside the struct. | Types generated from the schema (#62) |
+| Struct | A type with named fields; like a class without inheritance. Methods are declared outside the struct. | Configuration types (#62) |
 | Interface | A set of methods. A type satisfies it by having those methods, without declaring it. Lets a test replace a real component with a fake. | Data-plane and network drivers |
 | `defer` | Runs a call when the function returns; used to close files and release resources. | File reading, atomic apply |
 | Goroutines and channels | Lightweight threads and the way they pass data. The reconciler and the watchers in the design use them. | From M3 |

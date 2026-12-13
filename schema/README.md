@@ -30,7 +30,7 @@ validate.py                 prototype of `songbird validate <dir>` (schema + sem
 | Editor support (VS Code autocomplete, inline errors) | Yes, via `yaml-language-server` with one comment line | No mainstream YAML editor integration |
 | Go validation library | `santhosh-tekuri/jsonschema` (mature, 2020-12) | `cuelang.org/go` (heavier, API less stable) |
 | Can express cross-object references ("destination must be an existing Address") | **No** | Yes, but only when all files are loaded as one CUE package |
-| Generates Go structs | Yes (`omissis/go-jsonschema`) | Yes (`cue exp gengotypes`, experimental) |
+| Generates Go structs | Yes (`go-jsonschema`), but poorly on this schema: `anyOf` and `const` become `interface{}`. The project writes the types by hand and tests them against the schema (issue #62) | Yes (`cue exp gengotypes`, experimental) |
 | Who already knows it | Everyone who wrote a Kubernetes CRD | Few |
 
 Decision: **JSON Schema is the normative artifact**; the cross-object rules that it cannot express are an explicit, enumerated list implemented in the validator (see below). This is the same split Kubernetes uses (OpenAPI schema in the CRD + admission webhook for semantics). If the semantic rule list grows beyond ~30 rules, revisit CUE.
