@@ -41,12 +41,12 @@ func validateCommand(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "songbird validate: reading %s: %v\n", dir, err)
 		return ExitUsage
 	}
-	schemaIssues, _, err := validate.Schema(docs)
+	_, found, err := validate.Documents(docs)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "songbird validate: %v\n", err)
 		return ExitInternal
 	}
-	issues = append(issues, schemaIssues...)
+	issues = append(issues, found...)
 	diag.Sort(issues)
 
 	errCount := 0
@@ -56,8 +56,7 @@ func validateCommand(args []string, stdout, stderr io.Writer) int {
 			errCount++
 		}
 	}
-	_, _ = fmt.Fprintf(stdout, "%d objects, %d errors (schema layer only: the semantic rules are not implemented yet, issue #64)\n",
-		len(docs), errCount)
+	_, _ = fmt.Fprintf(stdout, "%d objects, %d errors\n", len(docs), errCount)
 	if errCount > 0 {
 		return ExitInvalid
 	}

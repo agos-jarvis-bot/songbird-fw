@@ -41,7 +41,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python validate.py examples/valid      # N objects, 0 errors
 ```
 
-The Go port, `songbird validate <dir>` (schema layer; the semantic rules follow), needs only a Go toolchain:
+The Go port, `songbird validate <dir>` (schema and semantic rules), needs only a Go toolchain:
 
 ```bash
 go run ./cmd/songbird validate schema/examples/valid

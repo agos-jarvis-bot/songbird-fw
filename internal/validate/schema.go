@@ -1,6 +1,8 @@
-// Package validate checks a configuration. The schema layer (this file,
-// issue #63) validates every document against the JSON Schema embedded in the
-// binary; the semantic layer (issue #64) follows.
+// Package validate checks a configuration in two layers. The schema layer
+// (this file) validates every document against the JSON Schema embedded in the
+// binary. The semantic layer (semantic.go and the files next to it) checks what
+// JSON Schema cannot express: references, uniqueness, consistency between
+// objects. Documents runs both.
 package validate
 
 import (

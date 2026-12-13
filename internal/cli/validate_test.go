@@ -76,3 +76,18 @@ func TestValidateHelp(t *testing.T) {
 		t.Errorf("exit %d, output %q", code, out)
 	}
 }
+
+func TestValidateSemanticCase(t *testing.T) {
+	dir := filepath.Join(corpus, "invalid", "11-duplicate-pair")
+	code, out, _ := runValidate(t, dir)
+	if code != ExitInvalid {
+		t.Fatalf("exit %d, want %d", code, ExitInvalid)
+	}
+	want := "ruleset-p2.yaml:4: duplicate-pair: RuleSet/p2: RuleSet for (lan -> wan) already defined by p1 (/spec/to)"
+	if !strings.Contains(out, want) {
+		t.Errorf("output does not contain %q:\n%s", want, out)
+	}
+	if strings.Contains(out, "schema layer only") {
+		t.Errorf("the note about the missing semantic layer is still printed:\n%s", out)
+	}
+}

@@ -60,11 +60,12 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 17. **No `sourcePort` on Service** (team decision 2026-10-19).
 18. **Serialisation style: every string value is double-quoted** (`kind: "Address"`, `port: 443` stays a number), keys unquoted, 2-space indent, block style with inline `{}`/`[]` only for short leaf maps/lists. This is the canonical form `songbird export` writes and the UI commits, so diffs are stable and types are unambiguous (`"yes"`, `"010"`, `"1e3"` are strings). JSON Schema does not and cannot enforce quoting — a formatter/linter step does.
 
-## Semantic rules (implemented in `validate.py`, not expressible in JSON Schema)
+## Semantic rules (not expressible in JSON Schema; implemented in Go in `internal/validate`, and in `validate.py`)
 
 | Rule id | Check |
 |---|---|
 | `unique-name` | Names unique within each shared namespace (Color has its own namespace) |
+| `derived-name-reserved` | An Address or AddressGroup cannot be named `<interface>-addresses`: that is the derived name of the addresses of the Interface (issue #14) |
 | `duplicate-hex` | Two Colors cannot share the same hex |
 | `predefined-hex` / `predefined-unknown` / `predefined-shadow` | Predefined palette entries keep their hex; the names of the shipped palette cannot be reused for user colours |
 | `dangling-ref` | Every reference resolves to an existing object |
@@ -74,6 +75,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `pd-source` | `delegatedPrefixFrom` points to a `dhcpv6-pd` Interface |
 | `zone-overlap` | An Interface belongs to at most one Zone |
 | `range-order` / `range-family` / `cidr` | Address ranges and subnets are well-formed |
+| `ip-address` | A value that the schema lets through but is not an IP address (the Go validator reports it; `validate.py` would stop with an exception) |
 | `wrong-kind` on groups | Groups are **flat**: an AddressGroup contains only Addresses, a ServiceGroup only Services (team decision 2026-10-19) |
 | `same-interface` | `from != to` for Interfaces |
 | `duplicate-pair` | Exactly one RuleSet per `(from, to)` |
@@ -103,7 +105,7 @@ for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # eve
 
 `validate.py` is a throwaway prototype whose purpose is to pin down the rule list. The real `songbird validate` is a Go CLI (RA R-052) using `santhosh-tekuri/jsonschema` for layer 1 and a port of the table above for layer 2; the `examples/` tree becomes its test corpus (RA R-020.2 verification).
 
-Layer 1 is ported (issue #63): `go run ./cmd/songbird validate <dir>` checks every document against the schemas in this directory, which the binary embeds, so there is one copy. Layer 2 follows in issue #64, and until then the command reports that it checks the schema layer only.
+Both layers are ported (issues #63 and #64): `go run ./cmd/songbird validate <dir>` checks every document against the schemas in this directory, which the binary embeds, so there is one copy, and then the rules of the table above. On the whole corpus it reports the same rules in the same files as `validate.py`; where `validate.py` would stop with an exception (a value that is not an IP address), it reports `ip-address`.
 
 **Regular expressions must be RE2-compatible**, because the Go validator uses Go's `regexp`: no look-ahead or back-references. Limits on length are `minLength`/`maxLength`, not part of a pattern (this is why `fqdn` and `fqdnOrLabel` carry `maxLength: 253`).
 
