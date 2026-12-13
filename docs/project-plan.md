@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.5-draft |
+| **Version** | 0.2.6-draft |
 | **Status** | Draft for team decision |
-| **Inputs** | RA v2.0.6, architecture docs (domain model v0.7), ADR-0001…0020, YAML schema v1alpha1, prototypes |
+| **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
 
 > Items marked **⟨decide⟩** need a team decision before the plan is baselined. Items marked **⟨fill⟩** need numbers only the team has (availability, dates).
@@ -23,7 +23,7 @@ The plan is **incremental** (each release adds end-to-end capability) and **iter
 | Constraint | Consequence for the plan |
 |---|---|
 | Team of **2 people**, part-time **2h/week each** | Serial dependencies hurt; the plan keeps two parallel tracks (data plane / control plane) that meet at integration points. |
-| **71 Must** requirements in the RA (v2.0.6) | Must = "release 1.0 is not viable without it". It is **not** the MVP scope. 1.0 is the fourth release of this plan. |
+| **Must** requirements of the [RA](requirements-analysis.md) | Must = "release 1.0 is not viable without it". It is **not** the MVP scope. 1.0 is the fourth release of this plan. |
 | C-001 eBPF data plane, C-004 Go + C | The eBPF track carries the highest technical risk and starts first. |
 | C-005 YAML in Git is the source of truth | The validator and the schema are the first deliverable, because every other component consumes them. |
 | C-003 reference platform not yet chosen | Performance requirements (R-047/048/049) cannot be verified before M2; they stay proposed in RA §7 until the first benchmark sets their numeric targets (RA open issue 1). |
@@ -39,7 +39,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 
 | Release | Capability statement | Closes (RA IDs) |
 |---|---|---|
-| **0.1 "Vertical slice"** | A Linux VM with Songbird installed forwards IPv4 between two interfaces as a *stateful*, YAML-configured firewall with SNAT/DNAT, managed only through the CLI, with flow events on stdout/file. | 41 requirements (39 M, 2 S), see §2.2 |
+| **0.1 "Vertical slice"** | A Linux VM with Songbird installed forwards IPv4 between two interfaces as a *stateful*, YAML-configured firewall with SNAT/DNAT, managed only through the CLI, with flow events on stdout/file. | see §2.2 |
 | **0.2 "Network appliance"** | Adds DHCP, DNS, NTP, the read-only Web UI with live traffic log and the first rule editor; still a dev VM image. | see §2.3 |
 | **0.3 "Product"** | Immutable Hadron image with A/B updates, HTTPS management with authentication/audit, GitOps commit/push, setup wizard. First version someone else can install. | see §2.3 |
 | **1.0 "Must complete"** | All remaining Must requirements (FQDN and MAC Addresses in Policies, GDPR masking, performance targets met on the reference platform) plus the Should items the team selects. | all remaining M + selected S |
@@ -166,30 +166,21 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 
 ## 5. Architecture decisions to record before coding (M0)
 
-`adr/` holds ADR-0001…0020. ADR-0011, 0012 and 0015…0018 were written in M0 (#31, #34); ADR-0013 is written and *Proposed*. M0 consists of moving the remaining *Proposed* ones to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them.
+The decision records are in [`adr/`](../adr/README.md); that index, generated from the files, is the only place that lists their titles and statuses. M0 consists of moving the *Proposed* ADRs that 0.1 needs to *Accepted* (or revising them), or accepting them as *targets* where a spike or the benchmark must confirm them. The table lists the ADRs for which M0 planned an action.
 
-| ADR | Decision | Status today | M0 action |
-|---|---|---|---|
-| 0001 | YAML in Git is the single source of truth | Accepted | — |
-| 0002 | Forwarding model: XDP decides, kernel forwards, TC rewrites | Accepted | Accepted as *target* for 0.1; confirmed by the benchmark (issue #24); fast path (all-XDP for established flows) is a later ADR |
-| 0003 | Own conntrack, no `nf_conntrack` | Accepted | Accepted; confirms the reading of C-001 |
-| 0004 | Flows no longer permitted are terminated at the next packet | Accepted | Accepted (`System.session.onRuleChange`, R-054 accepted in RA 2.0.6) |
-| 0005 | Non-initial IPv4 fragments dropped | Accepted | Accepted (R-053 accepted in RA 2.0.6) |
-| 0006 | Capacity limits of the Data Plane | Proposed | Accept as *targets*; numbers confirmed by the M5 benchmark |
-| 0007 | Reference platform | Proposed | Accept after spike 7.2 (C-003) |
-| 0008 | Schema versioning, migration, rollback | Accepted | Accepted; was needed before the M1 Go types |
-| 0009 | Secrets encryption key protection | Proposed | Accept; implementation deferred to 0.3 |
-| 0010 | DNAT is a section of the Policy, matched before translation | Accepted | — |
-| **0011** | Repository layout: monorepo `songbird-fw` | Accepted (retroactive) | — |
-| **0012** | Canonical YAML serialisation and file layout (quoted strings; one object per file vs multi-document) | Accepted | — |
-| **0013** | Minimum kernel and attach method (≥ 6.6 with TCX vs 5.15 LTS with clsact) | Proposed | Accept before M2, after spike 7.1 confirms the Hadron kernel; interacts with 0007 |
-| **0014** | DHCP and DNS engines: in-process libraries or external daemons | Proposed, question open | Decide before the 0.2 DHCP/DNS work (spike) |
-| 0015 | The Control Plane is written in Go | Accepted (retroactive) | — |
-| 0016 | eBPF programs are managed with cilium/ebpf and generated with bpf2go | Accepted (retroactive) | — |
-| 0017 | Hadron (Kairos) is the appliance operating system | Proposed (verification ongoing) | Accept after spike 7.1 |
-| 0018 | Configuration objects follow the Kubernetes resource shape | Accepted (retroactive) | — |
-| **0019** | Privileged tests on GitHub-hosted runners; benchmarks on the Proxmox lab; Debian 13 kernel checked nightly | Accepted (#38) | — |
-| **0020** | In 0.1 the CLI talks to the daemon through a local HTTP API on a Unix socket | Accepted (#60) | — |
+| ADR | Planned action in M0 |
+|---|---|
+| [ADR-0002](../adr/0002-forwarding-model.md) | Accept as *target* for 0.1; confirmed by the benchmark (issue #24); fast path (all-XDP for established flows) is a later ADR |
+| [ADR-0003](../adr/0003-own-conntrack.md) | Accept; confirms the reading of C-001 |
+| [ADR-0004](../adr/0004-active-flows-on-policy-change.md) | Accept (`System.session.onRuleChange`, R-054 accepted in RA 2.0.6) |
+| [ADR-0005](../adr/0005-ipv4-fragments.md) | Accept (R-053 accepted in RA 2.0.6) |
+| [ADR-0006](../adr/0006-capacity-limits.md) | Accept as *targets*; numbers confirmed by the M5 benchmark |
+| [ADR-0007](../adr/0007-reference-platform.md) | Accept after spike 7.2 (C-003) |
+| [ADR-0008](../adr/0008-schema-versioning-and-rollback.md) | Accept; needed before the M1 Go types |
+| [ADR-0009](../adr/0009-secrets-encryption-key.md) | Accept; implementation deferred to 0.3 |
+| [ADR-0013](../adr/0013-minimum-kernel-and-attach-method.md) | Accept before M2, after spike 7.1 confirms the Hadron kernel; interacts with 0007 |
+| [ADR-0014](../adr/0014-dhcp-and-dns-engines.md) | Decide before the 0.2 DHCP/DNS work (spike) |
+| [ADR-0017](../adr/0017-hadron-as-the-appliance-os.md) | Accept after spike 7.1 |
 
 ## 6. Roles and responsibilities
 
@@ -288,7 +279,7 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 |---|---|---|---|
 | 2 | Availability: hours/week per person → calendar for §3. | M0 | #36 |
 | 4 | Reference platform (ADR-0007) and numeric performance targets. | M2 → M5 | #7 |
-| 5 | Minimum kernel: 6.6 (TCX, bpf_link for TC) vs 5.15 LTS (clsact fallback) (ADR-0013); Debian 12 ships 6.1, Debian 13 ships 6.12. | ADR-0013 written and *Proposed* (6.6 + TCX); closes when it is accepted after spike 7.1. | #31 |
+| 5 | Minimum kernel: 6.6 (TCX, bpf_link for TC) vs 5.15 LTS (clsact fallback) (ADR-0013); Debian 12 ships 6.1, Debian 13 ships 6.12. | Decision in [ADR-0013](../adr/0013-minimum-kernel-and-attach-method.md); closes when it is accepted after spike 7.1. | #31 |
 | 6 | 0.1 packaging target: Debian 13 `.deb` vs tarball + systemd unit only. | M5 | #37 |
 | 8 | Management access to the 0.1 appliance without locking out SSH (R-056). | M2 | #41 |
 
@@ -298,7 +289,7 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 |---|---|---|
 | 1 | Accept RA proposals R-045…R-054 and R-059. | RA 2.0.6 (2026-10-21): R-045, R-050…R-054, R-059 accepted, R-052 promoted to Must; R-047…R-049 deferred until the benchmark (#6). |
 | 3 | Monorepo (ADR-0011). | Implemented: `songbird-fw` imported, old repos archived; recorded retroactively in ADR-0011. |
-| 7 | CI runner for privileged netns tests (#38). | ADR-0019 (2026-12-02): GitHub-hosted with `sudo` on every PR (kernel follows the runner image, 7.0 today); nightly job on the Debian 13 kernel in a nested VM while 0.1 targets Debian 13; benchmarks on a self-hosted Proxmox runner, never on pull requests. Decided after a spike that measured both hosted options. |
+| 7 | CI runner for privileged netns tests (#38). | [ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md): GitHub-hosted with `sudo` on every PR (kernel follows the runner image); nightly job on the Debian 13 kernel in a nested VM while 0.1 targets Debian 13; benchmarks on a self-hosted Proxmox runner, never on pull requests. Decided after a spike that measured both hosted options. |
 
 ---
 
@@ -313,3 +304,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.3-draft | 2026-12-02 | Claude (for team review) | Decision 7 resolved by ADR-0019 (#38); inputs and §5 list ADR-0019; §9 T-I row names the GitHub-hosted runner and the nightly Debian 13 run. |
 | 0.2.4-draft | 2026-12-02 | Claude (for team review) | ADR-0020 (local API on a Unix socket, #60) added to the inputs and to §5. |
 | 0.2.5-draft | 2026-12-13 | Hermes (for Agos review) | M1 and WBS 2.1: Go types are hand-written and checked against the schema, not generated (#62; reasons in the control-plane detailed design §4.1). |
+| 0.2.6-draft | 2026-12-13 | Hermes (for Agos review) | One source per fact: §5 no longer copies ADR titles, statuses or the ADR range (links to the generated ADR index; the table keeps the M0 action only); inputs, open decision 5 and 7, and the §2.1 overview link instead of repeating versions, counts and the runner kernel. |

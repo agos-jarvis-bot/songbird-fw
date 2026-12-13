@@ -38,7 +38,7 @@ python3 scripts/build_docs.py --build     # output in site/
 ```bash
 cd schema
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python validate.py examples/valid      # 57 objects, 0 errors
+.venv/bin/python validate.py examples/valid      # N objects, 0 errors
 ```
 
 ## License

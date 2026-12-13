@@ -5,7 +5,7 @@
 | Version | 3.3-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
-| Inputs | Requirements Analysis v2.0.3-draft, Domain Model v0.7-draft, Component View v0.2-draft, `reconciliation.md` |
+| Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
 | Decisions | [ADR-0002](../../adr/0002-forwarding-model.md) … [ADR-0007](../../adr/0007-reference-platform.md) |
 
 This document describes the internal design of the **Data Plane**: the eBPF programs and maps that parse, filter, track, translate and forward packets. The Control Plane side (compiling the configuration into maps, applying it, collecting events) is described in `components.md`; the objects being enforced are defined in `domain-model.md`; how and when maps are applied is in `reconciliation.md`.
@@ -370,7 +370,7 @@ struct flow_event {
 5. **DNAT port ranges**: is expansion with a cap acceptable, or is a range structure needed?
 6. **XDP metadata support** on the reference NIC drivers, and whether it survives to TC on VLAN and `ppp0` devices.
 7. **Local-out detection** in TC egress: confirm the technique (no CT entry + local source address) against edge cases such as forwarded packets with spoofed local sources, which XDP must have dropped first.
-8. **Performance of the forwarding model**: the stack forwards about 1–2 Mpps per core, close to the R-047 target of 1 Mpps per core with 1 000 Policies. To be measured before ADR-0002 is accepted.
+8. **Performance of the forwarding model**: the stack forwards about 1–2 Mpps per core, close to the R-047 target of 1 Mpps per core with 1 000 Policies. To be measured (issue #24) before the forwarding model of [ADR-0002](../../adr/0002-forwarding-model.md) is confirmed.
 
 ## 16. Impact on other documents
 

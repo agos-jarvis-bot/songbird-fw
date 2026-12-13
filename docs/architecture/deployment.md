@@ -5,7 +5,7 @@
 | **Document** | Deployment view |
 | **Version** | 0.1.2-draft (release 0.1 only) |
 | **Status** | Draft for team review |
-| **Inputs** | Project Plan §2.2, §3; ADR-0013 (kernel floor, proposed); ADR-0015 (single Go binary); ADR-0016 (embedded BPF); ADR-0017 (Hadron, deferred to 0.3); C-004; R-031, R-033.1, R-038 |
+| **Inputs** | Project Plan §2.2, §3; [ADR-0013](../../adr/0013-minimum-kernel-and-attach-method.md); [ADR-0015](../../adr/0015-go-for-the-control-plane.md); [ADR-0016](../../adr/0016-cilium-ebpf-library.md); [ADR-0017](../../adr/0017-hadron-as-the-appliance-os.md); C-004; R-031, R-033.1, R-038 |
 
 > This view covers **release 0.1**: Songbird as a package on a stock Debian VM. The immutable Hadron image with A/B updates is the 0.3 deployment and lives in ADR-0017; nothing here is designed to be thrown away — the same binary, paths and systemd contract carry over to the image.
 

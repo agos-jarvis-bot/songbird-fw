@@ -5,8 +5,8 @@
 | **Document** | DD-DP – Data Plane detailed design |
 | **Version** | 0.1.2-draft (milestone M0 deliverable) |
 | **Status** | Draft for team review |
-| **Codes against** | `docs/architecture/dataplane.md` v3.3 (design and rationale — **not** repeated here) |
-| **Decisions** | ADR-0002 (forwarding model), ADR-0003 (own conntrack), ADR-0004 (policy change), ADR-0005 (fragments), ADR-0006 (capacity limits), ADR-0010 (DNAT in Policy) |
+| **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
+| **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0010](../../adr/0010-dnat-in-policy.md) |
 | **Requirements** | R-001.1, R-001.2, R-002, R-003, R-010…R-014.5, R-026, R-026.1, R-033, R-045, R-045.1, R-045.2, R-046.1…R-046.3, R-053; C-001 |
 | **Tested by** | Test Plan suites S2 (PARSE), S3 (CLASS), S4 (CT), S5 (FWD), S6 (NAT), S8 (PERF smoke) |
 | **Built in** | M2 (this document), M4 (§8 NAT) |
@@ -263,7 +263,7 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 | # | Item | Blocks | Resolution |
 |---|---|---|---|
 | 1 | `rulesets` map inside or outside the GEN scope (§2 \*) | M2-01 | M2-01 decides, one ADR line if it contradicts dataplane.md |
-| 2 | TCX vs clsact attach | — | Resolved by ADR-0013 (TCX, kernel ≥ 6.6); pending its acceptance and spike 7.1 |
+| 2 | TCX vs clsact attach | — | Resolved by [ADR-0013](../../adr/0013-minimum-kernel-and-attach-method.md) (see its status); spike 7.1 confirms the kernel |
 | 3 | PPPoE: does XDP metadata survive to TC on `ppp0`? | WAN on FTTH | spike 7.2; fallback: re-lookup in TC |
 | 4 | Exact `ct_entry` layout (§3 note) | M2-01 | static asserts are the contract |
 

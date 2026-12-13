@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.2.1-draft (2026-12-02: CLI and local socket, ADR-0020) |
-| Inputs | Requirements Analysis v2.0.3-draft, Domain Model v0.7-draft, `dataplane.md`; the loop itself is detailed in `reconciliation.md` |
+| Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [dataplane.md](dataplane.md); the loop itself is detailed in [reconciliation.md](reconciliation.md) |
 | Scope | Components, responsibilities, interfaces, dependency rules, requirement traceability |
 | Not covered here | Deployment on Hadron (separate `deployment.md`), internal design of the eBPF Data Plane (`dataplane.md`) |
 
@@ -305,6 +305,6 @@ None at the moment: SNAT to an IP pool is now R-002.1.
 
 **Open**
 
-- **DHCP and DNS engines**: in-process libraries or external daemons? See [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md) (proposed, question kept open).
-- **Updater and schema migration**: see [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md) (proposed).
-- **Secrets encryption key**: see [ADR-0009](../../adr/0009-secrets-encryption-key.md) (proposed).
+- **DHCP and DNS engines**: in-process libraries or external daemons? See [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md).
+- **Updater and schema migration**: see [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md).
+- **Secrets encryption key**: see [ADR-0009](../../adr/0009-secrets-encryption-key.md).

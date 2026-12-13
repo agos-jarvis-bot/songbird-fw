@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.7-draft |
-| Aligned with | Requirements Analysis v2.0.3-draft (proposed); schema `v1alpha1` in [`schema/`](../../schema/) for colors, NAT and names; team decisions of 2026-10-19 for the remaining differences |
+| Aligned with | [Requirements Analysis](../requirements-analysis.md); schema `v1alpha1` in [`schema/`](../../schema/) for colors, NAT and names; team decisions of 2026-10-19 for the remaining differences |
 
 Conceptual model of the firewall's **configuration objects**. It describes what exists, how it is connected, and which constraints always hold. It contains no technical details (eBPF, netlink, exact YAML format) and no runtime state (conntrack, leases, sessions).
 
@@ -536,7 +536,7 @@ Not modelled for now, and the RA requirements that depend on them:
 
 ## Impact on the RA
 
-The changes required by this model are applied in the proposed **RA v2.0.3-draft**: R-010, R-011, R-012 (+ R-012.1–R-012.5), R-013, R-014.5, R-046.1–R-046.3, R-002.1/.2, R-031.1, R-056, R-058 and the proposed R-059.
+The changes required by this model have been applied in the [Requirements Analysis](../requirements-analysis.md); its change log lists them.
 
 ## Schema alignment
 
