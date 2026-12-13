@@ -25,5 +25,4 @@ jobs:
         run: python3 scripts/adr_index.py --check
 
       - name: Status references in docs must match the ADR files
-        # Warnings only for now; flip to a hard failure once the docs are clean.
         run: python3 scripts/adr_index.py --refs

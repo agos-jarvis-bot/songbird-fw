@@ -9,7 +9,7 @@ The ADR file header is the single source of truth for an ADR's status.
   scripts/adr_index.py --refs     warn about ADR status words in docs that disagree
                                   with the ADR file, in running text ("ADR-0010 is
                                   Accepted") and in table rows that start with the ADR
-                                  number (warnings only, exit 0)
+                                  number; exit 1 if any disagrees
 
 Stdlib only; no dependencies.
 """
@@ -117,9 +117,14 @@ def main(argv):
         print(json.dumps({"total": len(adrs), **dict(counts)}))
         return 0
     if "--refs" in argv:
-        for w in check_refs(adrs):
-            print(f"::warning file={w.split(':')[0]}::{w}")
+        warnings = check_refs(adrs)
+        for w in warnings:
+            print(f"::error file={w.split(':')[0]}::{w}")
             print(w)
+        if warnings:
+            print(f"{len(warnings)} status reference(s) disagree with the ADR files: fix the document, not the ADR")
+            return 1
+        print("status references in the documents agree with the ADR files")
         return 0
     text = render(adrs)
     if "--check" in argv:
