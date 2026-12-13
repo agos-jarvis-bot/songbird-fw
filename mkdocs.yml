@@ -11,10 +11,12 @@ site_dir: site
 
 # Navigation is derived from the file tree (no hand-kept list to drift).
 exclude_docs: |
-  adr/0000-template.md
+  04-adr/0000-template.md
 
 theme:
   name: material
+  logo: assets/songbird-mark.png
+  favicon: assets/songbird-mark.png
   features:
     - navigation.sections
     - navigation.top
