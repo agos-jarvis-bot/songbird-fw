@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.2-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.3-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -83,7 +83,7 @@ internal/
   errs/                  error kinds (§6)
   preflight/             start-up checks of the daemon (deployment.md §3 step 2): kernel floor, caps, bpffs
 bpf/                     C sources and bpf2go output (detailed-design/data-plane.md §11, M2-01)
-schema/                  JSON Schema, corpus, validate.py (until retired, issue #65)
+schema/                  JSON Schema, corpus, validate.py (until retired, issue #65); embed.go embeds the schemas in the binary (the only copy)
 test/
   env/                   CI preflight (Test Plan §5, ADR-0019, issue #67); reuses internal/preflight
   netns/                 netns topology helper (M2-05)
@@ -176,15 +176,22 @@ Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R
 ### 4.2 Loading
 
 ```go
-// Load reads every *.yaml / *.yml file under root, in any layout, including
-// multi-document files (R-020.7, ADR-0012 point 3). Unknown kinds and YAML
-// syntax errors are returned as validation issues, not as Go errors.
+// LoadDocuments reads every *.yaml / *.yml file under fsys, in any layout,
+// including multi-document files (R-020.7, ADR-0012 point 3). YAML syntax
+// errors and documents that are not a mapping are returned as issues, not as
+// Go errors. Every Document keeps the position of every value.
+func LoadDocuments(fsys fs.FS) ([]*Document, []diag.Issue, error)
+
+// Load builds the typed Tree from the documents that passed the schema layer
+// (issue #64).
 func Load(fsys fs.FS) (*Tree, []diag.Issue, error)
 ```
 
+Loading is two steps because a document must be checked against the schema *before* it can be decoded into the typed objects: `LoadDocuments` (issue #63) gives `validate.Schema` the JSON-shaped value and the origin of each path, and `Load` (issue #64) decodes what passed with `v1alpha1.Decode` and fills the `Tree`. `Document.Origin(pointer)` returns file, line and column of a JSON pointer inside a document; for a pointer that ends at a mapping key it is the key, which is where the user looks.
+
 `Load` takes an `fs.FS`, so the same code reads a directory (CLI `validate`), a Git revision (Config Manager) or an in-memory request body (local API).
 
-**YAML library**: it must expose node positions (for `Origin`) and let the formatter control quoting (ADR-0012 point 1). The choice between the maintained continuation of `gopkg.in/yaml.v3` and `github.com/goccy/go-yaml` is made in issue #63 with a short benchmark on the corpus; this document does not depend on it.
+**YAML library**: `go.yaml.in/yaml/v3`, the maintained continuation of `gopkg.in/yaml.v3` (decided in issue #63). It exposes line and column of every node (for `Origin`) and lets the formatter set the quoting style of each scalar (`yaml.Node.Style`, ADR-0012 point 1). It was compared with `github.com/goccy/go-yaml` on the valid corpus (57 objects): both give positions; `yaml.v3` parses the corpus in about 3 ms with 11 k allocations, `goccy` in about 5 ms with 34 k allocations, and `yaml.v3` builds the node tree that `Format` will edit. Unquoted dates are read as text, because the schema describes text (YAML 1.1 would make them timestamps).
 
 ### 4.3 Canonical output
 
@@ -243,6 +250,8 @@ func Validate(t *config.Tree) []diag.Issue
 ```
 
 Two layers, in order: JSON Schema with `santhosh-tekuri/jsonschema` and the schemas embedded with `go:embed` (issue #63), then the semantic rules of `schema/README.md`, one function each, keyed by rule ID (issue #64). Semantic rules run only on objects that passed the schema layer.
+
+The schema layer is `validate.Schema(docs []*config.Document) (issues []diag.Issue, valid []*config.Document, err error)`; `valid` is what the semantic layer receives, as a `Tree`. Each finding has the rule `schema:<keyword>` (`schema:required`, `schema:pattern`, `schema:enum`, …), the object's kind and name, the JSON pointer of the value and its position. For `additionalProperties` the pointer names the unknown field; for `anyOf` and `oneOf` the finding is the choice itself, not each failed branch. String formats (`uuid`, `ipv4`, `ipv6`, `hostname`, `email`, `uri`) are asserted, as `validate.py` does. The schema patterns must be RE2-compatible (no look-ahead; lengths are limits, not patterns), because Go's `regexp` is RE2.
 
 ### 5.3 Compiler and Plan
 
@@ -494,7 +503,7 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 
 | Command | Daemon needed | Does |
 |---|---|---|
-| `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: message (path)`; R-052 |
+| `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: Kind/name: message (path)`; R-052 |
 | `songbird apply <dir> [--wait 30s] [--base <rev>] [--force]` | Yes | Load `<dir>`, `PUT /v1/config` with the base read from `<dir>/.songbird/base` (written by `export`), or `--base`, or `--force`; print the result |
 | `songbird status [--json]` | Yes | `GET /v1/status` |
 | `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` and the revision into `<dir>/.songbird/base` (R-020.1, R-020.7) |
@@ -588,7 +597,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | # | Item | Blocks | Tracked in |
 |---|---|---|---|
-| 1 | YAML library (positions + quoting control) | M1 loader | #63 |
+| 1 | ~~YAML library (positions + quoting control)~~ Resolved in #63: `go.yaml.in/yaml/v3` (§4.2) | — | #63 |
 | 2 | ~~Type generator, generated code committed or rebuilt~~ Resolved in #62: hand-written types, conformance test (§4.1) | — | #62 |
 | 3 | Import linter | M1 CI | #61 |
 | 4 | Default `wait` of apply | M3 API | #27 |
@@ -605,6 +614,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | Issue #63: YAML library decided (§4.2); loading split into `LoadDocuments` and `Load` (§4.2); schema layer API and finding format (§5.2, §8); open item 1 resolved (§12). |
 | 0.1.2-draft | 2026-12-13 | Hermes (for Agos review) | Issue #62: the types of `config/v1alpha1` are hand-written and checked against the schema by a test instead of generated (§3, §4.1, §12). |
 | 0.1.1-draft | 2026-12-02 | Claude (for team review) | Fixes from an independent review: predefined objects stored in the repository and exported (§4.1); merge on an older base, `409` with diff, `428` without base, base file written by `export` (§5.1, §7, §8); API reads status and waits through the Observer (§3, §7); driver lifecycle `Start`/`Close`, NIC watcher, idempotent network steps (§2, §5.4); per-phase `Undo` in reverse order across drivers, `gen_seq` bump on flip-back, Dataplane re-applied after Network changes (§5.4, §5.5); `gen_header` with section hash added to the data-plane DD; reference classifier in M2 (`compile/classify`); superseded revisions in `WaitFor`; `internal/preflight`; socket ownership; exit codes 2 and 8 completed; ADR-0008 path for a newer repository. |
 | 0.1.0-draft | 2026-12-02 | Claude (for team review) | First version for issue #60: 0.1 scope, single process, module and package layout with import rules, configuration model and loader, Go signatures of Config Manager, Validator, Compiler/Plan, drivers and Applier, error model, local API (ADR-0020), CLI and exit codes, Reconciler, runtime files, testing hooks, open items. |

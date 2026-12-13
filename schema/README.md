@@ -103,6 +103,10 @@ for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # eve
 
 `validate.py` is a throwaway prototype whose purpose is to pin down the rule list. The real `songbird validate` is a Go CLI (RA R-052) using `santhosh-tekuri/jsonschema` for layer 1 and a port of the table above for layer 2; the `examples/` tree becomes its test corpus (RA R-020.2 verification).
 
+Layer 1 is ported (issue #63): `go run ./cmd/songbird validate <dir>` checks every document against the schemas in this directory, which the binary embeds, so there is one copy. Layer 2 follows in issue #64, and until then the command reports that it checks the schema layer only.
+
+**Regular expressions must be RE2-compatible**, because the Go validator uses Go's `regexp`: no look-ahead or back-references. Limits on length are `minLength`/`maxLength`, not part of a pattern (this is why `fqdn` and `fqdnOrLabel` carry `maxLength: 253`).
+
 ## Not covered yet (next schema iteration)
 
 `StaticRoute`, `DhcpServer` (pools, reservations, PD), `User`, `Role`, `Notification` (SMTP/webhook/Telegram), `Schedule`. These map to RA §6.3, §6.4, §6.7, §6.8. DNS, logging, GitOps, updates and threat feeds already live in `System`; if any of them grows (e.g. many DHCP pools) it should become its own kind.

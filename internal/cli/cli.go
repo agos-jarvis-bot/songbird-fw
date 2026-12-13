@@ -1,7 +1,7 @@
 // Package cli holds the command implementations of the songbird binary.
 //
-// The command tree is empty on purpose: the commands (validate, apply,
-// status, export, serve) arrive with their milestones.
+// The commands arrive with their milestones: validate now, apply, status,
+// export and serve later.
 package cli
 
 import (
@@ -11,11 +11,12 @@ import (
 
 // Exit codes returned by Run.
 const (
-	ExitOK    = 0
-	ExitUsage = 2
+	ExitOK       = 0
+	ExitUsage    = 2
+	ExitInternal = 8
 )
 
-const usage = "usage: songbird <command> [arguments]\n\nNo commands are implemented yet.\n"
+const usage = "usage: songbird <command> [arguments]\n\nCommands:\n  validate <dir>   check a configuration directory\n"
 
 // Run executes the command line (without the program name) and returns the
 // process exit code. It writes only to the given writers.
@@ -25,6 +26,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	switch args[0] {
+	case "validate":
+		return validateCommand(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		_, _ = io.WriteString(stdout, usage)
 		return ExitOK
