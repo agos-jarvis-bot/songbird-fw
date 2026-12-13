@@ -1,3 +1,5 @@
 .site-src/
 site/
 .mkdocs-build.yml
+coverage.out
+coverage.txt
