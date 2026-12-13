@@ -1,0 +1,57 @@
+name: matrix
+
+# Requirement -> test traceability matrix (Test Plan section 4), generated from
+# the `// Verifies:` annotations of the Go tests and the result of this run.
+# A failing annotated test (state `red`) or a wrong annotation fails the job.
+# `uncovered` is only reported until M5; then add
+# --fail-on-uncovered-must-in-scope to the generating step.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Traceability matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Tests of the generator
+        run: python -m unittest scripts/test_traceability.py
+
+      # The `go` workflow is the one that gates the tests; here they only
+      # provide the results. A failure shows up as `red` in the next step.
+      - name: go test -json
+        run: go test -json ./... > test-results.json || true
+
+      - name: Generate the matrix
+        run: python scripts/traceability.py --results test-results.json --output traceability-matrix.md
+
+      - name: Publish the matrix
+        if: always()
+        run: |
+          if [ -f traceability-matrix.md ]; then
+            cat traceability-matrix.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: traceability-matrix
+          path: |
+            traceability-matrix.md
+            test-results.json
