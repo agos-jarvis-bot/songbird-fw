@@ -125,12 +125,16 @@
     "fqdn": {
       "type": "string",
       "format": "hostname",
-      "pattern": "^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}\\.?$"
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}\\.?$"
     },
     "fqdnOrLabel": {
       "description": "A hostname label (e.g. 'fw01') or a full FQDN.",
       "type": "string",
-      "pattern": "^(?=.{1,253}$)[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$"
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$"
     },
     "fqdnOrIp": {
       "anyOf": [
