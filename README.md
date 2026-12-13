@@ -36,16 +36,10 @@ python3 scripts/build_docs.py --build     # output in site/
 ## Validating a configuration
 
 ```bash
-cd schema
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python validate.py examples/valid      # N objects, 0 errors
-```
-
-The Go port, `songbird validate <dir>` (schema and semantic rules), needs only a Go toolchain:
-
-```bash
 go run ./cmd/songbird validate schema/examples/valid
 ```
+
+`go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
 
 ## License
 

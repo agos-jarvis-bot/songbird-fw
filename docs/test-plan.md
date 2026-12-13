@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.2-draft (v0, milestone M0) |
+| **Version** | 0.1.3-draft (v0, milestone M0) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -95,7 +95,7 @@ The matrix is **generated**, never edited by hand: a CI job (`matrix`) scans the
 
 | Env | What | Used by | Status |
 |---|---|---|---|
-| **CI-fast** | GitHub `ubuntu-latest`, unprivileged Go toolchain, `golangci-lint`, corpus | L1 (non-BPF), L5/L6 CI parts | Active (schema-validate workflow) |
+| **CI-fast** | GitHub `ubuntu-latest`, unprivileged Go toolchain, `golangci-lint`, corpus | L1 (non-BPF), L5/L6 CI parts | Active (the `go` workflow) |
 | **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships ([ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) records the kernel measured), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Decided — ADR-0019; live from M1 |
 | **CI-target** | Scheduled job on `main`: the CI-bpf suites in a nested VM (virtme-ng, `--disable-microvm`) booting the current Debian 13 kernel package, the 0.1 target of ADR-0013 | L1 (BPF), L2, nightly | Decided — ADR-0019; created with the first L2 suite (M2-05); removed when the 0.1 target changes |
 | **Bench** | Reference platform (C-003) in the Proxmox lab: bare metal or pinned VM with PCIe passthrough, TRex/pktgen, kernel per ADR-0013. Self-hosted runner, triggered manually or on schedule on `main` only, never by pull requests (ADR-0019) | L4 | Pending ADR-0007/0013; needed by M5 |
@@ -113,7 +113,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 
 | # | Suite | Level | Content (headline tests) | Owner | Exit criterion |
 |---|---|---|---|---|---|
-| S1 | **Validator corpus** | L1-VALID | every valid object of `schema/examples/valid/` accepted; every case of `schema/examples/invalid/` rejected with the expected rule ID (corpus described in [`schema/README.md`](../schema/README.md)); round-trip export→import (R-020.1) | M1 | 1 |
+| S1 | **Validator corpus** | L1-VALID | every valid object of `schema/examples/valid/` accepted; every case of `schema/examples/invalid/` rejected with the findings of its `expected` file, rule ID included (corpus and format described in [`schema/README.md`](../schema/README.md)); round-trip export→import (R-020.1) | M1 | 1 |
 | S2 | **Parser** | L1-PARSE | Well-formed and malformed packets: IHL>5, fragments, VLAN single/double tag, extension headers (0.2 prep), ARP/NDP exceptions | M2 | 2 |
 | S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets (R-014.4) | M2 | 2, 6 |
 | S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
@@ -184,3 +184,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | v0 for milestone M0: levels, test-ID convention, traceability matrix, environments, 0.1 suites S1–S8, entry/exit criteria, defect rules, calendar. |
 | 0.1.1-draft | 2026-10-23 | Hermes (for team review) | Review fixes: added the FWD area (used by suite S5); matrix enforcement now ramps (red from M1, uncovered Must blocking from M5), removing the contradiction with the M1 "mostly uncovered" state; `test/env` kernel floor tied to ADR-0013. |
 | 0.1.2-draft | 2026-12-02 | Claude (for team review) | ADR-0019 (#38): CI-bpf defined as GitHub-hosted with `sudo`; new CI-target nightly environment (Debian 13 kernel in a nested VM); Bench on a self-hosted Proxmox runner, never on pull requests; `test/env` records the kernel release; no performance numbers from hosted runners; §9 calendar updated; open item 1 closed. |
+| 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | S1 is run by `go test`: each invalid case declares its findings in an `expected` file; case NN is test `L1-VALID-0NN`; CI-fast is the `go` workflow (#65). |

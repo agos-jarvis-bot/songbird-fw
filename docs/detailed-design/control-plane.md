@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.4-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.5-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -83,7 +83,7 @@ internal/
   errs/                  error kinds (§6)
   preflight/             start-up checks of the daemon (deployment.md §3 step 2): kernel floor, caps, bpffs
 bpf/                     C sources and bpf2go output (detailed-design/data-plane.md §11, M2-01)
-schema/                  JSON Schema, corpus, validate.py (until retired, issue #65); embed.go embeds the schemas in the binary (the only copy)
+schema/                  JSON Schema, corpus (suite S1); embed.go embeds the schemas in the binary (the only copy)
 test/
   env/                   CI preflight (Test Plan §5, ADR-0019, issue #67); reuses internal/preflight
   netns/                 netns topology helper (M2-05)
@@ -257,9 +257,9 @@ func Documents(docs []*config.Document) (*config.Tree, []diag.Issue, error)
 
 Two layers, in order: JSON Schema with `santhosh-tekuri/jsonschema` and the schemas embedded with `go:embed` (issue #63), then the semantic rules of `schema/README.md`, one function each, keyed by rule ID (issue #64). Semantic rules run only on objects that passed the schema layer.
 
-The semantic layer is one `Semantic(tree)` call; its checks are grouped by what they inspect (names, colours, Interfaces, Zones, Addresses, groups, shipped objects, System and DHCP, RuleSets and NAT), and every finding carries the rule ID of the table in `schema/README.md`, which a test keeps equal to `validate.Rules`. Rules run on the objects that passed the schema; as in `validate.py`, a reference to an object that failed the schema is reported as `dangling-ref`. Values the schema lets through but that are not valid (an IPv6 range end such as `1:2`) are reported as `ip-address` instead of stopping the run. A shipped object that the files lack resolves in every reference, including references from groups, which `validate.py` did not.
+The semantic layer is one `Semantic(tree)` call; its checks are grouped by what they inspect (names, colours, Interfaces, Zones, Addresses, groups, shipped objects, System and DHCP, RuleSets and NAT), and every finding carries the rule ID of the table in `schema/README.md`, which a test keeps equal to `validate.Rules`. Rules run on the objects that passed the schema; a reference to an object that failed the schema is reported as `dangling-ref`. Values the schema lets through but that are not valid (an IPv6 range end such as `1:2`) are reported as `ip-address` instead of stopping the run. A shipped object that the files lack resolves in every reference, including references from groups.
 
-The schema layer is `validate.Schema(docs []*config.Document) (issues []diag.Issue, valid []*config.Document, err error)`; `valid` is what the semantic layer receives, as a `Tree`. Each finding has the rule `schema:<keyword>` (`schema:required`, `schema:pattern`, `schema:enum`, …), the object's kind and name, the JSON pointer of the value and its position. For `additionalProperties` the pointer names the unknown field; for `anyOf` and `oneOf` the finding is the choice itself, not each failed branch. String formats (`uuid`, `ipv4`, `ipv6`, `hostname`, `email`, `uri`) are asserted, as `validate.py` does. The schema patterns must be RE2-compatible (no look-ahead; lengths are limits, not patterns), because Go's `regexp` is RE2.
+The schema layer is `validate.Schema(docs []*config.Document) (issues []diag.Issue, valid []*config.Document, err error)`; `valid` is what the semantic layer receives, as a `Tree`. Each finding has the rule `schema:<keyword>` (`schema:required`, `schema:pattern`, `schema:enum`, …), the object's kind and name, the JSON pointer of the value and its position. For `additionalProperties` the pointer names the unknown field; for `anyOf` and `oneOf` the finding is the choice itself, not each failed branch. String formats (`uuid`, `ipv4`, `ipv6`, `hostname`, `email`, `uri`) are asserted. The schema patterns must be RE2-compatible (no look-ahead; lengths are limits, not patterns), because Go's `regexp` is RE2.
 
 ### 5.3 Compiler and Plan
 
@@ -622,6 +622,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
 | 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | Issue #63: YAML library decided (§4.2); loading split into `LoadDocuments` and `Load` (§4.2); schema layer API and finding format (§5.2, §8); open item 1 resolved (§12). |
 | 0.1.2-draft | 2026-12-13 | Hermes (for Agos review) | Issue #62: the types of `config/v1alpha1` are hand-written and checked against the schema by a test instead of generated (§3, §4.1, §12). |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.6-draft |
+| **Version** | 0.2.7-draft |
 | **Status** | Draft for team decision |
 | **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
@@ -58,7 +58,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 | Stateful | **R-045, R-045.1, R-045.2** | Accepted in RA 2.0.6. A stateless firewall proves nothing. |
 | Default deny & events | R-033, R-026, R-026.1 | Events to a local JSON-lines file; no UI. |
 | Configuration | R-020, R-020.1, R-020.2, R-020.3, R-020.4, R-020.6, R-020.7 | Import/export/validate/atomic apply; export writes one object per file. R-020.5 (secret encryption) deferred: 0.1 has no secrets. |
-| Tooling | R-052 | `songbird validate` CLI, the Go port of `validate.py` (Must since RA 2.0.6). |
+| Tooling | R-052 | `songbird validate` CLI (Must since RA 2.0.6). |
 | Fragments | R-053 | Default drop of non-initial fragments; trivial once the parser exists. |
 | Management access | R-056 | ICMP echo and SSH per Interface (HTTPS management comes with the UI). How the 0.1 VM avoids locking out SSH, given that nothing is enabled by default, is decided in issue #41. |
 
@@ -106,7 +106,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | # | Milestone | Deliverables | Exit gate | Effort (pd) |
 |---|---|---|---|---|
 | **M0** | **Plan & architecture baseline** | This plan approved; the *Proposed* ADRs needed by 0.1 moved to *Accepted* (or revised), ADR-0002, 0006 and 0007 accepted as *targets* (§5); ADR-0011 and ADR-0013 written (§5); RA proposals decided (done in RA 2.0.6); deployment view added to the architecture docs; monorepo import merged (done); **Test Plan v0** (§9: methods, infrastructure, environments, traceability-matrix format and test-ID convention); **data-plane detailed design** (detailed design of WBS 3: BPF map layouts with key/value structs, program structure and tail-call boundaries, generation-swap protocol) — the document M2 codes against. | Every ADR of §5 marked for M0 is accepted, or accepted as a target where it waits for a spike or the benchmark; architecture, Test Plan v0 and data-plane detailed design reviewed by both team members. | 5–7 |
-| **M1** | **Schema & validator** | `songbird validate` in Go (JSON Schema layer via `santhosh-tekuri/jsonschema`, semantic layer ported from `validate.py`); example corpus as test suite; Go types checked against the schema by a test; CI pipeline (lint, unit tests, corpus); **control-plane detailed design** (detailed design of WBS 2 and 4: Go package layout, loader/compiler/applier interfaces with signatures, reconciliation states and error model) — the document M3 codes against. | Exit criterion 1; control-plane detailed design merged. | 8–10 |
+| **M1** | **Schema & validator** | `songbird validate` in Go (JSON Schema layer via `santhosh-tekuri/jsonschema`, semantic layer from the rule table in `schema/README.md`); example corpus as test suite; Go types checked against the schema by a test; CI pipeline (lint, unit tests, corpus); **control-plane detailed design** (detailed design of WBS 2 and 4: Go package layout, loader/compiler/applier interfaces with signatures, reconciliation states and error model) — the document M3 codes against. | Exit criterion 1; control-plane detailed design merged. | 8–10 |
 | **M2** | **Data-plane core** | `bpf2go` project skeleton; parser (L2/VLAN/IPv4 with IHL/fragments, 128-bit address normalisation); bit-vector classifier with two-generation maps; own conntrack with SYN-separate map, RELATED, timeouts, sweep; ring-buffer events; `PROG_TEST_RUN` unit tests; fuzz equivalence against the Go reference classifier. | Exit criteria 2 (filtering part), 6. | 20–28 |
 | **M3** | **Control-plane core** | Loader/compiler: YAML → object graph → map contents (LPM tries, port classes, effective Policy list per ordered pair of Interfaces, DM-42); netlink application of interfaces/VLANs/addresses/routes (distance and priority, R-001.5); atomic apply with generation swap and rollback; pinned maps and re-attach; event consumer writing JSON-lines; `songbird apply`, `songbird status`, `songbird export`. | Exit criteria 4, 5. | 14–18 |
 | **M4** | **NAT in TC** | DNAT (pre-translation match, rewrite in TC ingress), SNAT masquerade and pool with port allocation (TC egress), reverse translations via conntrack, checksum handling; integration tests with real traffic. | Exit criterion 3. | 10–14 |
@@ -132,7 +132,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 ├── 2 Schema & validator (M1)
 │   ├── 2.1 Go module layout, configuration types
 │   ├── 2.2 Schema validation layer
-│   ├── 2.3 Semantic rules (port of validate.py table)
+│   ├── 2.3 Semantic rules (table in schema/README.md)
 │   └── 2.4 Corpus test harness
 ├── 3 Data plane (M2, M4)
 │   ├── 3.1 Build system (clang, bpf2go, CO-RE, vmlinux.h)
@@ -260,7 +260,7 @@ Decided by the team on 2026-10-19 and implemented: **one repository `songbird-fw
 songbird-fw/
 ├── docs/            RA, this plan, architecture (domain model, components, reconciliation, data plane), test plan, user guide
 ├── adr/             from songbird-architecture/adr
-├── schema/          JSON Schema + corpus + validate.py (from songbird-yaml-schema)
+├── schema/          JSON Schema + corpus (from songbird-yaml-schema)
 ├── cmd/songbird/    CLI
 ├── internal/        control plane packages (config, compile, apply, netlink, events, api)
 ├── bpf/             data plane C sources, bpf2go
@@ -305,3 +305,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.4-draft | 2026-12-02 | Claude (for team review) | ADR-0020 (local API on a Unix socket, #60) added to the inputs and to §5. |
 | 0.2.5-draft | 2026-12-13 | Hermes (for Agos review) | M1 and WBS 2.1: Go types are hand-written and checked against the schema, not generated (#62; reasons in the control-plane detailed design §4.1). |
 | 0.2.6-draft | 2026-12-13 | Hermes (for Agos review) | One source per fact: §5 no longer copies ADR titles, statuses or the ADR range (links to the generated ADR index; the table keeps the M0 action only); inputs, open decision 5 and 7, and the §2.1 overview link instead of repeating versions, counts and the runner kernel. |
+| 0.2.7-draft | 2026-12-13 | Hermes (for Agos review) | `validate.py` and the `schema-validate` workflow are retired: the Go validator and the corpus as suite S1 replace them (#65). |
