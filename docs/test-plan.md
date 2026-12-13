@@ -113,7 +113,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 
 | # | Suite | Level | Content (headline tests) | Owner | Exit criterion |
 |---|---|---|---|---|---|
-| S1 | **Validator corpus** | L1-VALID | 57 valid objects accepted; 48 invalid cases rejected with the expected rule ID; round-trip export→import (R-020.1) | M1 | 1 |
+| S1 | **Validator corpus** | L1-VALID | 57 valid objects accepted; 49 invalid cases rejected with the expected rule ID; round-trip export→import (R-020.1) | M1 | 1 |
 | S2 | **Parser** | L1-PARSE | Well-formed and malformed packets: IHL>5, fragments, VLAN single/double tag, extension headers (0.2 prep), ARP/NDP exceptions | M2 | 2 |
 | S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets (R-014.4) | M2 | 2, 6 |
 | S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
