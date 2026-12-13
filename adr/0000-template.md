@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed / Accepted / Superseded by ADR-NNNN |
+| Status | Proposed / Accepted / Rejected / Deprecated / Superseded by ADR-NNNN |
 | Date | YYYY-MM-DD |
 | Related | requirement IDs, DM-NN items, other ADRs |
 

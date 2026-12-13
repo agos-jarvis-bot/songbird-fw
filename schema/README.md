@@ -16,10 +16,10 @@ schema/                     (this directory)
   servicegroup.schema.json  kind: ServiceGroup
   ruleset.schema.json       kind: RuleSet        (replaces v0 `Rules`; NAT is a section of the rule)
 examples/
-  valid/                    a complete small-office configuration in the canonical export layout, one object per file (57 objects):
+  valid/                    a complete small-office configuration in the canonical export layout, one object per file:
                               system.yaml, interfaces/, zones/, addresses/, address-groups/, services/,
-                              service-groups/, colors/ (16 predefined + 1 user), rulesets/
-  invalid/                  49 cases, one directory each, violating exactly one rule
+                              service-groups/, colors/ (predefined palette and user colours), rulesets/
+  invalid/                  one directory per case, each violating exactly one rule
 validate.py                 prototype of `songbird validate <dir>` (schema + semantic checks)
 ```
 
@@ -94,8 +94,8 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 ```bash
 # one-off, with uv
 uv venv .venv && uv pip install --python .venv/bin/python jsonschema pyyaml
-.venv/bin/python validate.py examples/valid        # → 57 objects, 0 errors (exit 0)
-for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # every case exits 1 (49)
+.venv/bin/python validate.py examples/valid        # → N objects, 0 errors (exit 0)
+for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # every case exits 1
 
 # editor autocomplete: first line of any YAML file
 # yaml-language-server: $schema=../../schema/songbird.schema.json

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.1-draft |
 | Status | Draft for team review |
-| Inputs | Requirements Analysis v2.0.1-draft, `domain-model.md` v0.4, `components.md` v0.1, `dataplane.md` v3, ADR-0001, ADR-0008 |
+| Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [dataplane.md](dataplane.md), [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md) |
 | Requirements | R-019, R-020.2, R-020.3, R-020.6, R-021, R-023.4, R-030, R-032, R-033.1 |
 
 The reconciliation loop is the central concept of the Control Plane. It is the pattern of Kubernetes controllers: the **desired state** is declared (YAML in Git, ADR-0001), a controller continuously drives the **actual state** of the system towards it, and reports what it sees.

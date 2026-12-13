@@ -5,8 +5,8 @@
 | **Document** | DD-CP – Control Plane detailed design |
 | **Version** | 0.1.2-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
-| **Codes against** | `docs/architecture/components.md` v0.2.1 and `docs/architecture/reconciliation.md` v0.1 (components, contracts and rationale — **not** repeated here) |
-| **Decisions** | ADR-0001 (YAML in Git), ADR-0008 (schema versioning), ADR-0012 (canonical YAML), ADR-0015 (Go), ADR-0016 (cilium/ebpf), ADR-0018 (Kubernetes-style objects), ADR-0019 (CI runners), ADR-0020 (local API on a Unix socket) |
+| **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
+| **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
 | **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-052; C-004, C-005 |
 | **Tested by** | Test Plan suites S1 (VALID), S3 (CLASS, reference classifier), S7 (CFG); unit tests of Reconciler and Applier with fakes (`reconciliation.md` §12) |
 | **Built in** | M1 (§3, §4, §5.2 Validator, §8 `validate`), M2 (classifier bitmaps and reference classifier, `internal/compile/classify`, data-plane DD M2-03, suite S3), M3 (everything else) |

@@ -96,7 +96,7 @@ The matrix is **generated**, never edited by hand: a CI job (`matrix`) scans the
 | Env | What | Used by | Status |
 |---|---|---|---|
 | **CI-fast** | GitHub `ubuntu-latest`, unprivileged Go toolchain, `golangci-lint`, corpus | L1 (non-BPF), L5/L6 CI parts | Active (schema-validate workflow) |
-| **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships (7.0 on 2026-12-01), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Decided — ADR-0019; live from M1 |
+| **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships ([ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) records the kernel measured), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Decided — ADR-0019; live from M1 |
 | **CI-target** | Scheduled job on `main`: the CI-bpf suites in a nested VM (virtme-ng, `--disable-microvm`) booting the current Debian 13 kernel package, the 0.1 target of ADR-0013 | L1 (BPF), L2, nightly | Decided — ADR-0019; created with the first L2 suite (M2-05); removed when the 0.1 target changes |
 | **Bench** | Reference platform (C-003) in the Proxmox lab: bare metal or pinned VM with PCIe passthrough, TRex/pktgen, kernel per ADR-0013. Self-hosted runner, triggered manually or on schedule on `main` only, never by pull requests (ADR-0019) | L4 | Pending ADR-0007/0013; needed by M5 |
 | **VM lab** | Packer-built VM of the appliance image; Playwright | L3 | 0.3 |
@@ -113,7 +113,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 
 | # | Suite | Level | Content (headline tests) | Owner | Exit criterion |
 |---|---|---|---|---|---|
-| S1 | **Validator corpus** | L1-VALID | 57 valid objects accepted; 49 invalid cases rejected with the expected rule ID; round-trip export→import (R-020.1) | M1 | 1 |
+| S1 | **Validator corpus** | L1-VALID | every valid object of `schema/examples/valid/` accepted; every case of `schema/examples/invalid/` rejected with the expected rule ID (corpus described in [`schema/README.md`](../schema/README.md)); round-trip export→import (R-020.1) | M1 | 1 |
 | S2 | **Parser** | L1-PARSE | Well-formed and malformed packets: IHL>5, fragments, VLAN single/double tag, extension headers (0.2 prep), ARP/NDP exceptions | M2 | 2 |
 | S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets (R-014.4) | M2 | 2, 6 |
 | S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
@@ -170,7 +170,7 @@ The person who ships a feature writes its tests; the other person reviews both. 
 
 | # | Item | Needed by |
 |---|---|---|
-| 1 | ~~CI-bpf runner choice (GitHub-hosted sudo vs self-hosted Proxmox) — plan decision #7~~ Resolved by ADR-0019 (2026-12-02) | M1 |
+| 1 | ~~CI-bpf runner choice (GitHub-hosted sudo vs self-hosted Proxmox) — plan decision #7~~ Resolved by [ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) | M1 |
 | 2 | Reference platform + kernel (ADR-0007, ADR-0013) | M5 |
 | 3 | Fuzz budget: per-PR subset vs nightly full run | M2 |
 | 4 | Traceability publication target: generated markdown vs docs site | M1 |
