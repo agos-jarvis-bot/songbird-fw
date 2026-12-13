@@ -1,3 +1,4 @@
 # Findings this case must produce, one per line: <file> <rule> <JSON pointer, or - for the whole object>
 # Test Plan S1: the case is rejected with exactly these rules, and no other.
+# Verifies: R-055.2
 color-c2.yaml duplicate-hex /spec/hex

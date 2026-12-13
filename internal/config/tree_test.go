@@ -49,6 +49,7 @@ func TestBuildTreeTypesAndOrder(t *testing.T) {
 	}
 }
 
+// Verifies: R-010.1, R-012.1
 func TestShippedObjects(t *testing.T) {
 	tree := build(t, map[string]string{})
 	if len(tree.Addresses) != 2 || len(tree.Services) != 1 || tree.System() != nil {

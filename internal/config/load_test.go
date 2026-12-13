@@ -21,6 +21,7 @@ func load(t *testing.T, files map[string]string) ([]*config.Document, []diag.Iss
 	return docs, issues
 }
 
+// Verifies: R-020.7
 func TestMultiDocumentFile(t *testing.T) {
 	docs, issues := load(t, map[string]string{
 		"all.yaml": "kind: Zone\nmetadata: {name: a}\n---\nkind: Zone\nmetadata: {name: b}\n",
@@ -39,6 +40,7 @@ func TestMultiDocumentFile(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.7
 func TestFilesAndDirectories(t *testing.T) {
 	docs, _ := load(t, map[string]string{
 		"a/b/one.yml":  "kind: X\n",
@@ -56,6 +58,7 @@ func TestFilesAndDirectories(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.3
 func TestIssues(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -101,6 +104,7 @@ func TestUnquotedDateStaysText(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.3
 func TestOrigin(t *testing.T) {
 	docs, _ := load(t, map[string]string{"f.yaml": `kind: Z
 metadata:
