@@ -11,10 +11,14 @@ Staging:
     DIR_MAP / FILE_MAP below); README.md becomes index.md, LICENSE is copied;
   - Markdown links are rewritten to the site paths, so a link to a document
     keeps working after it is renamed for the site;
+  - the first heading of every document is set to "Songbird - <title>", so
+    all document titles share the same form; the menu uses the title without
+    the prefix (see clean_title);
   - adr/README.md is regenerated and checked first (adr_index.py --check).
 
-Navigation is generated from the staged tree (menu titles in SECTION_TITLES);
-it is written into .mkdocs-build.yml together with mkdocs.yml, never by hand.
+The menu is generated from the staged tree and written into .mkdocs-build.yml
+together with mkdocs.yml, never by hand. Prev/next links come from the same
+menu order (navigation.footer).
 
   scripts/build_docs.py              stage only (writes .site-src/)
   scripts/build_docs.py --build      stage, then run `zensical build`
@@ -52,22 +56,28 @@ FILE_MAP = {
     "docs/architecture/deployment.md": "03-architecture/05-deployment.md",
     "docs/detailed-design/control-plane.md": "05-detailed-design/01-control-plane.md",
     "docs/detailed-design/data-plane.md": "05-detailed-design/02-data-plane.md",
-    "docs/test-plan.md": "06-test-plan/README.md",
+    "docs/test-plan.md": "06-test-plan.md",
     "docs/legacy/high-lvl-architecture.md": "08-legacy/01-high-lvl-architecture.md",
 }
 TOP_LEVEL = ["docs", "adr", "schema"]
 
+# Titles that cannot be derived from the heading by removing "Songbird".
+TITLE_OVERRIDES = {
+    "docs/legacy/high-lvl-architecture.md": "High-Level Architecture (legacy)",
+}
+TITLE_PREFIX = "Songbird - "
+
 # Menu: the home page first, then every section inside one group. The section
 # titles are shown without the numbers used in the site paths.
 HOME_TITLE = "Songbird"
-GROUP_TITLE = "Documentation"
+GROUP_TITLE = "Development Documentation"
 SECTION_TITLES = {  # staged top-level entry (in reading order) -> menu title
     "01-requirements-analysis.md": "Requirements Analysis",
     "02-project-plan.md": "Project Plan",
     "03-architecture": "Architecture",
     "04-adr": "Decisions (ADR)",
     "05-detailed-design": "Detailed Design",
-    "06-test-plan": "Test Plan",
+    "06-test-plan.md": "Test Plan",
     "07-schema": "Schema",
     "08-legacy": "Legacy",
 }
@@ -77,6 +87,9 @@ BASE_CONFIG = os.path.join(ROOT, "mkdocs.yml")
 BUILD_CONFIG = os.path.join(ROOT, ".mkdocs-build.yml")
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+DASH = r"[–—-]"
+
+PAGE_TITLES = {}  # staged path -> title without prefix, filled by stage()
 
 
 def run(cmd):
@@ -122,11 +135,33 @@ def rewrite_links(src_rel, text):
     return LINK.sub(repl, text)
 
 
+def clean_title(rel, heading):
+    """Title without the 'Songbird' name: 'Songbird – X', 'X — Songbird' -> 'X'."""
+    if rel in TITLE_OVERRIDES:
+        return TITLE_OVERRIDES[rel]
+    t = heading[2:].strip()
+    t = re.sub(rf"\s*{DASH}\s*Songbird\b", "", t)
+    t = re.sub(rf"^Songbird\b\s*{DASH}\s*", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def set_title(rel, text):
+    """Replace the first level-1 heading with 'Songbird - <title>'. Returns (text, title)."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines[:10]):
+        if line.startswith("# "):
+            title = clean_title(rel, line)
+            lines[i] = "# " + TITLE_PREFIX + title
+            return "\n".join(lines), title
+    sys.exit(f"{rel}: no level-1 heading in the first lines")
+
+
 def stage():
     # Refuse to publish a stale ADR index: regenerate it with adr_index.py first.
     run([sys.executable, os.path.join(ROOT, "scripts", "adr_index.py"), "--check"])
     shutil.rmtree(STAGE, ignore_errors=True)
     os.makedirs(STAGE)
+    PAGE_TITLES.clear()
 
     sources = ["README.md", "LICENSE"]
     for top in TOP_LEVEL:
@@ -143,6 +178,9 @@ def stage():
         if rel.endswith(".md"):
             with open(src, encoding="utf-8") as fh:
                 text = rewrite_links(rel, fh.read())
+            if rel != "README.md":  # the home page keeps its own heading
+                text, title = set_title(rel, text)
+                PAGE_TITLES[site_path(rel)] = title
             with open(dst, "w", encoding="utf-8") as fh:
                 fh.write(text)
         else:
@@ -153,9 +191,10 @@ def stage():
 def build_nav():
     """Menu from the staged tree: home, then one group with the sections in order.
 
-    Pages are listed from the staged files, so new documents appear without
-    edits here. A staged top-level entry that is not in SECTION_TITLES stops
-    the build: it would otherwise be missing from the menu without a warning.
+    A section that is a folder with one page is a single entry. Pages are listed
+    from the staged files, so new documents appear without edits here. A staged
+    top-level entry that is not in SECTION_TITLES stops the build: it would
+    otherwise be missing from the menu without a warning.
     """
     unknown = sorted(
         e for e in os.listdir(STAGE) if e not in SECTION_TITLES and e not in NOT_IN_MENU
@@ -168,7 +207,11 @@ def build_nav():
         if os.path.isdir(path):
             pages = [f for f in os.listdir(path) if f.endswith(".md") and not f.startswith("0000-")]
             pages.sort(key=lambda f: (f != "README.md", f))  # folder index first
-            sections.append({title: [f"{name}/{p}" for p in pages]})
+            rels = [f"{name}/{p}" for p in pages]
+            if len(rels) == 1:
+                sections.append({title: rels[0]})
+            else:
+                sections.append({title: [{PAGE_TITLES[r]: r} for r in rels]})
         else:
             sections.append({title: name})
     return [{HOME_TITLE: "index.md"}, {GROUP_TITLE: sections}]
@@ -196,4 +239,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
