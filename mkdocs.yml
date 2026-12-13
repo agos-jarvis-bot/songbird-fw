@@ -6,12 +6,15 @@ repo_name: songbird-fw/songbird-fw
 edit_uri: edit/main/
 
 # Built from a staged copy of the repository; see scripts/build_docs.py.
+# The menu is generated there too (no nav: key here).
 docs_dir: .site-src
 site_dir: site
 
-# Navigation is derived from the file tree (no hand-kept list to drift).
 exclude_docs: |
   04-adr/0000-template.md
+
+extra_css:
+  - assets/extra.css
 
 theme:
   name: material
