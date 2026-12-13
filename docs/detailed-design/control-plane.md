@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.5-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.6-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -202,7 +202,17 @@ Loading is two steps because a document must be checked against the schema *befo
 func Format(t *Tree) (map[string][]byte, error)
 ```
 
-`Format` is the single writer of canonical bytes: `export`, and from 0.2 the UI commit path, call it. `Load(Format(t))` must yield `t` again (R-020.1 round trip, suite S1).
+`Format` is the single writer of canonical bytes: `export`, and from 0.2 the UI commit path, call it. `Load(Format(t))` yields `t` again, and `Format` of that is byte-identical (R-020.1 round trip, suite S1). It is implemented in `internal/config/format.go`; `FormatObject` writes one object and `Path` gives its place in the layout (`system.yaml`, `<kind directory>/<metadata.name>.yaml`, ADR-0012 point 2).
+
+How the bytes are decided, since a byte-reproducible format needs one answer per case:
+
+- The object is encoded to JSON in the field order of the Go types (which is the schema's order; maps are sorted) and read back as a node tree. Nothing depends on the order of the input file.
+- Strings are double-quoted with the escapes of JSON, which are those of a YAML double-quoted string, so text such as `yes`, `010`, `2026-12-13`, `key: value` or `# x` comes back as the same string. Numbers and booleans are bare. Keys are bare when they are words; a key that YAML would read as another type (a label named `yes`) is quoted.
+- A map or list is written on one line, `{ name: "nas", address: "192.168.0.30" }` or `["a", "b"]`, when all its members are scalars and the line is at most 72 characters; otherwise in block style with 2-space indent. An empty map or list is `{}` or `[]`.
+- Comments and blank lines of the input are **not kept**: the export normalises, as ADR-0012 point 3 says. A comment worth keeping belongs in `metadata.comment`.
+- `Format` returns an error, and writes nothing, for a tree where two objects would share a file (two Systems, two objects of one kind and name): such a tree is not valid, and the validator reports it first.
+
+The shipped objects (§4.1) are part of every tree, so every export contains `addresses/any.yaml`, `addresses/any6.yaml` and `services/any.yaml`.
 
 ## 5. Interfaces
 
@@ -514,6 +524,7 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 | `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: Kind/name: message (path)`; R-052 |
 | `songbird apply <dir> [--wait 30s] [--base <rev>] [--force]` | Yes | Load `<dir>`, `PUT /v1/config` with the base read from `<dir>/.songbird/base` (written by `export`), or `--base`, or `--force`; print the result |
 | `songbird status [--json]` | Yes | `GET /v1/status` |
+| `songbird fmt <src> <dst>` / `songbird fmt --check <dir>` | No | The offline half of `export`: load and validate `<src>`, write it in canonical form into the empty or missing `<dst>`; with `--check`, write nothing and exit 1 if `<dir>` is not canonical (M1; R-020.1, R-020.7) |
 | `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` and the revision into `<dir>/.songbird/base` (R-020.1, R-020.7) |
 | `songbird serve` | — | Run the daemon (§2); used by the systemd unit only |
 
@@ -591,7 +602,8 @@ type Reconciler interface {
 | Test | Level | How |
 |---|---|---|
 | Validator against the corpus | L1-VALID (S1) | `validate` + `schema/examples/`, expected rule ID per invalid case (issue #65) |
-| `Load(Format(t)) == t` on the corpus | L1-VALID | `config` |
+| Export → import → export on the corpus: same objects, byte-identical files (R-020.1); one file per object in the layout (R-020.7); import of the export as one multi-document file and as a flat directory gives the same files | L1-VALID | `config` (`TestRoundTripOfTheValidCorpus`, `TestImportAcceptsAnyLayout`) |
+| Canonical bytes of sample objects written down; awkward text (`yes`, `010`, dates, newlines, quotes) survives | L1-VALID | `config` (`TestCanonicalBytes`, `TestAwkwardTextSurvives`) |
 | Compiler determinism and DM-42 order | L1-CFG | Golden files: tree → Plan, compared byte for byte |
 | Reference classifier = BPF classifier | L1-CLASS (S3) | Compiler output fed to both, ≥ 10⁶ packets (R-014.4) |
 | Applier phases and rollback | L1-CFG | Fake drivers failing at each phase (`reconciliation.md` §12) |
@@ -622,6 +634,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
 | 0.1.3-draft | 2026-12-13 | Hermes (for Agos review) | Issue #63: YAML library decided (§4.2); loading split into `LoadDocuments` and `Load` (§4.2); schema layer API and finding format (§5.2, §8); open item 1 resolved (§12). |

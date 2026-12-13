@@ -91,3 +91,95 @@ func TestValidateSemanticCase(t *testing.T) {
 		t.Errorf("the note about the missing semantic layer is still printed:\n%s", out)
 	}
 }
+
+// --- songbird fmt
+
+func runFmt(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code = Run(append([]string{"fmt"}, args...), &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+// Verifies: R-020.1, R-020.7
+func TestFmtWritesTheCanonicalTree(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "out") // does not exist yet
+	code, out, errb := runFmt(t, filepath.Join(corpus, "valid"), dst)
+	if code != ExitOK || errb != "" || !strings.Contains(out, "files written to") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+	for _, p := range []string{"system.yaml", "interfaces/lan1.yaml", "address-groups/grp-lan.yaml", "rulesets/untrusted-to-dmz.yaml"} {
+		if _, err := os.Stat(filepath.Join(dst, filepath.FromSlash(p))); err != nil {
+			t.Errorf("%s was not written: %v", p, err)
+		}
+	}
+	// What was written is valid, and already canonical: export -> import -> export.
+	if code, out, _ := runValidate(t, dst); code != ExitOK {
+		t.Errorf("the export does not validate: %s", out)
+	}
+	if code, out, _ := runFmt(t, "--check", dst); code != ExitOK || !strings.Contains(out, "all canonical") {
+		t.Errorf("--check on the export: exit %d, %s", code, out)
+	}
+	second := filepath.Join(t.TempDir(), "again")
+	if code, _, _ := runFmt(t, dst, second); code != ExitOK {
+		t.Fatalf("second export: exit %d", code)
+	}
+	a, err := os.ReadFile(filepath.Join(dst, "system.yaml")) //nolint:gosec // temp dir of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(second, "system.yaml")) //nolint:gosec // temp dir of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a, b) {
+		t.Error("the second export differs from the first")
+	}
+}
+
+func TestFmtCheckReportsADirectoryThatIsNotCanonical(t *testing.T) {
+	code, out, _ := runFmt(t, "--check", filepath.Join(corpus, "valid"))
+	if code != ExitInvalid || !strings.Contains(out, "system.yaml: not in canonical form") || !strings.Contains(out, "differences") {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+}
+
+func TestFmtRefusesWhatItCannotWriteSafely(t *testing.T) {
+	invalid := filepath.Join(corpus, "invalid", "11-duplicate-pair")
+	dst := filepath.Join(t.TempDir(), "out")
+	code, out, errb := runFmt(t, invalid, dst)
+	if code != ExitInvalid || !strings.Contains(out, "duplicate-pair") || !strings.Contains(errb, "nothing written") {
+		t.Errorf("invalid source: exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Error("the destination was created for an invalid source")
+	}
+
+	notEmpty := t.TempDir()
+	if err := os.WriteFile(filepath.Join(notEmpty, "keep.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errb := runFmt(t, filepath.Join(corpus, "valid"), notEmpty); code != ExitUsage || !strings.Contains(errb, "not empty") {
+		t.Errorf("non-empty destination: exit %d, stderr %q", code, errb)
+	}
+}
+
+func TestFmtUsage(t *testing.T) {
+	for name, args := range map[string][]string{
+		"no arguments":   nil,
+		"one argument":   {"a"},
+		"three":          {"a", "b", "c"},
+		"check, none":    {"--check"},
+		"check, two":     {"--check", "a", "b"},
+		"missing source": {filepath.Join(t.TempDir(), "nope"), filepath.Join(t.TempDir(), "x")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if code, out, errb := runFmt(t, args...); code != ExitUsage || out != "" || errb == "" {
+				t.Errorf("exit %d, stdout %q, stderr %q", code, out, errb)
+			}
+		})
+	}
+	if code, out, _ := runFmt(t, "--help"); code != ExitOK || !strings.Contains(out, "usage: songbird fmt") {
+		t.Errorf("--help: exit %d, %q", code, out)
+	}
+}

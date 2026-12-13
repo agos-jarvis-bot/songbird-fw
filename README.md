@@ -39,6 +39,10 @@ python3 scripts/build_docs.py --build     # output in site/
 go run ./cmd/songbird validate schema/examples/valid
 ```
 
+`songbird fmt <src> <dst>` writes a configuration in canonical form (one object per file, ADR-0012); `songbird fmt --check <dir>` verifies it.
+
+`go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
+
 `go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
 
 ## License
