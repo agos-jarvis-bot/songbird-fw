@@ -19,8 +19,7 @@ examples/
   valid/                    a complete small-office configuration in the canonical export layout, one object per file:
                               system.yaml, interfaces/, zones/, addresses/, address-groups/, services/,
                               service-groups/, colors/ (predefined palette and user colours), rulesets/
-  invalid/                  one directory per case, each violating exactly one rule
-validate.py                 prototype of `songbird validate <dir>` (schema + semantic checks)
+  invalid/                  one directory NN-name per case, each violating exactly one rule, with an `expected` file
 ```
 
 ## Why JSON Schema (and not CUE)
@@ -60,7 +59,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 17. **No `sourcePort` on Service** (team decision 2026-10-19).
 18. **Serialisation style: every string value is double-quoted** (`kind: "Address"`, `port: 443` stays a number), keys unquoted, 2-space indent, block style with inline `{}`/`[]` only for short leaf maps/lists. This is the canonical form `songbird export` writes and the UI commits, so diffs are stable and types are unambiguous (`"yes"`, `"010"`, `"1e3"` are strings). JSON Schema does not and cannot enforce quoting — a formatter/linter step does.
 
-## Semantic rules (not expressible in JSON Schema; implemented in Go in `internal/validate`, and in `validate.py`)
+## Semantic rules (not expressible in JSON Schema; implemented in Go in `internal/validate`)
 
 | Rule id | Check |
 |---|---|
@@ -75,7 +74,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `pd-source` | `delegatedPrefixFrom` points to a `dhcpv6-pd` Interface |
 | `zone-overlap` | An Interface belongs to at most one Zone |
 | `range-order` / `range-family` / `cidr` | Address ranges and subnets are well-formed |
-| `ip-address` | A value that the schema lets through but is not an IP address (the Go validator reports it; `validate.py` would stop with an exception) |
+| `ip-address` | A value that the schema lets through but is not an IP address |
 | `wrong-kind` on groups | Groups are **flat**: an AddressGroup contains only Addresses, a ServiceGroup only Services (team decision 2026-10-19) |
 | `same-interface` | `from != to` for Interfaces |
 | `duplicate-pair` | Exactly one RuleSet per `(from, to)` |
@@ -94,18 +93,26 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 ## Usage
 
 ```bash
-# one-off, with uv
-uv venv .venv && uv pip install --python .venv/bin/python jsonschema pyyaml
-.venv/bin/python validate.py examples/valid        # → N objects, 0 errors (exit 0)
-for d in examples/invalid/*/; do .venv/bin/python validate.py "$d"; done   # every case exits 1
+go run ./cmd/songbird validate schema/examples/valid      # N objects, 0 errors (exit 0)
+go run ./cmd/songbird validate schema/examples/invalid/04-tcp-no-port   # findings, exit 1
 
 # editor autocomplete: first line of any YAML file
 # yaml-language-server: $schema=../../schema/songbird.schema.json
 ```
 
-`validate.py` is a throwaway prototype whose purpose is to pin down the rule list. The real `songbird validate` is a Go CLI (RA R-052) using `santhosh-tekuri/jsonschema` for layer 1 and a port of the table above for layer 2; the `examples/` tree becomes its test corpus (RA R-020.2 verification).
+`songbird validate` (RA R-052) checks every document against the schemas in this directory, which the binary embeds, so there is one copy, and then the rules of the table above. It prints `file:line: rule: Kind/name: message (path)` per finding and exits 1 if there is one.
 
-Both layers are ported (issues #63 and #64): `go run ./cmd/songbird validate <dir>` checks every document against the schemas in this directory, which the binary embeds, so there is one copy, and then the rules of the table above. On the whole corpus it reports the same rules in the same files as `validate.py`; where `validate.py` would stop with an exception (a value that is not an IP address), it reports `ip-address`.
+## The corpus is suite S1
+
+`go test ./internal/validate/` runs `examples/` as suite S1 of the [test plan](../docs/test-plan.md) (RA R-020.2, R-052): the valid tree must give no finding (`L1-VALID-000`), and every case of `invalid/` must be rejected with exactly the findings of its `expected` file (`invalid/07-nested-group` is `L1-VALID-007`). An `expected` file has one line per finding, `<file> <rule> <JSON pointer>` (`-` for the whole object), and `#` comments:
+
+```
+ruleset-p2.yaml duplicate-pair /spec/to
+```
+
+The rule is `schema:<keyword>` for the schema layer, otherwise an ID of the table above. A case that is accepted, rejected for another rule, or rejected for more than its file says makes the suite fail.
+
+**Corpus discipline** (test plan §2.1 rule 4; the PR template asks for it): a change to a schema or semantic rule adds one valid object and one invalid case with its `expected` file. Case numbers are never reused. The Python prototype `validate.py` that fixed the rule list was retired with this suite (issue #65); the Go validator reported the same rules in the same files on all 49 cases of the time, and git history keeps the prototype.
 
 **Regular expressions must be RE2-compatible**, because the Go validator uses Go's `regexp`: no look-ahead or back-references. Limits on length are `minLength`/`maxLength`, not part of a pattern (this is why `fqdn` and `fqdnOrLabel` carry `maxLength: 253`).
 
