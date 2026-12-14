@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "ServiceGroup"
+metadata: { name: "g" }
+spec: { members: [] }

@@ -60,6 +60,12 @@ spec:
         leaseTime: "7d"
         dnsServers: ["192.168.2.1"]        # firewall itself; lan2 is in "internal" => coherent with dns.listenOn
         ntpServers: ["192.168.2.1"]        # ntp.listenOn also has "internal"
+      wan2:
+        # R-017.5: no Interface classification restricts a pool, not even the Interface that carries a default route.
+        range: { start: "198.51.100.100", end: "198.51.100.150" }
+        leaseTime: "1h"
+        dnsServers: ["9.9.9.9"]
+        ntpServers: ["162.159.200.1"]
 
   logging:
     directory: "/var/lib/songbird/log"
