@@ -17,6 +17,7 @@ func runValidate(t *testing.T, args ...string) (code int, stdout, stderr string)
 	return code, out.String(), errb.String()
 }
 
+// Verifies: R-020.2, R-052
 func TestValidateValidCorpus(t *testing.T) {
 	code, out, errb := runValidate(t, filepath.Join(corpus, "valid"))
 	if code != ExitOK || errb != "" {
@@ -27,6 +28,7 @@ func TestValidateValidCorpus(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.3, R-052
 func TestValidateInvalidCase(t *testing.T) {
 	dir := filepath.Join(corpus, "invalid", "04-tcp-no-port")
 	code, out, _ := runValidate(t, dir)
@@ -39,6 +41,7 @@ func TestValidateInvalidCase(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.3, R-052
 func TestValidateYAMLSyntaxError(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "broken.yaml"), []byte("kind: X\n  bad: indent\n"), 0o600); err != nil {
@@ -77,6 +80,7 @@ func TestValidateHelp(t *testing.T) {
 	}
 }
 
+// Verifies: R-020.3, R-052
 func TestValidateSemanticCase(t *testing.T) {
 	dir := filepath.Join(corpus, "invalid", "11-duplicate-pair")
 	code, out, _ := runValidate(t, dir)

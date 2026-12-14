@@ -71,7 +71,7 @@ func isKnownRule(rule string) bool {
 	return strings.HasPrefix(rule, "schema:") || slices.Contains(validate.Rules, rule)
 }
 
-// Verifies: R-020.2, R-052
+// Verifies: R-010, R-020.2, R-020.4, R-052, R-055.2
 func TestS1ValidTree(t *testing.T) {
 	t.Run("L1-VALID-000", func(t *testing.T) {
 		docs, loadIssues := loadDir(t, filepath.Join(corpusDir, "valid"))
@@ -87,7 +87,10 @@ func TestS1ValidTree(t *testing.T) {
 	})
 }
 
-// Verifies: R-020.2, R-052
+// Each case also declares, in a `# Verifies:` line of its expected file, the
+// requirements whose rejection it shows; the matrix reads them from there.
+//
+// Verifies: R-020.2, R-020.3, R-052
 func TestS1InvalidCases(t *testing.T) {
 	cases, err := os.ReadDir(filepath.Join(corpusDir, "invalid"))
 	if err != nil {

@@ -1,3 +1,4 @@
 # Findings this case must produce, one per line: <file> <rule> <JSON pointer, or - for the whole object>
 # Test Plan S1: the case is rejected with exactly these rules, and no other.
+# Verifies: R-046
 zone-z2.yaml zone-overlap /spec/interfaces/0

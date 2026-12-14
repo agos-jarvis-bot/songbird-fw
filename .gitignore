@@ -4,3 +4,4 @@ site/
 coverage.out
 coverage.txt
 __pycache__/
+docs/generated/
