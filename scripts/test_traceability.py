@@ -192,6 +192,27 @@ class States(unittest.TestCase):
         self.assertEqual(code, 1, "a red requirement fails the run")
         self.assertIn("red", err)
 
+    def test_a_part_is_partial_and_does_not_count_as_covered(self):
+        f = Fixture({"a/a_test.go": go_test(
+            "// Verifies-part: R-001\nfunc TestPart(t *testing.T) {}\n",
+            "// Verifies-part: R-001.1\n// Verifies: R-002\nfunc TestMixed(t *testing.T) {}\n",
+        ), "schema/examples/invalid/05-x/expected": "# Verifies-part: R-001.2\n"})
+        code, out, _ = self.matrix(f, ev("a", "TestPart", "pass"), ev("a", "TestMixed", "pass"),
+                                   ev("internal/validate", "TestS1InvalidCases/L1-VALID-005/05-x", "pass"))
+        row = {line.split("|")[1].strip(): line for line in out.splitlines() if line.startswith("| R-")}
+        self.assertIn("| partial |", row["R-001"])
+        self.assertIn("(pass, part)", row["R-001"])
+        self.assertIn("| partial |", row["R-001.2"])
+        self.assertIn("| covered |", row["R-002"])
+        self.assertEqual(code, 0)
+
+    def test_a_part_that_fails_is_red_and_one_that_did_not_run_is_uncovered(self):
+        f = Fixture({"a/a_test.go": go_test("// Verifies-part: R-001\nfunc TestPart(t *testing.T) {}\n")})
+        code, out, _ = self.matrix(f, ev("a", "TestPart", "fail"))
+        self.assertEqual(code, 1)
+        code, out, _ = self.matrix(f, ev("a", "Other", "pass"))
+        self.assertIn("| uncovered |", [line for line in out.splitlines() if line.startswith("| R-001 ")][0])
+
     def test_all_green_exits_zero_and_uncovered_is_only_reported(self):
         f = Fixture({"a/a_test.go": self.TEST})
         code, out, _ = self.matrix(f, ev("a", "TestOne", "pass"), ev("a", "TestTwo", "pass"))
