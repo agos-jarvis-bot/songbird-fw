@@ -116,7 +116,7 @@ func systemWithDHCP(pool string, listen string) string {
 	return obj("System", "system", `{hostname: fw01, systemServices: {dns: {mode: forwarder, upstreams: ["1.1.1.1"], listenOn: [`+listen+`]}, dhcp: {lan: `+pool+`}}}`)
 }
 
-// Verifies: R-012.4, R-014.5, R-017.6, R-020.4
+// Verifies: R-012.4, R-012.5, R-014.5, R-017.6, R-020.4
 func TestSemanticRules(t *testing.T) {
 	const okPool = `{range: {start: "192.168.1.100", end: "192.168.1.200"}, dnsServers: ["1.1.1.1"]}`
 	tests := []struct {
@@ -158,6 +158,44 @@ func TestSemanticRules(t *testing.T) {
 		{"ruleset from an interface to itself",
 			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", `{from: lan, to: lan, rules: []}`)}),
 			[]string{"same-endpoint"}},
+		{"bound address as source of a RuleSet from its Interface",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: lan, to: wan, rules: [{name: r, source: [hostlan], destination: [pub], service: [https], action: accept}]}`)}),
+			nil},
+		{"bound address as source of a RuleSet from its Zone",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"z.yaml":  obj("Zone", "internal", `{interfaces: [lan]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: internal, to: wan, rules: [{name: r, source: [hostlan], destination: [pub], service: [https], action: accept}]}`)}),
+			nil},
+		{"bound address as source of a RuleSet from another Interface",
+			with(base(), map[string]string{
+				"d.yaml":  obj("Interface", "dmz", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["192.168.30.1/24"]}}`),
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: dmz, to: wan, rules: [{name: r, source: [hostlan], destination: [pub], service: [https], action: accept}]}`)}),
+			[]string{"bound-address"}},
+		{"bound address as destination of a RuleSet to its Interface",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [pub], destination: [hostlan], service: [https], action: accept}]}`)}),
+			nil},
+		{"bound address as destination of a RuleSet to another Interface",
+			with(base(), map[string]string{
+				"d.yaml":  obj("Interface", "dmz", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["192.168.30.1/24"]}}`),
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: dmz, rules: [{name: r, source: [pub], destination: [hostlan], service: [https], action: accept}]}`)}),
+			[]string{"bound-address"}},
+		{"dnat destination bound to the incoming Interface is published, not a violation",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "pubwan", `{interface: wan, subnet: "203.0.113.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [pub], destination: [pubwan], service: [https], action: accept, nat: {type: dnat, translateIpTo: host}}]}`)}),
+			nil},
+		{"bound address whose interface does not exist is only a dangling reference",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "hostx", `{interface: nope, subnet: "192.168.9.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [hostx], destination: [pub], service: [https], action: accept}]}`)}),
+			[]string{"dangling-ref"}},
 		{"ruleset from a zone to itself (internal -> internal)",
 			with(base(), map[string]string{
 				"z.yaml":  obj("Zone", "z", `{interfaces: [lan]}`),

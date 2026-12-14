@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Interface"
+metadata: { name: "dmz" }
+spec: { type: "physical", device: "eth2", ipv4: { mode: "static", addresses: ["192.168.30.1/24"] } }

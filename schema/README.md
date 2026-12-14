@@ -80,6 +80,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `duplicate-pair` | Exactly one RuleSet per `(from, to)` |
 | `duplicate-rule` | Rule names unique within a RuleSet |
 | `mac-as-destination` | MAC Addresses only as source |
+| `bound-address` | An Address bound to an Interface is a Source only in RuleSets whose `from` is that Interface or its Zone, and a Destination only where `to` is (or, for `dnat`, `from` is; R-012.5, DM-12) |
 | `nat-address-kind` / `dnat-single-host` | `translateIpTo` is a subnet/range Address; for dnat a single host or range |
 | `dnat-any-destination` / `dnat-any-service` | dnat needs an explicit destination; port translation needs an explicit service |
 | `dnat-service-shape` / `dnat-protocol-mismatch` | `translateServiceTo` has one tcp/udp/sctp entry with a single port, same protocol as the rule's service |
