@@ -34,7 +34,7 @@ const (
 	RuleRangeFamily              = "range-family"
 	RuleCIDR                     = "cidr"
 	RuleIPAddress                = "ip-address"
-	RuleSameInterface            = "same-interface"
+	RuleSameEndpoint             = "same-endpoint"
 	RuleDuplicatePair            = "duplicate-pair"
 	RuleDuplicateRule            = "duplicate-rule"
 	RuleMACAsDestination         = "mac-as-destination"
@@ -64,7 +64,7 @@ var Rules = []string{
 	RuleUniqueName, RuleDerivedNameReserved, RuleDuplicateHex, RulePredefinedHex, RulePredefinedUnknown,
 	RulePredefinedShadow, RulePredefinedImmutable, RuleAnyProtocol, RuleDanglingRef, RuleWrongKind,
 	RuleVLANParent, RuleDuplicateVLAN, RuleDuplicateDevice, RulePDSource, RuleZoneOverlap, RuleRangeOrder,
-	RuleRangeFamily, RuleCIDR, RuleIPAddress, RuleSameInterface, RuleDuplicatePair, RuleDuplicateRule,
+	RuleRangeFamily, RuleCIDR, RuleIPAddress, RuleSameEndpoint, RuleDuplicatePair, RuleDuplicateRule,
 	RuleMACAsDestination, RuleUnsupportedAddressKind, RuleNATAddressKind, RuleDNATSingleHost,
 	RuleDNATAnyDestination, RuleDNATAnyService, RuleDNATServiceShape, RuleDNATProtocolMismatch,
 	RuleSystemSingleton, RuleDNS64WithoutNAT64, RuleRecursiveUpstreams, RuleDHCPNeedsStatic,

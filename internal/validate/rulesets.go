@@ -17,8 +17,12 @@ func (c *checker) ruleSets() {
 		from, to := string(rs.Spec.From), string(rs.Spec.To)
 		c.ref(rs, nsNetwork, from, "/spec/from")
 		c.ref(rs, nsNetwork, to, "/spec/to")
-		if f := c.ns[nsNetwork][from]; from == to && f != nil && f.GetKind() == v1alpha1.KindInterface {
-			c.report(rs, RuleSameInterface, "/spec/to", "from and to cannot be the same Interface (use a Zone for intra-zone traffic)")
+		// DM-06, R-014.5: from and to are different objects, whether Interfaces or
+		// Zones. A member and its Zone are different objects (lan1 -> internal is
+		// fine); traffic between two members of one Zone is the Zone's
+		// intraZoneTraffic setting (DM-39, R-046.2), not a RuleSet.
+		if from == to && c.ns[nsNetwork][from] != nil {
+			c.report(rs, RuleSameEndpoint, "/spec/to", "from and to must be different: %s '%s' cannot be both sides (R-014.5)", strings.ToLower(c.ns[nsNetwork][from].GetKind()), from)
 		}
 		if first, dup := pairs[pair{from, to}]; dup {
 			c.report(rs, RuleDuplicatePair, "/spec/to", "RuleSet for (%s -> %s) already defined by %s", from, to, name(first))

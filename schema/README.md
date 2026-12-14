@@ -76,7 +76,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `range-order` / `range-family` / `cidr` | Address ranges and subnets are well-formed |
 | `ip-address` | A value that the schema lets through but is not an IP address |
 | `wrong-kind` on groups | Groups are **flat**: an AddressGroup contains only Addresses, a ServiceGroup only Services (team decision 2026-10-19) |
-| `same-interface` | `from != to` for Interfaces |
+| `same-endpoint` | `from != to` for a RuleSet: `lan1 → lan1` and `internal → internal` are rejected (R-014.5, DM-06); `lan1 → internal` is accepted, since a member and its Zone are different objects. Traffic between two members of one Zone is the Zone's `intraZoneTraffic` (R-046.2) |
 | `duplicate-pair` | Exactly one RuleSet per `(from, to)` |
 | `duplicate-rule` | Rule names unique within a RuleSet |
 | `mac-as-destination` | MAC Addresses only as source |
