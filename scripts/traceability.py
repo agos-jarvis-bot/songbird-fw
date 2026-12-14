@@ -15,7 +15,10 @@ Reads these and writes one Markdown file; nothing is edited by hand:
 
 State of a requirement (Test Plan section 4):
 
-  covered    at least one annotated test passed
+  covered    at least one test annotated `Verifies:` passed
+  partial    only tests annotated `Verifies-part:` passed: they show a part of the
+             verification (typically the unit-test half of a requirement whose
+             primary method is T-I or T-S); the requirement is not yet covered
   red        at least one annotated test failed (it fails the pipeline)
   uncovered  no annotated test, or none of them ran (skipped, not in the results)
   withdrawn  the requirement is listed in section 9 "Withdrawn requirements"
@@ -54,7 +57,7 @@ RA_ROW = re.compile(
     r"\s*(?P<pri>[MSC])\s*\|(?P<rest>.*)\|\s*$"
 )
 METHOD = re.compile(r"\*\*(T-[A-Z]|I|A)\*\*")
-VERIFIES = re.compile(r"^\s*//\s*Verifies:\s*(?P<ids>.+?)\s*$")
+VERIFIES = re.compile(r"^\s*//\s*Verifies(?P<part>-part)?:\s*(?P<ids>.+?)\s*$")
 FUNC = re.compile(r"^func\s+(?P<name>Test\w*)\s*\(")
 IDS_IN_TEXT = re.compile(ID)
 
@@ -75,6 +78,7 @@ class TestRef:
     package_dir: str  # directory of the test file, relative to the root, forward slashes
     name: str  # function name, or Func/sub/name for a subtest
     test_id: str = ""  # L1-VALID-007 for a corpus case
+    part: bool = False  # annotated `Verifies-part:`
 
     def label(self) -> str:
         if self.test_id:
@@ -166,7 +170,7 @@ def scan_annotations(root: Path, known: set[str]) -> tuple[dict[str, list[TestRe
                 problems.append(Problem(where, "a Verifies annotation must be in the comment block of a Test function"))
                 i = j
                 continue
-            ref = TestRef(rel.parent.as_posix(), f.group("name"))
+            ref = TestRef(rel.parent.as_posix(), f.group("name"), part=bool(m.group("part")))
             for rid in ids:
                 if not re.fullmatch(ID, rid):
                     problems.append(Problem(where, f"{rid!r} is not a requirement ID (R-NNN or R-NNN.M)"))
@@ -176,7 +180,7 @@ def scan_annotations(root: Path, known: set[str]) -> tuple[dict[str, list[TestRe
                     by_req.setdefault(rid, [])
                     if ref not in by_req[rid]:
                         by_req[rid].append(ref)
-            i = j
+            i += 1  # the same block may hold a `Verifies:` and a `Verifies-part:` line
     return by_req, problems
 
 
@@ -191,13 +195,13 @@ def scan_cases(root: Path, known: set[str]) -> tuple[dict[str, list[TestRef]], l
             problems.append(Problem(f"{CASES_DIR}/{case}", "a case directory is named NN-name"))
             continue
         test_id = f"L1-VALID-0{m.group(1)}"
-        ref = TestRef(CASES_PACKAGE, f"{CASES_TEST}/{test_id}/{case}", test_id)
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            v = re.match(r"^#\s*Verifies:\s*(.+?)\s*$", line)
+            v = re.match(r"^#\s*Verifies(-part)?:\s*(.+?)\s*$", line)
             if not v:
                 continue
+            ref = TestRef(CASES_PACKAGE, f"{CASES_TEST}/{test_id}/{case}", test_id, part=bool(v.group(1)))
             where = f"{CASES_DIR}/{case}/expected:{n}"
-            for rid in [t for t in re.split(r"[,\s]+", v.group(1)) if t]:
+            for rid in [t for t in re.split(r"[,\s]+", v.group(2)) if t]:
                 if not re.fullmatch(ID, rid):
                     problems.append(Problem(where, f"{rid!r} is not a requirement ID (R-NNN or R-NNN.M)"))
                 elif rid not in known:
@@ -253,14 +257,17 @@ def classify(req: Requirement, results: dict[tuple[str, str], str] | None) -> tu
     verdicts = {v for _, v in shown}
     if "FAIL" in verdicts:
         return "red", shown
-    if results is None or "pass" in verdicts:
+    passed = [t for t, v in shown if v == "pass" or results is None]
+    if any(not t.part for t in passed):
         return "covered", shown
+    if passed:
+        return "partial", shown
     return "uncovered", shown
 
 
 def render(reqs: dict[str, Requirement], results, problems: list[Problem], sources: str) -> tuple[str, dict[str, int], int]:
     rows = []
-    counts = {"covered": 0, "red": 0, "uncovered": 0, "withdrawn": 0}
+    counts = {"covered": 0, "partial": 0, "red": 0, "uncovered": 0, "withdrawn": 0}
     must_scope = must_scope_covered = 0
     for r in reqs.values():
         state, shown = classify(r, results)
@@ -268,7 +275,7 @@ def render(reqs: dict[str, Requirement], results, problems: list[Problem], sourc
         if r.in_release and r.pri == "M" and not r.withdrawn:
             must_scope += 1
             must_scope_covered += state == "covered"
-        tests = "<br>".join(f"`{t.label()}` ({v})" for t, v in shown) or "—"
+        tests = "<br>".join(f"`{t.label()}` ({v}{', part' if t.part else ''})" for t, v in shown) or "—"
         rows.append((r, state, tests))
     uncovered_must_scope = must_scope - must_scope_covered
     out = [
@@ -285,6 +292,7 @@ def render(reqs: dict[str, Requirement], results, problems: list[Problem], sourc
         "| State | Requirements |",
         "|---|---|",
         f"| covered | {counts['covered']} |",
+        f"| partial | {counts['partial']} |",
         f"| red | {counts['red']} |",
         f"| uncovered | {counts['uncovered']} |",
         f"| withdrawn | {counts['withdrawn']} |",
@@ -299,7 +307,7 @@ def render(reqs: dict[str, Requirement], results, problems: list[Problem], sourc
         out.append("")
     out += ["## Requirements", "", "| ID | Pri | 0.1 | Method | State | Tests (last result) |", "|---|---|---|---|---|---|"]
     for r, state, tests in rows:
-        flag = {"red": "**red**", "covered": "covered", "uncovered": "uncovered", "withdrawn": "withdrawn"}[state]
+        flag = {"red": "**red**", "covered": "covered", "partial": "partial", "uncovered": "uncovered", "withdrawn": "withdrawn"}[state]
         out.append(f"| {r.id} | {r.pri} | {'yes' if r.in_release else ''} | {r.method} | {flag} | {tests} |")
     out.append("")
     return "\n".join(out), counts, uncovered_must_scope
@@ -358,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"traceability: {uncovered_must} Must requirement(s) of the 0.1 scope are uncovered", file=sys.stderr)
         status = 1
     print(
-        f"traceability: {counts['covered']} covered, {counts['red']} red, {counts['uncovered']} uncovered, {counts['withdrawn']} withdrawn",
+        f"traceability: {counts['covered']} covered, {counts['partial']} partial, {counts['red']} red, {counts['uncovered']} uncovered, {counts['withdrawn']} withdrawn",
         file=sys.stderr,
     )
     return status
