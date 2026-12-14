@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Generate the requirement -> test traceability matrix (Test Plan section 4).
 
-Reads three things and writes one Markdown file; nothing is edited by hand:
+Reads these and writes one Markdown file; nothing is edited by hand:
 
   * the requirement table of docs/requirements-analysis.md (ID, priority,
     primary verification method);
   * the annotations `// Verifies: R-020.1, R-020.7` in the Go tests, each on the
     doc comment of the test function it describes (Test Plan section 3);
+  * the annotations `# Verifies: R-013` in the `expected` file of a case of the
+    validator corpus (schema/examples/invalid/NN-name/): the case is a subtest
+    of TestS1InvalidCases, so each case verifies its own requirements;
   * optionally the output of `go test -json` (--results, repeatable), for the
     result of each annotated test on the last run.
 
@@ -38,6 +41,13 @@ ROOT = Path(__file__).resolve().parent.parent
 RA = "docs/requirements-analysis.md"
 PLAN = "docs/project-plan.md"
 
+# Cases of the validator corpus (Test Plan suite S1): the `expected` file of
+# case NN-name is annotated, and the case runs as the subtest
+# TestS1InvalidCases/L1-VALID-0NN/NN-name of this package.
+CASES_DIR = "schema/examples/invalid"
+CASES_PACKAGE = "internal/validate"
+CASES_TEST = "TestS1InvalidCases"
+
 ID = r"R-\d{3}(?:\.\d+)?"
 RA_ROW = re.compile(
     rf"^\|\s*\**(?P<id>{ID})\**\s*\|\s*(?P<scope>[GU])\s*\|\s*(?P<type>[FN])\s*\|"
@@ -63,9 +73,12 @@ class Requirement:
 @dataclass(frozen=True)
 class TestRef:
     package_dir: str  # directory of the test file, relative to the root, forward slashes
-    name: str  # function name
+    name: str  # function name, or Func/sub/name for a subtest
+    test_id: str = ""  # L1-VALID-007 for a corpus case
 
     def label(self) -> str:
+        if self.test_id:
+            return f"{self.test_id} ({self.name.rsplit('/', 1)[-1]})"
         return f"{self.package_dir}: {self.name}"
 
 
@@ -167,6 +180,35 @@ def scan_annotations(root: Path, known: set[str]) -> tuple[dict[str, list[TestRe
     return by_req, problems
 
 
+def scan_cases(root: Path, known: set[str]) -> tuple[dict[str, list[TestRef]], list[Problem]]:
+    """`# Verifies:` in the `expected` files of the invalid corpus."""
+    by_req: dict[str, list[TestRef]] = {}
+    problems: list[Problem] = []
+    for path in sorted((root / CASES_DIR).glob("*/expected")):
+        case = path.parent.name
+        m = re.match(r"^(\d{2})-", case)
+        if not m:
+            problems.append(Problem(f"{CASES_DIR}/{case}", "a case directory is named NN-name"))
+            continue
+        test_id = f"L1-VALID-0{m.group(1)}"
+        ref = TestRef(CASES_PACKAGE, f"{CASES_TEST}/{test_id}/{case}", test_id)
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            v = re.match(r"^#\s*Verifies:\s*(.+?)\s*$", line)
+            if not v:
+                continue
+            where = f"{CASES_DIR}/{case}/expected:{n}"
+            for rid in [t for t in re.split(r"[,\s]+", v.group(1)) if t]:
+                if not re.fullmatch(ID, rid):
+                    problems.append(Problem(where, f"{rid!r} is not a requirement ID (R-NNN or R-NNN.M)"))
+                elif rid not in known:
+                    problems.append(Problem(where, f"{rid} is not in the requirements analysis"))
+                else:
+                    by_req.setdefault(rid, [])
+                    if ref not in by_req[rid]:
+                        by_req[rid].append(ref)
+    return by_req, problems
+
+
 def module_path(root: Path) -> str:
     for line in (root / "go.mod").read_text(encoding="utf-8").splitlines():
         if line.startswith("module "):
@@ -175,7 +217,7 @@ def module_path(root: Path) -> str:
 
 
 def read_results(files: list[Path], module: str) -> dict[tuple[str, str], str]:
-    """(package dir, top-level test) -> pass | fail | skip, from `go test -json`."""
+    """(package dir, test name, subtests as Func/sub) -> pass | fail | skip, from `go test -json`."""
     out: dict[tuple[str, str], str] = {}
     for f in files:
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
@@ -187,7 +229,7 @@ def read_results(files: list[Path], module: str) -> dict[tuple[str, str], str]:
             except json.JSONDecodeError:
                 raise SystemExit(f"{f}:{n}: not a go test -json line")
             test, action, pkg = ev.get("Test"), ev.get("Action"), ev.get("Package", "")
-            if not test or "/" in test or action not in {"pass", "fail", "skip"}:
+            if not test or action not in {"pass", "fail", "skip"}:
                 continue
             d = pkg[len(module) :].lstrip("/") if pkg.startswith(module) else pkg
             key = (d or ".", test)
@@ -276,10 +318,13 @@ def build(root: Path, results_files: list[Path]):
     for rid in in_scope & reqs.keys():
         reqs[rid].in_release = True
     by_req, problems = scan_annotations(root, set(reqs))
-    for rid, tests in by_req.items():
-        reqs[rid].tests = tests
+    case_req, case_problems = scan_cases(root, set(reqs))
+    problems += case_problems
+    for source in (by_req, case_req):
+        for rid, tests in source.items():
+            reqs[rid].tests += [t for t in tests if t not in reqs[rid].tests]
     results = read_results(results_files, module_path(root)) if results_files else None
-    sources = f"`{RA}`, the `// Verifies:` annotations of the Go tests, " + (
+    sources = f"`{RA}`, the `// Verifies:` annotations of the Go tests and of the corpus cases, " + (
         "`go test -json` results" if results is not None else "no test results"
     )
     return render(reqs, results, problems, sources), problems

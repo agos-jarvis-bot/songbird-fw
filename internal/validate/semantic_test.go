@@ -116,6 +116,7 @@ func systemWithDHCP(pool string, listen string) string {
 	return obj("System", "system", `{hostname: fw01, systemServices: {dns: {mode: forwarder, upstreams: ["1.1.1.1"], listenOn: [`+listen+`]}, dhcp: {lan: `+pool+`}}}`)
 }
 
+// Verifies: R-012.4, R-014.5, R-017.6, R-020.4
 func TestSemanticRules(t *testing.T) {
 	const okPool = `{range: {start: "192.168.1.100", end: "192.168.1.200"}, dnsServers: ["1.1.1.1"]}`
 	tests := []struct {

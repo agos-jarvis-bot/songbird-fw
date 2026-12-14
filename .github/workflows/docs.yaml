@@ -1,11 +1,12 @@
 name: docs
 
 on:
+  # Every push to main: the traceability matrix page depends on the Go tests and
+  # their annotations, not only on the documents.
   push:
     branches: [main]
-    paths: ["docs/**", "adr/**", "schema/**", "README.md", "LICENSE", "mkdocs.yml", "scripts/build_docs.py", "scripts/adr_index.py", "requirements-docs.txt", ".github/workflows/docs.yaml"]
   pull_request:
-    paths: ["docs/**", "adr/**", "schema/**", "README.md", "LICENSE", "mkdocs.yml", "scripts/build_docs.py", "scripts/adr_index.py", "requirements-docs.txt", ".github/workflows/docs.yaml"]
+    paths: ["docs/**", "adr/**", "schema/**", "README.md", "LICENSE", "mkdocs.yml", "scripts/build_docs.py", "scripts/adr_index.py", "scripts/traceability.py", "requirements-docs.txt", ".github/workflows/docs.yaml"]
   workflow_dispatch:
 
 permissions:
@@ -31,9 +32,24 @@ jobs:
       - name: Install Zensical
         run: pip install -r requirements-docs.txt
 
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The traceability matrix page (Test Plan section 4): requirements, the
+      # `// Verifies:` annotations and the result of this run's tests. A failing
+      # test or a wrong annotation does not stop the site here: the `matrix`
+      # workflow gates them, and the page shows `red`. The page must exist, or
+      # the build below fails.
+      - name: Traceability matrix
+        run: |
+          go test -json ./... > test-results.json || true
+          python scripts/traceability.py --results test-results.json --output docs/generated/traceability-matrix.md || true
+
       # Stages the sources, fails if adr/README.md is stale, then builds with Zensical.
       - name: Build
-        run: python scripts/build_docs.py --build
+        run: python scripts/build_docs.py --build --require-generated
 
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'

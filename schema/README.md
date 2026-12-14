@@ -110,7 +110,7 @@ go run ./cmd/songbird validate schema/examples/invalid/04-tcp-no-port   # findin
 ruleset-p2.yaml duplicate-pair /spec/to
 ```
 
-The rule is `schema:<keyword>` for the schema layer, otherwise an ID of the table above. A case that is accepted, rejected for another rule, or rejected for more than its file says makes the suite fail.
+The rule is `schema:<keyword>` for the schema layer, otherwise an ID of the table above. A `# Verifies: R-013` line in the file says which requirement the case shows being enforced; the [traceability matrix](../docs/test-plan.md) lists the case under it (only where the requirement's verification is a validator test, T-U). A case that is accepted, rejected for another rule, or rejected for more than its file says makes the suite fail.
 
 **Corpus discipline** (test plan §2.1 rule 4; the PR template asks for it): a change to a schema or semantic rule adds one valid object and one invalid case with its `expected` file. Case numbers are never reused. The Python prototype `validate.py` that fixed the rule list was retired with this suite (issue #65); the Go validator reported the same rules in the same files on all 49 cases of the time, and git history keeps the prototype.
 

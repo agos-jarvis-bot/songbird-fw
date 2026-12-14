@@ -140,6 +140,40 @@ class Annotations(unittest.TestCase):
         self.assertEqual((by_req, problems), ({}, []))
 
 
+class CorpusCases(unittest.TestCase):
+    FILES = {
+        "schema/examples/invalid/07-nested-group/expected": "# header\n# Verifies: R-002, R-001.1\nx.yaml dangling-ref -\n",
+        "schema/examples/invalid/08-other/expected": "x.yaml dangling-ref -\n",
+    }
+
+    def test_case_annotations_become_subtests_of_the_corpus_test(self):
+        f = Fixture(self.FILES)
+        by_req, problems = t.scan_cases(f.root, {"R-002", "R-001.1"})
+        self.assertEqual(problems, [])
+        ref = by_req["R-002"][0]
+        self.assertEqual(ref.name, "TestS1InvalidCases/L1-VALID-007/07-nested-group")
+        self.assertEqual(ref.label(), "L1-VALID-007 (07-nested-group)")
+        self.assertEqual(sorted(by_req), ["R-001.1", "R-002"])
+
+    def test_the_result_of_the_case_is_the_result_of_its_subtest(self):
+        f = Fixture(self.FILES)
+        sub = "TestS1InvalidCases/L1-VALID-007/07-nested-group"
+        code, out, _ = f.run("--results", str(f.results(ev("internal/validate", sub, "pass"))))
+        row = [line for line in out.splitlines() if line.startswith("| R-002 ")][0]
+        self.assertIn("| covered |", row)
+        self.assertIn("`L1-VALID-007 (07-nested-group)` (pass)", row)
+        self.assertEqual(code, 0)
+        code, out, _ = f.run("--results", str(f.results(ev("internal/validate", sub, "fail"))))
+        self.assertEqual(code, 1)
+        self.assertIn("| **red** |", [line for line in out.splitlines() if line.startswith("| R-002 ")][0])
+
+    def test_unknown_requirement_in_an_expected_file(self):
+        f = Fixture({"schema/examples/invalid/09-x/expected": "# Verifies: R-999\n"})
+        _, problems = t.scan_cases(f.root, {"R-002"})
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(problems[0].where, "schema/examples/invalid/09-x/expected:1")
+
+
 class States(unittest.TestCase):
     TEST = go_test("// Verifies: R-002\nfunc TestOne(t *testing.T) {}\n", "// Verifies: R-001.1\nfunc TestTwo(t *testing.T) {}\n")
 
@@ -222,6 +256,18 @@ class ThisRepository(unittest.TestCase):
         self.assertGreater(len(reqs), 100)
         _, problems = t.scan_annotations(t.ROOT, set(reqs))
         self.assertEqual([(p.where, p.text) for p in problems], [])
+
+    def test_corpus_cases_resolve_to_the_subtests_that_the_go_suite_runs(self):
+        """The constants of the script and the names in corpus_test.go must agree,
+        otherwise every annotated case would silently show `not run`."""
+        go = (t.ROOT / t.CASES_PACKAGE / "corpus_test.go").read_text(encoding="utf-8")
+        self.assertIn(f"func {t.CASES_TEST}(", go)
+        self.assertIn('id := "L1-VALID-0" + m[1]', go)
+        self.assertIn('t.Run(id+"/"+c.Name()', go)
+        reqs = t.read_requirements((t.ROOT / t.RA).read_text(encoding="utf-8"))
+        by_req, problems = t.scan_cases(t.ROOT, set(reqs))
+        self.assertEqual([(p.where, p.text) for p in problems], [])
+        self.assertGreater(len(by_req), 5)
 
     def test_release_scope_is_what_the_project_plan_states(self):
         ra = (t.ROOT / t.RA).read_text(encoding="utf-8")

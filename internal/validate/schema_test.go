@@ -23,6 +23,7 @@ func loadDir(t *testing.T, dir string) ([]*config.Document, []diag.Issue) {
 	return docs, issues
 }
 
+// Verifies: R-020.2
 func TestUnknownAndMissingKind(t *testing.T) {
 	fsys := fstest.MapFS{
 		"router.yaml": {Data: []byte("apiVersion: config.songbird-fw.com/v1alpha1\nkind: Router\nmetadata: {name: r}\nspec: {}\n")},
