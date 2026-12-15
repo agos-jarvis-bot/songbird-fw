@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../../../songbird.schema.json
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Interface"
+metadata:
+  name: "wan2"
+  comment: "Backup uplink; carries a default route and also serves DHCP (R-017.5)"
+spec:
+  type: "physical"
+  device: "enp3s0"
+  ipv4:
+    mode: "static"
+    addresses: ["198.51.100.2/24"]
+    gateway: "198.51.100.1"

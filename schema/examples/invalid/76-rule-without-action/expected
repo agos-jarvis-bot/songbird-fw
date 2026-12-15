@@ -1,0 +1,4 @@
+# Findings this case must produce, one per line: <file> <rule> <JSON pointer, or - for the whole object>
+# Test Plan S1: the case is rejected with exactly these rules, and no other.
+# Verifies: R-014
+ruleset-p.yaml schema:required /spec/rules/0
