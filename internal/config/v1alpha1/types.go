@@ -189,7 +189,8 @@ type AddressGroup struct {
 
 // AddressGroupSpec is the spec of an AddressGroup.
 type AddressGroupSpec struct {
-	Members []ObjectName `json:"members"`
+	Interface *ObjectName  `json:"interface,omitzero"` // binding (R-012.5); see Address
+	Members   []ObjectName `json:"members"`
 }
 
 // ---------------------------------------------------------------------------

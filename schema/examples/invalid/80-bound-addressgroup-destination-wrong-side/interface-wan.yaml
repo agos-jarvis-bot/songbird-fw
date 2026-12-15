@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Interface"
+metadata: { name: "wan" }
+spec: { type: "physical", device: "eth0", ipv4: { mode: "static", addresses: ["203.0.113.2/24"] } }

@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "RuleSet"
+metadata: { name: "p" }
+spec: { from: "wan", to: "dmz", rules: [{ name: "x", source: ["pub"], destination: ["g"], service: ["https"], action: "accept" }] }

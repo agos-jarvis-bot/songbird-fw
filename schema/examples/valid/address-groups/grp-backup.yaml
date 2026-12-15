@@ -5,4 +5,5 @@ metadata:
   name: "grp-backup"
   color: "green"
 spec:
+  interface: "lan1"          # R-012.5: used as Destination of dmz-to-internal, whose to is internal (contains lan1)
   members: ["veeam-server"]
