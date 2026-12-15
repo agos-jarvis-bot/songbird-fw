@@ -71,7 +71,7 @@ func isKnownRule(rule string) bool {
 	return strings.HasPrefix(rule, "schema:") || slices.Contains(validate.Rules, rule)
 }
 
-// Verifies: R-010, R-011, R-017.5, R-020.2, R-020.4, R-052, R-055.2
+// Verifies: R-010, R-012.5, R-020.2, R-020.4, R-052, R-055.2
 func TestS1ValidTree(t *testing.T) {
 	t.Run("L1-VALID-000", func(t *testing.T) {
 		docs, loadIssues := loadDir(t, filepath.Join(corpusDir, "valid"))

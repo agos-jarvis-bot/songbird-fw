@@ -38,6 +38,7 @@ func (c *checker) ruleSets() {
 			}
 			names[string(r.Name)] = true
 			c.ruleReferences(rs, r, rp)
+			c.boundAddresses(rs, r, rp)
 			c.unsupportedAddressKinds(rs, r, rp)
 			if r.NAT != nil {
 				c.nat(rs, r, rp)
@@ -195,4 +196,43 @@ func singleHost(o v1alpha1.Object) bool {
 		return err == nil && p.Bits() == p.Addr().BitLen()
 	}
 	return a.Spec.Range != nil
+}
+
+// boundAddresses implements R-012.5 (DM-12). An Address bound to an Interface
+// is usable as Source only in RuleSets whose incoming side (from) is that
+// Interface or its Zone, and as Destination only where the side it is matched
+// on is that Interface or its Zone. For a dnat Policy the destination is matched
+// before translation (DM-40, ADR-0010), so that side is from, not to: the
+// published public address sits on the incoming Interface. Address Groups are
+// not checked here: they carry no binding in the schema yet.
+func (c *checker) boundAddresses(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp string) {
+	dest := string(rs.Spec.To)
+	if r.NAT != nil && r.NAT.Type == v1alpha1.NATTypeDNAT {
+		dest = string(rs.Spec.From)
+	}
+	for _, side := range []struct {
+		field, end, word string // word: the RuleSet side the object must match, for the message
+		names            []v1alpha1.ObjectName
+	}{
+		{"source", string(rs.Spec.From), "from", r.Source},
+		{"destination", dest, map[bool]string{true: "from", false: "to"}[dest == string(rs.Spec.From)], r.Destination},
+	} {
+		endpoint := c.ns[nsNetwork][side.end]
+		if endpoint == nil || (endpoint.GetKind() != v1alpha1.KindInterface && endpoint.GetKind() != v1alpha1.KindZone) {
+			continue // dangling or wrong kind: reported by ruleReferences
+		}
+		for j, n := range side.names {
+			ad, ok := c.ns[nsAddress][string(n)].(*v1alpha1.Address)
+			if !ok || ad.Spec.Interface == nil {
+				continue
+			}
+			bound := string(*ad.Spec.Interface)
+			if c.ns[nsNetwork][bound] == nil || side.end == bound || c.zoneOf[bound] == side.end {
+				continue // an unknown binding is a dangling-ref; a matching one is allowed
+			}
+			c.report(rs, RuleBoundAddress, fmt.Sprintf("%s/%s/%d", rp, side.field, j),
+				"Address '%s' is bound to Interface '%s': as %s it may be used only in RuleSets whose %s is '%s' or its Zone (R-012.5)",
+				n, bound, side.field, side.word, bound)
+		}
+	}
 }
