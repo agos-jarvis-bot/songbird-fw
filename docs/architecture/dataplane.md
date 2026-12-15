@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Version | 3.3-draft |
+| Version | 3.4-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
-| Decisions | [ADR-0002](../../adr/0002-forwarding-model.md) … [ADR-0007](../../adr/0007-reference-platform.md) |
+| Decisions | [ADR-0002](../../adr/0002-forwarding-model.md) … [ADR-0007](../../adr/0007-reference-platform.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
 
 This document describes the internal design of the **Data Plane**: the eBPF programs and maps that parse, filter, track, translate and forward packets. The Control Plane side (compiling the configuration into maps, applying it, collecting events) is described in `components.md`; the objects being enforced are defined in `domain-model.md`; how and when maps are applied is in `reconciliation.md`.
 
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.4**: DNAT is matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md), superseding ADR-0010): the classifier runs on the translated tuple, and the `dnat` Policies of a RuleSet are masked out for packets they did not translate (§7.4). Candidate keys come from `translateDestinationFrom` / `translateServiceFrom`, with wildcard keys for `any` and for an unchanged port; port ranges are translated one to one (§10). `both` combines DNAT and SNAT on one Flow; `ct_entry.nat_addr` holds the SNAT side and the DNAT target is read from `peer` (§9).
 - **3.3**: member Interfaces of a Zone may be used next to the Zone (domain model v0.7, DM-42): the Compiler flattens the applicable RuleSets into one **effective Policy list** per Interface pair, so the lookup stays a single exact match (§7.1). Interface `role` removed; local-in also covers NTP and follows `listenOn` of the System Services (§6.1). `fqdn` and `mac` are required for release 1.0 (§7.3). The predefined Address is `any`, not `all`.
 - **3.2**: DNAT is a section of the Policy, matched before translation (ADR-0010, domain model v0.6): VIP matching replaced by DNAT-candidate matching (§7.4); the VIP dimension of the classifier is removed.
 - **3.1**: Zone selection replaced by RuleSet selection (domain model v0.5).
@@ -108,7 +109,7 @@ flowchart LR
         LOC -- no --> FIB["bpf_fib_lookup<br/>translated destination"]
         FIB --> Z{"RuleSet lookup<br/>in if, out if"}
         Z -- none --> DROP["XDP_DROP + event"]
-        Z -- found --> POL["Classifier on the original tuple<br/>per-RuleSet bitmaps"]
+        Z -- found --> POL["Classifier on the translated tuple<br/>per-RuleSet bitmaps, dnat mask"]
         POL -- accept --> NEW[Create CT] --> PASS
         POL -- "drop / default deny" --> DROP
     end
@@ -121,7 +122,7 @@ flowchart LR
 
 XDP passes its decision (Flow id, NAT flags, DNAT id) to TC through **XDP metadata** (`bpf_xdp_adjust_meta` → `skb->data_meta`), so TC does not repeat the lookups.
 
-The DNAT candidate lookup comes **before** the local-address check because the public address of a `dnat` Policy is usually an address of the firewall (DM-40): a packet to `WAN-IP:443` published by a `dnat` Policy is translated, not delivered locally.
+The DNAT candidate lookup comes **before** the local-address check because the original destination of a `dnat` Policy is usually an address of the firewall (DM-40; it is the default when `translateDestinationFrom` is omitted): a packet to `WAN-IP:443` published by a `dnat` Policy is translated, not delivered locally.
 
 ## 5. Parsing
 
@@ -196,7 +197,7 @@ Same approach as Polycube / pcn-iptables, now per RuleSet:
 
 1. The Compiler orders the RuleSet's enabled Policies (disabled ones are omitted): **Policy index within the RuleSet = bit position**.
 2. For each dimension, one lookup returns a **bitmap** of the Policies compatible with that field.
-3. `match = src & dst & svc`, computed on the **original** tuple (before any translation) (with `MAX_RULES_PER_RULESET = 1024`, 16 `u64` words; value in [ADR-0006](../../adr/0006-capacity-limits.md)).
+3. `match = src & dst & svc & allowed`, computed on the **translated** tuple (after DNAT, before SNAT) (with `MAX_RULES_PER_RULESET = 1024`, 16 `u64` words; value in [ADR-0006](../../adr/0006-capacity-limits.md)). `allowed` removes the `dnat` Policies that did not translate the packet (§7.4).
 4. The **first set bit** is the first matching Policy (R-014.4). BPF has no `ctz`: implemented with 6 shift steps or a de Bruijn table.
 5. No bit set → **Default Deny** (R-033).
 
@@ -216,28 +217,32 @@ Cost per **new** Flow: about 5 lookups and an AND on 16 words, independent of th
 
 Until designed, the Validator rejects them in enabled Policies (R-012.4, DM-43).
 
-### 7.4 DNAT matching (before translation)
+### 7.4 DNAT matching (after translation)
 
-Decided in [ADR-0010](../../adr/0010-dnat-in-policy.md): DNAT is the `nat` section of a Policy, and a `dnat` Policy matches the destination and service **before** translation (the public address and port), as written in the YAML.
+Decided in [ADR-0021](../../adr/0021-dnat-matched-after-translation.md): DNAT is the `nat` section of a Policy (type `dnat` or `both`). The Policy's `destination` and `service` are the **translated** ones (the internal server and port); `translateDestinationFrom` and `translateServiceFrom` are what the client connects to.
 
-Routing needs the translated destination (to find the output Interface and therefore the RuleSet), while the Policy is evaluated on the original one. The Compiler breaks this cycle with a **DNAT candidate table** built from every enabled `dnat` Policy:
+Routing needs the translated destination (to find the output Interface and therefore the RuleSet), and the translation depends on the Policy. The Compiler breaks this cycle with a **DNAT candidate table** built from every enabled `dnat`/`both` Policy, one entry per incoming Interface of the effective list, protocol, original address and original port:
 
 ```
 dnat_candidates[{in_logical_if, proto, orig_daddr, orig_dport}] → {dnat_id, ruleset_id, rule_idx, new_daddr, new_dport}
 ```
 
-DM-41 guarantees that the key is unique. For a new Flow:
+- **Original addresses**: the addresses of `translateDestinationFrom`, expanded to one entry per address (subnets, ranges and groups included); omitted = the addresses of the `from` Interface, or of the members of the `from` Zone. Dynamic addresses (DHCP, PPPoE) are rewritten by the Control Plane when they change, as for masquerade. `any`/`any6` give a **wildcard address** key (all zeroes).
+- **Original ports**: the ports of `translateServiceFrom`, translated one to one to the ports of the Policy's `service` (`new_dport = to.start + (port − from.start)`); omitted = the ports of `service`, unchanged. A `service` of `any` with no `translateServiceFrom` gives a **wildcard port** key (0). The validator forbids wildcard address and wildcard port together (`dnat-any-original`).
+- The expansion counts against the DNAT entry limit of ADR-0006.
 
-1. **Candidate lookup.** No hit → normal path (local-in or forwarding on the original destination).
+DM-41 guarantees that at most one key matches a packet. For a new Flow:
+
+1. **Candidate lookup**, at most three exact lookups: `{addr, port}`, `{addr, 0}`, `{0, port}`. No hit → normal path (local-in, or forwarding on the original destination); the packet was not translated.
 2. **Hit** → `bpf_fib_lookup` on the translated destination → output Interface → RuleSet. If it is not the candidate's RuleSet → drop, reason `dnat-route-mismatch`.
-3. **Classify on the original tuple** in that RuleSet.
+3. **Classify on the translated tuple** in that RuleSet, with `allowed = ~dnat_mask[ruleset_id]`, plus the bit `rule_idx` of the candidate when there was a hit. `dnat_mask` has one bit per `dnat`/`both` Policy of the effective list. So a `dnat` Policy matches only the packets it translated: traffic sent directly to the internal address skips it and is matched by the other Policies.
 4. **Verdict**:
-   - first match is the candidate Policy (`rule_idx`) → accept; the CT entry is flagged `DNAT` with `dnat_id`; TC ingress rewrites the destination;
+   - first match is the candidate Policy (`rule_idx`) → accept; the CT entry is flagged `DNAT` with `dnat_id` (and `SNAT` for `both`); TC ingress rewrites the destination;
    - first match is a `drop` Policy → drop (an earlier drop wins, as written);
-   - first match is another `accept` Policy → drop, reason `dnat-shadowed`. The original destination is the firewall itself, so accepting without translation would deliver nothing useful. The Validator warns about shadowed `dnat` Policies (DM-41);
+   - first match is another `accept` Policy → drop, reason `dnat-shadowed`. The translation belongs to the `dnat` Policy, so it is not applied under another Policy's log and NAT settings. The Validator warns about shadowed `dnat` Policies (DM-41);
    - no match → Default Deny.
 
-The Service dimension is evaluated on the **original** port, consistent with the YAML. The classifier needs no VIP dimension.
+The Service dimension is evaluated on the **translated** port, as written in the YAML. The classifier needs no VIP dimension: the `dnat_mask` is one more bitmap AND.
 
 ## 8. Atomic update and applied state
 
@@ -280,13 +285,14 @@ struct ct_entry {             // 96 bytes
     __u8  tcp_state;          // SYN_SENT, SYN_RECV, ESTABLISHED, FIN_WAIT, CLOSE
     __u8  pad;
     __u16 dnat_id;            // entry of the DNAT candidate table, 0 = none
-    __be16 nat_port;
-    __u8  nat_addr[16];       // translated address applied in TC
+    __be16 nat_port;          // SNAT source port
+    __u8  nat_addr[16];       // SNAT source address applied in TC; the DNAT target is peer.saddr/peer.sport
     struct ct_key peer;       // key of the other direction
 };
 ```
 
 - `LRU_HASH` with **two entries per Flow** (ORIG and REPLY): a reply is found with a direct lookup, without normalising the tuple. `peer` allows re-classification and deletion of both entries from either direction.
+- **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies.
 - **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and the inverted tuple is looked up. Without it Path MTU Discovery breaks.
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
@@ -300,10 +306,10 @@ General rule: **XDP reads, TC writes.** XDP consults the NAT maps to know the re
 
 | Function | Hook | Mechanism |
 |---|---|---|
-| **DNAT** via the `nat` section of a Policy (R-003) | Candidate lookup and verdict in XDP (§7.4), rewrite in TC ingress | `dnat_candidates` as in §7.4. Port ranges of the original `service` are expanded into one entry per port, up to the limit in ADR-0006; all of them translate to the single `translateServiceTo` port, or keep their port when it is omitted |
-| **SNAT / masquerade** (R-002) | TC egress of the output Interface | Applied when the matched Policy has `nat.mode = interface` (flag stored in CT). Source = primary address of the output Interface (`egress_addr` map). First packet: random port in a range (e.g. 32768–60999) inserted with `BPF_NOEXIST` into `snat_rev`, at most N attempts (same scheme as Cilium). Port space exhausted → drop + counter + event `nat-exhausted` |
+| **DNAT** via the `nat` section of a Policy (R-003) | Candidate lookup and verdict in XDP (§7.4), rewrite in TC ingress | `dnat_candidates` as in §7.4. Original ports are expanded into one entry per port, up to the limit in ADR-0006, and translated one to one to the ports of the Policy's `service`, or keep their port when `translateServiceFrom` is omitted |
+| **SNAT / masquerade** (R-002), also for `both` | TC egress of the output Interface | Applied when the matched Policy has `nat.mode = interface` (flag stored in CT). Source = primary address of the output Interface (`egress_addr` map). First packet: random port in a range (e.g. 32768–60999) inserted with `BPF_NOEXIST` into `snat_rev`, at most N attempts (same scheme as Cilium). Port space exhausted → drop + counter + event `nat-exhausted` |
 | **Reverse SNAT** | Lookup in XDP, rewrite in TC ingress | `snat_rev {post-SNAT tuple} → original tuple` |
-| **SNAT to an IP pool** (`snat` with `translateIpTo`) | — | Not designed yet (no RA requirement) |
+| **SNAT to an IP pool** (`snat`/`both` with `translateSourceTo`) | — | Not designed yet (no RA requirement) |
 | **NAT64** | — | Deferred with IPv6 |
 
 ## 11. Events and counters
@@ -365,12 +371,13 @@ struct flow_event {
 
 1. **Cross-interface access to local addresses**: with the owner rule, a packet arriving on the WAN but addressed to the LAN address of the firewall is accepted if the LAN allows `https`. On the Internet such a packet is rarely routable, but an on-link attacker (the upstream router) can send it. Proposed safeguard: accept a local-in Flow only if the ingress Interface owns the address (strict owner rule). The earlier variant based on `role: wan` is no longer possible, since `role` was removed. To be decided.
 2. **Management port**: configurable in the schema (`System.admin.httpsPort`, default 443). A `dnat` Policy on the same address and port while `https` is allowed on that Interface is rejected by DM-35.
-3. *Resolved by ADR-0010*: Service on translated traffic is matched on the original port.
+3. *Resolved by [ADR-0021](../../adr/0021-dnat-matched-after-translation.md)* (it was ADR-0010, original port): Service on translated traffic is matched on the translated port.
 4. **`fqdn` and `mac` Addresses**: in release 1.0 (decided 2026-10-19); design of §7.3 still to be done.
-5. **DNAT port ranges**: is expansion with a cap acceptable, or is a range structure needed?
+5. **DNAT port and address ranges**: is expansion with a cap acceptable, or is a range structure needed? Ranges are now translated one to one, and `translateDestinationFrom` may hold subnets, which expand the same way.
 6. **XDP metadata support** on the reference NIC drivers, and whether it survives to TC on VLAN and `ppp0` devices.
 7. **Local-out detection** in TC egress: confirm the technique (no CT entry + local source address) against edge cases such as forwarded packets with spoofed local sources, which XDP must have dropped first.
 8. **Performance of the forwarding model**: the stack forwards about 1–2 Mpps per core, close to the R-047 target of 1 Mpps per core with 1 000 Policies. To be measured (issue #24) before the forwarding model of [ADR-0002](../../adr/0002-forwarding-model.md) is confirmed.
+9. **DNAT to a range**: when the Policy's `destination` is a range, how the target address of a Flow is chosen (e.g. a hash of the source, as for an SNAT pool, R-002.2) is not designed yet.
 
 ## 16. Impact on other documents
 

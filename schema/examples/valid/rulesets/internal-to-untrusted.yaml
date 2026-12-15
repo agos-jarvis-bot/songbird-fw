@@ -23,7 +23,7 @@ spec:
       service: ["web", "dns", "ping"]
       action: "accept"
       nat:
-        type: "snat"              # translateIpTo omitted => outgoing interface address
+        type: "snat"              # translateSourceTo omitted => outgoing interface address
 
     - name: "block-google-fqdn"
       comment: "FQDN Addresses are not supported by the Data Plane yet (R-012.4): kept disabled"
@@ -41,4 +41,4 @@ spec:
       action: "accept"
       nat:
         type: "snat"
-        translateIpTo: "wan-ip"
+        translateSourceTo: "wan-ip"

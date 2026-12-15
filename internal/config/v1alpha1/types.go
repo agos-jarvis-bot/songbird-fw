@@ -375,14 +375,21 @@ const (
 	LogModeAll      LogMode = "all"
 )
 
-// NATType is snat or dnat.
+// NATType is snat, dnat or both.
 type NATType string
 
 // NATType values.
 const (
 	NATTypeSNAT NATType = "snat"
 	NATTypeDNAT NATType = "dnat"
+	NATTypeBoth NATType = "both"
 )
+
+// SNAT reports whether the type rewrites the source.
+func (t NATType) SNAT() bool { return t == NATTypeSNAT || t == NATTypeBoth }
+
+// DNAT reports whether the type rewrites the destination.
+func (t NATType) DNAT() bool { return t == NATTypeDNAT || t == NATTypeBoth }
 
 // RuleSet is the ordered list of Rules between two Interfaces or Zones.
 type RuleSet struct {
@@ -414,11 +421,14 @@ type Rule struct {
 	Schedule    *ObjectName  `json:"schedule,omitzero"`
 }
 
-// NAT is the translation section of a Rule.
+// NAT is the translation section of a Rule. The Rule's Destination and
+// Service are the translated ones (ADR-0021); TranslateDestinationFrom and
+// TranslateServiceFrom are what the client connects to.
 type NAT struct {
-	Type               NATType     `json:"type"`
-	TranslateIPTo      *ObjectName `json:"translateIpTo,omitzero"`
-	TranslateServiceTo *ObjectName `json:"translateServiceTo,omitzero"`
+	Type                     NATType      `json:"type"`
+	TranslateSourceTo        *ObjectName  `json:"translateSourceTo,omitzero"`
+	TranslateDestinationFrom []ObjectName `json:"translateDestinationFrom,omitzero"`
+	TranslateServiceFrom     *ObjectName  `json:"translateServiceFrom,omitzero"`
 }
 
 // ---------------------------------------------------------------------------

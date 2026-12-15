@@ -11,10 +11,22 @@ spec:
     - name: "publish-nginx"
       comment: "Public 443 -> nginx:8443"
       source: ["any"]
-      destination: ["wan-ip"]          # matched BEFORE translation
-      service: ["https"]
+      destination: ["nginx"]           # the translated destination (ADR-0021)
+      service: ["https-8443"]          # the translated port
       action: "accept"
       nat:
         type: "dnat"
-        translateIpTo: "nginx"
-        translateServiceTo: "https-8443"
+        translateDestinationFrom: ["wan-ip"]   # what the client connects to
+        translateServiceFrom: "https-tcp"
+
+    - name: "publish-nginx-http"
+      comment: "Public 80 -> nginx:80, masqueraded: nginx does not route back through us for this port"
+      source: ["any"]
+      destination: ["nginx"]
+      service: ["http"]
+      action: "accept"
+      nat:
+        type: "both"
+        translateDestinationFrom: ["wan-ip"]
+        # translateServiceFrom omitted => port unchanged
+        # translateSourceTo omitted => address of the outgoing Interface (dmz)

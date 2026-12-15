@@ -22,7 +22,7 @@ its status; `scripts/adr_index.py --refs` fails when they do and are wrong.
 | [ADR-0007](0007-reference-platform.md) | Reference platform for development and performance verification | Proposed | 2026-10-17 | hardware and kernel to be confirmed |
 | [ADR-0008](0008-schema-versioning-and-rollback.md) | Configuration schema versioning, migration and rollback | Accepted | 2026-10-17 |  |
 | [ADR-0009](0009-secrets-encryption-key.md) | Protection and location of the secrets encryption key | Proposed | 2026-10-17 |  |
-| [ADR-0010](0010-dnat-in-policy.md) | DNAT is a section of the Policy, matched before translation | Accepted | 2026-10-18 |  |
+| [ADR-0010](0010-dnat-in-policy.md) | DNAT is a section of the Policy, matched before translation | Superseded | 2026-10-18 | by ADR-0021: match after translation |
 | [ADR-0011](0011-monorepo.md) | One monorepo holds requirements, plans, architecture, schema and code | Accepted | 2026-10-19 | retroactive |
 | [ADR-0012](0012-canonical-yaml-serialisation.md) | Canonical YAML serialisation and configuration file layout | Accepted | 2026-10-19 |  |
 | [ADR-0013](0013-minimum-kernel-and-attach-method.md) | Minimum kernel 6.6, TC attached with TCX, XDP native with generic fallback | Proposed | 2026-10-21 |  |
@@ -33,3 +33,4 @@ its status; `scripts/adr_index.py --refs` fails when they do and are wrong.
 | [ADR-0018](0018-crd-style-configuration-objects.md) | Configuration objects follow the Kubernetes resource shape (`apiVersion`/`kind`/`metadata`/`spec`) | Accepted | 2026-06 (recorded 2026-10-21) | retroactive |
 | [ADR-0019](0019-ci-runner-for-privileged-tests.md) | Privileged tests run on GitHub-hosted runners; benchmarks on the Proxmox lab | Accepted | 2026-12-02 |  |
 | [ADR-0020](0020-local-api-on-unix-socket.md) | In 0.1 the CLI talks to the daemon through a local HTTP API on a Unix socket | Accepted | 2026-12-02 |  |
+| [ADR-0021](0021-dnat-matched-after-translation.md) | DNAT is a section of the Policy, matched after translation | Accepted | 2026-12-15 |  |

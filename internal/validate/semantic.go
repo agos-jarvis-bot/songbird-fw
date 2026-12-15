@@ -41,11 +41,10 @@ const (
 	RuleBoundAddress             = "bound-address"
 	RuleUnsupportedAddressKind   = "unsupported-address-kind"
 	RuleNATAddressKind           = "nat-address-kind"
-	RuleDNATSingleHost           = "dnat-single-host"
-	RuleDNATAnyDestination       = "dnat-any-destination"
-	RuleDNATAnyService           = "dnat-any-service"
-	RuleDNATServiceShape         = "dnat-service-shape"
-	RuleDNATProtocolMismatch     = "dnat-protocol-mismatch"
+	RuleDNATDestination          = "dnat-destination"
+	RuleDNATAnyOriginal          = "dnat-any-original"
+	RuleDNATServiceFromShape     = "dnat-service-from-shape"
+	RuleDNATServiceMismatch      = "dnat-service-mismatch"
 	RuleSystemSingleton          = "system-singleton"
 	RuleDNS64WithoutNAT64        = "dns64-without-nat64"
 	RuleRecursiveUpstreams       = "recursive-upstreams"
@@ -66,8 +65,8 @@ var Rules = []string{
 	RulePredefinedShadow, RulePredefinedImmutable, RuleAnyProtocol, RuleDanglingRef, RuleWrongKind,
 	RuleVLANParent, RuleDuplicateVLAN, RuleDuplicateDevice, RulePDSource, RuleZoneOverlap, RuleRangeOrder,
 	RuleRangeFamily, RuleCIDR, RuleIPAddress, RuleSameEndpoint, RuleDuplicatePair, RuleDuplicateRule,
-	RuleMACAsDestination, RuleBoundAddress, RuleUnsupportedAddressKind, RuleNATAddressKind, RuleDNATSingleHost,
-	RuleDNATAnyDestination, RuleDNATAnyService, RuleDNATServiceShape, RuleDNATProtocolMismatch,
+	RuleMACAsDestination, RuleBoundAddress, RuleUnsupportedAddressKind, RuleNATAddressKind, RuleDNATDestination,
+	RuleDNATAnyOriginal, RuleDNATServiceFromShape, RuleDNATServiceMismatch,
 	RuleSystemSingleton, RuleDNS64WithoutNAT64, RuleRecursiveUpstreams, RuleDHCPNeedsStatic,
 	RuleDHCPRangeOrder, RuleDHCPRangeSubnet, RuleDHCPRangeOwnAddress, RuleDHCPGatewaySubnet,
 	RuleDHCPReservationSubnet, RuleDHCPReservationDup, RuleDHCPAdvertisesSilentServ,
