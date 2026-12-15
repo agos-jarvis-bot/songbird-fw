@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.7-draft |
+| Version | 0.8-draft |
 | Aligned with | [Requirements Analysis](../requirements-analysis.md); schema `v1alpha1` in [`schema/`](../../schema/) for colors, NAT and names; team decisions of 2026-10-19 for the remaining differences |
 
 Conceptual model of the firewall's **configuration objects**. It describes what exists, how it is connected, and which constraints always hold. It contains no technical details (eBPF, netlink, exact YAML format) and no runtime state (conntrack, leases, sessions).
@@ -19,7 +19,11 @@ The model covers **IPv4 only**. IPv6 and Router Advertisement are deferred (see 
 
 ## Changes
 
-**0.7** (this version) — team decisions of 2026-10-19
+**0.8** (this version) — DNAT matched after translation
+
+- **DNAT is matched after translation** ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md), superseding ADR-0010). A Policy's `destination` and `service` are always the final ones; `nat` is `{type: snat|dnat|both, translateSourceTo, translateDestinationFrom, translateServiceFrom}`. `both` combines SNAT and DNAT on one Flow. DM-12, DM-13, DM-35, DM-40, DM-41 and DM-44 rewritten.
+
+**0.7** — team decisions of 2026-10-19
 
 - **Interface `role` removed.** A DHCP server may run on any Interface (DM-24 withdrawn). The Initial Setup restriction of R-031.1 now relies on `allowAccess` in the factory default Configuration.
 - **`allowAccess` stays management only** (`ping`, `https`; later `ssh`). DNS and NTP servers are **System Services** that declare the Interfaces or Zones where they listen (`systemServices`, `listenOn`) and open their own ports there (DM-34 rewritten, DM-45 added). The DHCP server stays in the Interface for now (open question).
@@ -156,8 +160,9 @@ classDiagram
     Policy "1" --> "1..*" AddressRef : destination
     Policy "1" --> "1..*" ServiceRef : service
     Policy "1" *-- "0..1" NatConfig : nat
-    NatConfig "0..*" --> "0..1" Address : translateIpTo
-    NatConfig "0..*" --> "0..1" Service : translateServiceTo
+    NatConfig "0..*" --> "0..1" Address : translateSourceTo
+    NatConfig "0..*" --> "0..*" AddressRef : translateDestinationFrom
+    NatConfig "0..*" --> "0..1" Service : translateServiceFrom
 
     AddressRef <|-- Address
     AddressRef <|-- AddressGroup
@@ -331,8 +336,8 @@ The user must be able to see this order: the UI and the CLI show, for every pair
 | name | name | yes | unique within the RuleSet; reported in the Traffic Log (R-026) |
 | ruleSet | ref RuleSet | yes | implied by the RuleSet that contains the Policy |
 | source | list of ref (Address, AddressGroup) | yes | non-empty |
-| destination | list of ref (Address, AddressGroup, InterfaceAddresses) | yes | non-empty; for `dnat`, the address **before** translation (DM-40) |
-| service | list of ref (Service, ServiceGroup) | yes | non-empty; for `dnat`, the service **before** translation |
+| destination | list of ref (Address, AddressGroup, InterfaceAddresses) | yes | non-empty; for `dnat`/`both`, the address **after** translation: exactly one single-host or range Address (DM-40) |
+| service | list of ref (Service, ServiceGroup) | yes | non-empty; for `dnat`/`both`, the service **after** translation (DM-13) |
 | action | accept / drop | yes | |
 | nat | NatConfig | no | absent = no NAT; forbidden with `drop` (DM-13) |
 | enabled | boolean | no | default true |
@@ -341,15 +346,16 @@ Position is **not** an attribute: it is the order in the RuleSet's list.
 
 ### NatConfig (composed in Policy)
 
-As in the schema ([ADR-0010](../../adr/0010-dnat-in-policy.md)).
+As in the schema ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md)).
 
 | Attribute | Type | Req. | Notes |
 |---|---|---|---|
-| type | snat / dnat | yes | |
-| translateIpTo | ref Address | `dnat`: yes · `snat`: no | `snat`: omitted = masquerade to the primary address of the outgoing Interface; set = an Address (subnet or range) used as IP pool. `dnat`: a single-host Address (/32) or a range |
-| translateServiceTo | ref Service | no, `dnat` only | one tcp/udp/sctp entry with a single port; omitted = port unchanged |
+| type | snat / dnat / both | yes | `both` translates source and destination of the same Flow |
+| translateSourceTo | ref Address | no; `snat`/`both` only | omitted = masquerade to the primary address of the outgoing Interface; set = an Address (subnet or range) used as IP pool |
+| translateDestinationFrom | list of ref (Address, AddressGroup) | no; `dnat`/`both` only | the addresses the client connects to, each translated to the Policy's `destination`; omitted = the addresses of the `from` Interface (of the members of the `from` Zone) |
+| translateServiceFrom | ref Service | no; `dnat`/`both` only | the Service the client connects to: one tcp/udp/sctp entry, single port or range, translated one to one to the Policy's `service`; omitted = port unchanged |
 
-A `dnat` Policy matches its `destination` and `service` **before** translation, i.e. the public address and port, and then rewrites them.
+A `dnat` Policy matches its `destination` and `service` **after** translation, i.e. the internal server and port, and only for packets it translated itself (DM-41).
 
 ### Address (extends AddressRef)
 
@@ -457,11 +463,11 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 | DM-09 | Order matters within a RuleSet and, across RuleSets, as stated in DM-42. Traffic between Interfaces governed by no RuleSet, or matching no Policy, is dropped and logged (Default Deny, R-033), except as stated in DM-39. |
 | DM-10 | *Withdrawn in 0.6* (VirtualIP removed). |
 | DM-11 | *Withdrawn in 0.6* (VirtualIP removed). |
-| DM-12 | (Restriction, as in FortiGate.) An Address, AddressGroup or InterfaceAddresses bound to an Interface is usable as a source only in RuleSets whose `from` is that Interface or a Zone containing it, and as a destination only in RuleSets whose `to` is that Interface or a Zone containing it. Exception: for a `dnat` Policy the destination is matched before translation (DM-40), so it is checked against `from`; the published public address sits on the incoming Interface (e.g. `wan-ip`, bound to `wan`, in `untrusted → dmz-zone`). Implemented for Address and AddressGroup (R-012.5). |
-| DM-13 | `nat` is forbidden when `action = drop`. `snat`: `translateIpTo`, if present, is a subnet or range Address; `translateServiceTo` is absent. `dnat`: `translateIpTo` is a single-host Address or a range; `translateServiceTo`, if present, is a Service with exactly one tcp/udp/sctp entry and a single port, with the same protocol as the Policy's `service`. |
-| DM-40 | A `dnat` Policy has an explicit `destination` and, if it translates the port, an explicit `service` (not `any`). The destination should be an address of the `from` Interface (or of a member of the `from` Zone): otherwise the Validator warns, because traffic to it is not normally received by the firewall. |
-| DM-41 | Two `dnat` Policies whose RuleSets share an incoming Interface do not overlap on (protocol, destination, service). Otherwise the translation of a packet would be ambiguous (`dataplane.md` §7.4). A `dnat` Policy shadowed by an earlier Policy of its RuleSet produces a Validator warning. |
-| DM-35 | If `https` is in `allowAccess` of an Interface, no `dnat` Policy whose RuleSet comes from that Interface translates an address of that Interface on TCP with a `service` that includes the management HTTPS port (443 by default, `System.admin.httpsPort` in the schema). |
+| DM-12 | (Restriction, as in FortiGate.) An Address, AddressGroup or InterfaceAddresses bound to an Interface is usable as a source only in RuleSets whose `from` is that Interface or a Zone containing it, and as a destination only in RuleSets whose `to` is that Interface or a Zone containing it. An original destination of a `dnat` Policy (`translateDestinationFrom`) is received on the incoming side, so it is checked against `from` (e.g. `wan-ip`, bound to `wan`, in `untrusted → dmz-zone`). Implemented for Address and AddressGroup (R-012.5). |
+| DM-13 | `nat` is forbidden when `action = drop`. `snat` has no `translateDestinationFrom` nor `translateServiceFrom`; `dnat` has no `translateSourceTo`; `both` may have all three. `translateSourceTo`, if present, is a subnet or range Address. `translateServiceFrom`, if present, is a Service with exactly one tcp/udp/sctp entry and a single port or a range; the Policy's `service` is then exactly one Service with the same protocol and the same number of ports. |
+| DM-40 | A `dnat` or `both` Policy has exactly one `destination`, a single-host or range Address (not a group, not `any`). `any`/`any6` in `translateDestinationFrom` need an explicit original service (`translateServiceFrom`, or a `service` other than `any`). The other addresses of `translateDestinationFrom` should be addresses of the `from` Interface (or of a member of the `from` Zone): otherwise the Validator warns, because traffic to them is not normally received by the firewall. |
+| DM-41 | Two `dnat`/`both` Policies whose RuleSets share an incoming Interface do not overlap on (protocol, original destination, original service). Otherwise the translation of a packet would be ambiguous (`dataplane.md` §7.4). A `dnat` Policy matches only the packets it translated; one shadowed by an earlier Policy of its RuleSet produces a Validator warning. |
+| DM-35 | If `https` is in `allowAccess` of an Interface, no `dnat` Policy whose RuleSet comes from that Interface has an original destination that includes an address of that Interface (an omitted `translateDestinationFrom` always does) on TCP with an original service (`translateServiceFrom`, or `service` when it is omitted) that includes the management HTTPS port (443 by default, `System.admin.httpsPort` in the schema). |
 | DM-36 | The number of enabled Policies in a RuleSet does not exceed the per-RuleSet limit of the Data Plane (ADR-0006). The Validator enforces it, so that an Apply never fails on map size. |
 
 ### Objects
@@ -470,7 +476,7 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 |---|---|
 | DM-14 | `value` is consistent with `type`: a subnet is valid CIDR (a bare address without prefix is rejected); a range has start ≤ end and one address family; an FQDN is a valid DNS name; a MAC is six octets. |
 | DM-43 | An enabled Policy does not reference an `fqdn` or `mac` Address, directly or through an AddressGroup, while the Data Plane does not support that type (R-012.4). The Address itself may be defined. |
-| DM-44 | A `mac` Address is usable only in `source`, never in `destination` nor as `translateIpTo` (R-012.3). |
+| DM-44 | A `mac` Address is usable only in `source`, never in `destination`, `translateDestinationFrom` nor as `translateSourceTo` (R-012.3). |
 | DM-15 | An AddressGroup has at least one member, no duplicates, and its members are Addresses only (not derived addresses, not other groups: groups are flat). There is no limit on the number of members other than the Data Plane capacity (ADR-0006). |
 | DM-16 | All members of an AddressGroup belong to the same Interface, or none of them belongs to any. In the first case the group's `interface` is that Interface; in the second it is absent. |
 | DM-17 | A Service has at least one ProtocolEntry and no two identical entries. In each entry, `port` is mandatory and valid (1–65535, ordered range) for `tcp`, `udp` and `sctp`, and absent for the other protocols; `icmpType`/`icmpCode` only for `icmp`/`icmpv6`; `protocolNumber` only and always for `ip`. |

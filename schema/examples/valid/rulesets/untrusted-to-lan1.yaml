@@ -8,12 +8,11 @@ spec:
   to: "lan1"
   rules:
     - name: "publish-k8s-api"
-      comment: "Port unchanged: translateServiceTo omitted"
+      comment: "translateDestinationFrom omitted: the addresses of the untrusted Interfaces; port unchanged"
       source: ["any"]
-      destination: ["wan-ip"]
+      destination: ["k8s-api"]
       service: ["k8s-api"]
       action: "accept"
       log: "all"
       nat:
         type: "dnat"
-        translateIpTo: "k8s-api"

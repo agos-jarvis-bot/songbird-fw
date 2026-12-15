@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by ADR-0021 (by ADR-0021: match after translation) |
 | Date | 2026-10-18 |
 | Deciders | Songbird team |
 | Related | R-003, R-002, R-014; `songbird-yaml-schema` design decision 6; domain model v0.6 (DM-13, DM-35, DM-40, DM-41); dataplane.md §7.4, §10 |

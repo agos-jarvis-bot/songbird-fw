@@ -5,4 +5,4 @@ spec:
   from: "wan"
   to: "lan"
   rules:
-    - { name: "x", source: ["any"], destination: ["any"], service: ["https"], action: "accept", nat: { type: "dnat", translateIpTo: "srv" } }
+    - { name: "x", source: ["any"], destination: ["any"], service: ["https"], action: "accept", nat: { type: "dnat", translateDestinationFrom: ["pub"] } }

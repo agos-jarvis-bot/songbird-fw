@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.7-draft (v0, milestone M0) |
+| **Version** | 0.1.8-draft (v0, milestone M0) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -118,7 +118,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 | S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets (R-014.4) | M2 | 2, 6 |
 | S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
 | S5 | **Forwarding & filtering** | L2 | Stateful TCP/UDP/ICMP across two Interfaces + VLAN; unsolicited inbound dropped and logged; PMTUD (R-045.x, R-033, R-026) | M2 | 2 |
-| S6 | **NAT** | L2-NAT | Masquerade, SNAT pool, DNAT with/without port translation, reply translation, checksum with offloads on/off | M4 | 3 |
+| S6 | **NAT** | L2-NAT | Masquerade, SNAT pool, DNAT with/without port translation (single port and port range), DNAT and SNAT on one Flow (`both`), traffic sent directly to the internal address not matched by the `dnat` Policy, reply translation, checksum with offloads on/off | M4 | 3 |
 | S7 | **Apply & resilience** | L2-CFG | Atomic apply with deliberately broken block → byte-identical rollback (R-020.6); `kill -9` keeps forwarding, restart re-attaches to pinned maps | M3 | 4, 5 |
 | S8 | **Benchmark smoke** | L4-PERF | pktgen in netns: pps/latency/session-scale report; numbers proposed to RA R-047…R-049 | M5 | 7 |
 
@@ -189,3 +189,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Traceability matrix job live (#66): `scripts/traceability.py`, workflow `matrix`; publication target decided (§4, open item 4). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | The matrix is published on the documentation site; corpus cases declare the requirements they verify (§4); more tests annotated. |
 | 0.1.7-draft | 2026-12-14 | Hermes (for Agos review) | Matrix state `partial` and annotation `Verifies-part:` (§4). |
+| 0.1.8-draft | 2026-12-15 | Hermes (for Agos review) | S6 covers DNAT port ranges, `both` and the post-translation match of [ADR-0021](../adr/0021-dnat-matched-after-translation.md). |

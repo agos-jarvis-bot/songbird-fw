@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.9-draft |
+| **Version** | 0.2.10-draft |
 | **Status** | Draft for team decision |
 | **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
@@ -53,7 +53,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 | Area | IDs | Notes |
 |---|---|---|
 | Routing IPv4 | R-001, R-001.1, R-001.2, R-001.5, R-057 | Physical + VLAN; several static routes per destination with distance and priority. IPv6 is planned after 1.0: until then it is dropped and counted (R-057). |
-| NAT | R-002, R-002.1, R-002.2 (S), R-003 | snat (masquerade + pool, same pool address per source) and dnat with port translation, as in `RuleSet.nat`. |
+| NAT | R-002, R-002.1, R-002.2 (S), R-003 | snat (masquerade + pool, same pool address per source), dnat with port translation and both, as in `RuleSet.nat`. |
 | Objects & rules | R-010, R-010.1, R-011, R-012, R-012.1, R-012.4, R-013, R-014, R-014.1–R-014.5, R-046, R-046.1, R-046.2 (S) | Address/Group, Service/Group, Zone, RuleSet with first-match; predefined `any`/`any6` and Service `any`; member Interfaces next to their Zone, most specific RuleSet first (DM-42); intra-Zone default. FQDN and MAC Addresses are accepted by the schema but rejected in enabled Policies (R-012.4) until 1.0. |
 | Stateful | **R-045, R-045.1, R-045.2** | Accepted in RA 2.0.6. A stateless firewall proves nothing. |
 | Default deny & events | R-033, R-026, R-026.1 | Events to a local JSON-lines file; no UI. |
@@ -109,7 +109,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | **M1** | **Schema & validator** | `songbird validate` in Go (JSON Schema layer via `santhosh-tekuri/jsonschema`, semantic layer from the rule table in `schema/README.md`); example corpus as test suite; Go types checked against the schema by a test; CI pipeline (lint, unit tests, corpus); **control-plane detailed design** (detailed design of WBS 2 and 4: Go package layout, loader/compiler/applier interfaces with signatures, reconciliation states and error model) — the document M3 codes against. | Exit criterion 1; control-plane detailed design merged. | 8–10 |
 | **M2** | **Data-plane core** | `bpf2go` project skeleton; parser (L2/VLAN/IPv4 with IHL/fragments, 128-bit address normalisation); bit-vector classifier with two-generation maps; own conntrack with SYN-separate map, RELATED, timeouts, sweep; ring-buffer events; `PROG_TEST_RUN` unit tests; fuzz equivalence against the Go reference classifier. | Exit criteria 2 (filtering part), 6. | 20–28 |
 | **M3** | **Control-plane core** | Loader/compiler: YAML → object graph → map contents (LPM tries, port classes, effective Policy list per ordered pair of Interfaces, DM-42); netlink application of interfaces/VLANs/addresses/routes (distance and priority, R-001.5); atomic apply with generation swap and rollback; pinned maps and re-attach; event consumer writing JSON-lines; `songbird apply`, `songbird status`, `songbird export`. | Exit criteria 4, 5. | 14–18 |
-| **M4** | **NAT in TC** | DNAT (pre-translation match, rewrite in TC ingress), SNAT masquerade and pool with port allocation (TC egress), reverse translations via conntrack, checksum handling; integration tests with real traffic. | Exit criterion 3. | 10–14 |
+| **M4** | **NAT in TC** | DNAT (match after translation, rewrite in TC ingress), SNAT masquerade and pool with port allocation (TC egress), reverse translations via conntrack, checksum handling; integration tests with real traffic. | Exit criterion 3. | 10–14 |
 | **M5** | **Integration, benchmark, release** | netns integration suite in CI; benchmark harness (pktgen/TRex) and report; reference platform chosen (C-003) and target numbers proposed for RA R-047…R-049; packaging (`.deb` + systemd unit); user guide for the CLI; **REST API design** (OpenAPI draft for the UI of 0.2, routes and models already sketched in the PoC feasibility study); 0.1 tag. | Exit criterion 7; all 7 criteria green. | 10–12 |
 | | **Total 0.1** | | | **66–88 pd** |
 
@@ -229,7 +229,7 @@ Scored Probability × Impact, 1–3 each. Reviewed at every milestone gate.
 | R4 | **Hadron/Kairos kernel too old** for TCX / needed kfuncs. | 2 | 3 | 6 | Spike 7.1 before 0.3 planning; fallback to classic TC clsact attach (works on ≥ 5.x). |
 | R5 | **Target NIC lacks native XDP** (e.g. Realtek on mini-PCs), only generic XDP → performance targets missed. | 2 | 2 | 4 | Spike 7.2; define reference platform explicitly (Intel i225/i226 or X5xx class); document supported hardware. |
 | R6 | **Scope creep** from FortiGate feature envy. | 3 | 2 | 6 | RA is the gate: no feature without an accepted requirement; §8 exclusions stay explicit. |
-| R7 | **Pre-translation DNAT semantics** diverges from what users expect from FortiGate VIPs. | 2 | 2 | 4 | ADR-0010 documents it; UI shows "public address → internal address" explicitly; revisit before 1.0 with user feedback. |
+| R7 | **Post-translation DNAT semantics**: `destination` is the internal server and the public address is in `nat.translateDestinationFrom`; users used to nftables or pfSense port forwards may write the public address in `destination`. | 2 | 2 | 4 | [ADR-0021](../adr/0021-dnat-matched-after-translation.md) documents it; the validator rejects such a rule (`dnat-destination`, `bound-address`); UI shows "public address → internal address" explicitly; revisit before 1.0 with user feedback. |
 | R8 | **Checksum / offload bugs in TC NAT** (GSO/GRO, csum partial). | 2 | 2 | 4 | Use `bpf_l3/l4_csum_replace`; test with offloads on and off in netns; TRex validation in M5. |
 | R9 | Performance targets unachievable with forwarding via kernel stack (option A). | 2 | 2 | 4 | 0.1 benchmark decides; option B fast path is already designed as a follow-up. |
 | R10 | **Tooling churn** (`cilium/ebpf` API changes, Go version). | 2 | 1 | 2 | Pin versions; Dependabot with review. |
@@ -308,3 +308,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.7-draft | 2026-12-13 | Hermes (for Agos review) | `validate.py` and the `schema-validate` workflow are retired: the Go validator and the corpus as suite S1 replace them (#65). |
 | 0.2.8-draft | 2026-12-13 | Hermes (for Agos review) | The traceability matrix is generated by the `matrix` workflow (#66); publication target as in Test Plan §4. |
 | 0.2.9-draft | 2026-12-13 | Hermes (for Agos review) | The traceability matrix is a page of the documentation site (Test Plan §4). |
+| 0.2.10-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md)): 0.1 NAT scope includes `both`; M4 and risk R7 reworded. |

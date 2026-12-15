@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/songbird-fw/songbird-fw/internal/config/v1alpha1"
@@ -71,10 +70,17 @@ func (c *checker) unsupportedAddressKinds(rs *v1alpha1.RuleSet, r *v1alpha1.Rule
 	if r.Enabled != nil && !*r.Enabled {
 		return
 	}
-	for _, side := range []struct {
+	sides := []struct {
 		field string
 		names []v1alpha1.ObjectName
-	}{{"source", r.Source}, {"destination", r.Destination}} {
+	}{{"source", r.Source}, {"destination", r.Destination}}
+	if r.NAT != nil {
+		sides = append(sides, struct {
+			field string
+			names []v1alpha1.ObjectName
+		}{"nat/translateDestinationFrom", r.NAT.TranslateDestinationFrom})
+	}
+	for _, side := range sides {
 		for _, a := range side.names {
 			var members []v1alpha1.Object
 			switch t := c.ns[nsAddress][string(a)].(type) {
@@ -108,80 +114,97 @@ func (c *checker) unsupportedAddressKinds(rs *v1alpha1.RuleSet, r *v1alpha1.Rule
 	}
 }
 
+// nat checks the nat section of a Rule (DM-13, DM-40, ADR-0021). For dnat and
+// both the Rule's destination and service are the translated ones, and
+// translateDestinationFrom / translateServiceFrom are what the client uses.
 func (c *checker) nat(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp string) {
 	nat := r.NAT
 	np := rp + "/nat"
-	if nat.TranslateIPTo != nil {
-		tip := string(*nat.TranslateIPTo)
-		a := c.ref(rs, nsAddress, tip, np+"/translateIpTo", v1alpha1.KindAddress)
+	if nat.TranslateSourceTo != nil {
+		tst := string(*nat.TranslateSourceTo)
+		a := c.ref(rs, nsAddress, tst, np+"/translateSourceTo", v1alpha1.KindAddress)
 		if ad, ok := a.(*v1alpha1.Address); ok && (ad.Spec.FQDN != nil || ad.Spec.MAC != nil) {
-			c.report(rs, RuleNATAddressKind, np+"/translateIpTo", "'%s' must be a subnet or range Address, not fqdn/mac", tip)
-		} else if a != nil && nat.Type == v1alpha1.NATTypeDNAT && !singleHost(a) {
-			c.report(rs, RuleDNATSingleHost, np+"/translateIpTo", "'%s' must be a single host (/32, /128) or a range", tip)
+			c.report(rs, RuleNATAddressKind, np+"/translateSourceTo", "'%s' must be a subnet or range Address, not fqdn/mac", tst)
 		}
 	}
-	if nat.Type != v1alpha1.NATTypeDNAT {
+	if !nat.Type.DNAT() {
 		return
 	}
-	if slices.ContainsFunc(r.Destination, func(d v1alpha1.ObjectName) bool {
-		ad, ok := c.ns[nsAddress][string(d)].(*v1alpha1.Address)
-		return ok && ad.Spec.Predefined != nil && *ad.Spec.Predefined
-	}) {
-		c.report(rs, RuleDNATAnyDestination, rp+"/destination", "a dnat rule needs an explicit destination (the public address), not 'any'")
+	// The translated destination is one host or one range: a list, a group,
+	// a subnet or 'any' would not say where to send the packet.
+	if len(r.Destination) != 1 || !singleHost(c.ns[nsAddress][string(r.Destination[0])]) {
+		c.report(rs, RuleDNATDestination, rp+"/destination",
+			"a %s rule translates to its destination, which must be exactly one single-host (/32, /128) or range Address", nat.Type)
 	}
-	if nat.TranslateServiceTo == nil {
-		return
-	}
-	tst := string(*nat.TranslateServiceTo)
-	if slices.ContainsFunc(r.Service, func(sn v1alpha1.ObjectName) bool {
-		s, ok := c.ns[nsService][string(sn)].(*v1alpha1.Service)
-		return ok && s.Spec.Predefined != nil && *s.Spec.Predefined
-	}) {
-		c.report(rs, RuleDNATAnyService, rp+"/service", "translateServiceTo requires an explicit service, not 'any'")
-	}
-	sv, ok := c.ref(rs, nsService, tst, np+"/translateServiceTo", v1alpha1.KindService).(*v1alpha1.Service)
-	if !ok {
-		return // dangling or not a Service: already reported
-	}
-	protos := sv.Spec.Protocols
-	var p v1alpha1.ProtocolEntry
-	if len(protos) > 0 {
-		p = protos[0]
-	}
-	singlePort := len(protos) == 1 && p.Port != nil && !p.Port.IsRange
-	if len(protos) != 1 || !slices.Contains([]v1alpha1.Protocol{v1alpha1.ProtocolTCP, v1alpha1.ProtocolUDP, v1alpha1.ProtocolSCTP}, p.Protocol) || !singlePort {
-		c.report(rs, RuleDNATServiceShape, np+"/translateServiceTo", "'%s' must have exactly one tcp/udp/sctp entry with a single port", tst)
-		return
-	}
-	// The protocol of the translated service must appear in the rule's services.
-	ruleProtos := map[v1alpha1.Protocol]bool{}
-	addProtocols := func(s *v1alpha1.Service) {
-		for _, pe := range s.Spec.Protocols {
-			ruleProtos[pe.Protocol] = true
-		}
-	}
-	for _, sn := range r.Service {
-		switch x := c.ns[nsService][string(sn)].(type) {
-		case *v1alpha1.Service:
-			addProtocols(x)
-		case *v1alpha1.ServiceGroup:
-			for _, m := range x.Spec.Members {
-				if y, ok := c.ns[nsService][string(m)].(*v1alpha1.Service); ok {
-					addProtocols(y)
-				}
+	anyOriginal := false
+	for j, a := range nat.TranslateDestinationFrom {
+		pointer := fmt.Sprintf("%s/translateDestinationFrom/%d", np, j)
+		tgt := c.ref(rs, nsAddress, string(a), pointer, v1alpha1.KindAddress, v1alpha1.KindAddressGroup)
+		if ad, ok := tgt.(*v1alpha1.Address); ok {
+			if ad.Spec.MAC != nil {
+				c.report(rs, RuleMACAsDestination, pointer, "MAC Address '%s' can only be used as source", a)
+			}
+			if ad.Spec.Predefined != nil && *ad.Spec.Predefined {
+				anyOriginal = true
 			}
 		}
 	}
-	delete(ruleProtos, v1alpha1.ProtocolAny)
-	if len(ruleProtos) > 0 && !ruleProtos[p.Protocol] {
-		names := make([]string, 0, len(ruleProtos))
-		for k := range ruleProtos {
-			names = append(names, string(k))
+	if nat.TranslateServiceFrom == nil {
+		// Port unchanged: the Rule's service is also the original one. With
+		// 'any' as original destination it must not be 'any' as well, or the
+		// Rule would redirect every Flow entering the RuleSet.
+		if anyOriginal && slices.ContainsFunc(r.Service, c.predefinedService) {
+			c.report(rs, RuleDNATAnyOriginal, np+"/translateDestinationFrom",
+				"'any' as original destination needs an explicit service: set translateServiceFrom, or a service other than 'any'")
 		}
-		sort.Strings(names)
-		c.report(rs, RuleDNATProtocolMismatch, np+"/translateServiceTo",
-			"translateServiceTo uses %s but the rule's service has %s", p.Protocol, strings.Join(names, ", "))
+		return
 	}
+	tsf := string(*nat.TranslateServiceFrom)
+	from, ok := c.ref(rs, nsService, tsf, np+"/translateServiceFrom", v1alpha1.KindService).(*v1alpha1.Service)
+	if !ok {
+		return // dangling or not a Service: already reported
+	}
+	fp, ok := portEntry(from)
+	if !ok {
+		c.report(rs, RuleDNATServiceFromShape, np+"/translateServiceFrom", "'%s' must have exactly one tcp/udp/sctp entry with a single port or a port range", tsf)
+		return
+	}
+	// The Rule's service is the translated port: one Service, same protocol,
+	// same number of ports (a range is translated port by port).
+	var to *v1alpha1.Service
+	if len(r.Service) == 1 {
+		to, _ = c.ns[nsService][string(r.Service[0])].(*v1alpha1.Service)
+	}
+	tp, ok := portEntry(to)
+	switch {
+	case !ok:
+		c.report(rs, RuleDNATServiceMismatch, rp+"/service",
+			"with translateServiceFrom, the service must be exactly one Service with one tcp/udp/sctp entry (the translated port)")
+	case tp.Protocol != fp.Protocol:
+		c.report(rs, RuleDNATServiceMismatch, rp+"/service",
+			"translateServiceFrom '%s' uses %s but the service '%s' uses %s", tsf, fp.Protocol, name(to), tp.Protocol)
+	case tp.Port.End-tp.Port.Start != fp.Port.End-fp.Port.Start:
+		c.report(rs, RuleDNATServiceMismatch, rp+"/service",
+			"translateServiceFrom '%s' has %d port(s) but the service '%s' has %d: they are translated one to one",
+			tsf, fp.Port.End-fp.Port.Start+1, name(to), tp.Port.End-tp.Port.Start+1)
+	}
+}
+
+// predefinedService: the shipped Service 'any'.
+func (c *checker) predefinedService(sn v1alpha1.ObjectName) bool {
+	s, ok := c.ns[nsService][string(sn)].(*v1alpha1.Service)
+	return ok && s.Spec.Predefined != nil && *s.Spec.Predefined
+}
+
+// portEntry returns the only protocol entry of s when it is tcp, udp or sctp
+// with a port (single or range).
+func portEntry(s *v1alpha1.Service) (v1alpha1.ProtocolEntry, bool) {
+	if s == nil || len(s.Spec.Protocols) != 1 {
+		return v1alpha1.ProtocolEntry{}, false
+	}
+	p := s.Spec.Protocols[0]
+	ok := p.Port != nil && slices.Contains([]v1alpha1.Protocol{v1alpha1.ProtocolTCP, v1alpha1.ProtocolUDP, v1alpha1.ProtocolSCTP}, p.Protocol)
+	return p, ok
 }
 
 // singleHost: a /32 or /128 subnet, or a range. Anything else, including a
@@ -200,23 +223,25 @@ func singleHost(o v1alpha1.Object) bool {
 
 // boundAddresses implements R-012.5 (DM-12). An Address bound to an Interface
 // is usable as Source only in RuleSets whose incoming side (from) is that
-// Interface or its Zone, and as Destination only where the side it is matched
-// on is that Interface or its Zone. For a dnat Policy the destination is matched
-// before translation (DM-40, ADR-0010), so that side is from, not to: the
-// published public address sits on the incoming Interface. The same applies to
-// an Address Group bound to an Interface, checked as a whole (not its members).
+// Interface or its Zone, and as Destination only where the outgoing side (to)
+// is. The destination of a dnat Rule is the translated one, so it follows the
+// same rule (ADR-0021); the original destination (translateDestinationFrom) is
+// received on the incoming side, so it is checked against from: the published
+// public address sits on the incoming Interface. The same applies to an
+// Address Group bound to an Interface, checked as a whole (not its members).
 func (c *checker) boundAddresses(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp string) {
-	dest := string(rs.Spec.To)
-	if r.NAT != nil && r.NAT.Type == v1alpha1.NATTypeDNAT {
-		dest = string(rs.Spec.From)
-	}
-	for _, side := range []struct {
+	type side struct {
 		field, end, word string // word: the RuleSet side the object must match, for the message
 		names            []v1alpha1.ObjectName
-	}{
+	}
+	sides := []side{
 		{"source", string(rs.Spec.From), "from", r.Source},
-		{"destination", dest, map[bool]string{true: "from", false: "to"}[dest == string(rs.Spec.From)], r.Destination},
-	} {
+		{"destination", string(rs.Spec.To), "to", r.Destination},
+	}
+	if r.NAT != nil {
+		sides = append(sides, side{"nat/translateDestinationFrom", string(rs.Spec.From), "from", r.NAT.TranslateDestinationFrom})
+	}
+	for _, side := range sides {
 		endpoint := c.ns[nsNetwork][side.end]
 		if endpoint == nil || (endpoint.GetKind() != v1alpha1.KindInterface && endpoint.GetKind() != v1alpha1.KindZone) {
 			continue // dangling or wrong kind: reported by ruleReferences
@@ -233,7 +258,7 @@ func (c *checker) boundAddresses(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp stri
 			}
 			c.report(rs, RuleBoundAddress, fmt.Sprintf("%s/%s/%d", rp, side.field, j),
 				"%s '%s' is bound to Interface '%s': as %s it may be used only in RuleSets whose %s is '%s' or its Zone (R-012.5)",
-				obj.GetKind(), n, bound, side.field, side.word, bound)
+				obj.GetKind(), n, bound, strings.TrimPrefix(side.field, "nat/"), side.word, bound)
 		}
 	}
 }

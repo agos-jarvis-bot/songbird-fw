@@ -108,8 +108,10 @@ func with(files map[string]string, extra map[string]string) map[string]string {
 	return out
 }
 
-func dnatRule(extra string) string {
-	return `{from: wan, to: lan, rules: [{name: r, source: [any], destination: [pub], service: [https], action: accept, nat: {type: dnat, ` + extra + `}}]}`
+// dnatRule publishes on wan -> lan. The destination and service are the
+// translated ones (ADR-0021); fields is the content of nat.
+func dnatRule(destination, service, fields string) string {
+	return `{from: wan, to: lan, rules: [{name: r, source: [any], destination: [` + destination + `], service: [` + service + `], action: accept, nat: {` + fields + `}}]}`
 }
 
 func systemWithDHCP(pool string, listen string) string {
@@ -186,11 +188,21 @@ func TestSemanticRules(t *testing.T) {
 				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
 				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: dmz, rules: [{name: r, source: [pub], destination: [hostlan], service: [https], action: accept}]}`)}),
 			[]string{"bound-address"}},
-		{"dnat destination bound to the incoming Interface is published, not a violation",
+		{"dnat original destination bound to the incoming Interface is published, not a violation",
 			with(base(), map[string]string{
 				"h.yaml":  obj("Address", "pubwan", `{interface: wan, subnet: "203.0.113.10/32"}`),
-				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [pub], destination: [pubwan], service: [https], action: accept, nat: {type: dnat, translateIpTo: host}}]}`)}),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat, translateDestinationFrom: [pubwan]"))}),
 			nil},
+		{"dnat translated destination bound to the outgoing Interface",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "hostlan", `{interface: lan, subnet: "192.168.1.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("hostlan", "https", "type: dnat, translateDestinationFrom: [pub]"))}),
+			nil},
+		{"dnat translated destination bound to the incoming Interface is matched on to, not from (ADR-0021)",
+			with(base(), map[string]string{
+				"h.yaml":  obj("Address", "pubwan", `{interface: wan, subnet: "203.0.113.10/32"}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("pubwan", "https", "type: dnat"))}),
+			[]string{"bound-address"}},
 		{"bound address group as source of a RuleSet from its Interface",
 			with(base(), map[string]string{
 				"g.yaml":  obj("AddressGroup", "grplan", `{interface: lan, members: [host]}`),
@@ -240,19 +252,83 @@ func TestSemanticRules(t *testing.T) {
 				"g.yaml":  obj("AddressGroup", "g", `{members: [f]}`),
 				"rs.yaml": obj("RuleSet", "rs", `{from: lan, to: wan, rules: [{name: x, source: [host], destination: [g], service: [https], action: accept}]}`)}),
 			[]string{"unsupported-address-kind"}},
-		{"translateIpTo is an fqdn address",
+		{"translateSourceTo is an fqdn address",
 			with(base(), map[string]string{
 				"f.yaml":  obj("Address", "f", `{fqdn: "example.org"}`),
-				"rs.yaml": obj("RuleSet", "rs", dnatRule(`translateIpTo: f`))}),
+				"rs.yaml": obj("RuleSet", "rs", `{from: lan, to: wan, rules: [{name: r, source: [host], destination: [pub], service: [https], action: accept, nat: {type: snat, translateSourceTo: f}}]}`)}),
 			[]string{"nat-address-kind"}},
+		{"dnat with every nat field omitted: from addresses, port unchanged",
+			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "https, alt", "type: dnat"))}),
+			nil},
 		{"dnat to a range is a single host enough",
 			with(base(), map[string]string{
 				"rg.yaml": obj("Address", "rg", `{range: {start: "192.168.1.10", end: "192.168.1.20"}}`),
-				"rs.yaml": obj("RuleSet", "rs", dnatRule(`translateIpTo: rg`))}),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("rg", "https", "type: dnat, translateDestinationFrom: [pub]"))}),
 			nil},
-		{"port translation with the any service",
-			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [any], destination: [pub], service: [any], action: accept, nat: {type: dnat, translateIpTo: host, translateServiceTo: alt}}]}`)}),
-			[]string{"dnat-any-service"}},
+		{"dnat to a group or to two destinations",
+			with(base(), map[string]string{
+				"g.yaml":  obj("AddressGroup", "g", `{members: [host]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: a, source: [any], destination: [g], service: [https], action: accept, nat: {type: dnat}}, {name: b, source: [any], destination: [host, pub], service: [https], action: accept, nat: {type: both}}]}`)}),
+			[]string{"dnat-destination", "dnat-destination"}},
+		{"several original destinations, groups included, translate to one host",
+			with(base(), map[string]string{
+				"p2.yaml": obj("Address", "pub2", `{subnet: "203.0.113.11/32"}`),
+				"g.yaml":  obj("AddressGroup", "pubs", `{members: [pub2]}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "alt", "type: dnat, translateDestinationFrom: [pub, pubs], translateServiceFrom: https"))}),
+			nil},
+		{"any as original destination with an explicit service",
+			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat, translateDestinationFrom: [any]"))}),
+			nil},
+		{"any6 as original destination with port translation",
+			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "alt", "type: dnat, translateDestinationFrom: [any6], translateServiceFrom: https"))}),
+			nil},
+		{"mac and fqdn as original destination",
+			with(base(), map[string]string{
+				"m.yaml":  obj("Address", "m", `{mac: "aa:bb:cc:dd:ee:ff"}`),
+				"f.yaml":  obj("Address", "f", `{fqdn: "example.org"}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat, translateDestinationFrom: [m, f]"))}),
+			[]string{"mac-as-destination", "unsupported-address-kind", "unsupported-address-kind"}},
+		{"fqdn as original destination of a disabled rule",
+			with(base(), map[string]string{
+				"f.yaml":  obj("Address", "f", `{fqdn: "example.org"}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, enabled: false, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat, translateDestinationFrom: [f]}}]}`)}),
+			nil},
+		{"original destination that does not exist",
+			with(base(), map[string]string{"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat, translateDestinationFrom: [nope]"))}),
+			[]string{"dangling-ref"}},
+		{"port range translated to a range of the same width",
+			with(base(), map[string]string{
+				"r1.yaml": obj("Service", "r1", `{protocols: [{protocol: udp, port: "10000-10009"}]}`),
+				"r2.yaml": obj("Service", "r2", `{protocols: [{protocol: udp, port: "20000-20009"}]}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "r2", "type: dnat, translateServiceFrom: r1"))}),
+			nil},
+		{"port range translated to a range of another width, or to a single port",
+			with(base(), map[string]string{
+				"r1.yaml": obj("Service", "r1", `{protocols: [{protocol: udp, port: "10000-10009"}]}`),
+				"r2.yaml": obj("Service", "r2", `{protocols: [{protocol: udp, port: "20000-20004"}]}`),
+				"u.yaml":  obj("Service", "u", `{protocols: [{protocol: udp, port: 20000}]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: a, source: [any], destination: [host], service: [r2], action: accept, nat: {type: dnat, translateServiceFrom: r1}}, {name: b, source: [any], destination: [host], service: [u], action: accept, nat: {type: dnat, translateServiceFrom: r1}}]}`)}),
+			[]string{"dnat-service-mismatch", "dnat-service-mismatch"}},
+		{"port translation to two services, to a group or to any",
+			with(base(), map[string]string{
+				"sg.yaml": obj("ServiceGroup", "sg", `{members: [alt]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: a, source: [any], destination: [host], service: [alt, https], action: accept, nat: {type: dnat, translateServiceFrom: https}}, {name: b, source: [any], destination: [host], service: [sg], action: accept, nat: {type: dnat, translateServiceFrom: https}}, {name: c, source: [any], destination: [host], service: [any], action: accept, nat: {type: dnat, translateServiceFrom: https}}]}`)}),
+			[]string{"dnat-service-mismatch", "dnat-service-mismatch", "dnat-service-mismatch"}},
+		{"translateServiceFrom is not a single protocol with a port",
+			with(base(), map[string]string{
+				"i.yaml":  obj("Service", "icmp", `{protocols: [{protocol: icmp}]}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("host", "alt", "type: dnat, translateServiceFrom: icmp"))}),
+			[]string{"dnat-service-from-shape"}},
+		{"both: snat and dnat checks apply together",
+			with(base(), map[string]string{
+				"f.yaml":  obj("Address", "f", `{fqdn: "example.org"}`),
+				"rs.yaml": obj("RuleSet", "rs", dnatRule("any", "alt", "type: both, translateDestinationFrom: [pub], translateServiceFrom: https, translateSourceTo: f"))}),
+			[]string{"dnat-destination", "nat-address-kind"}},
+		{"both with a pool and port translation",
+			with(base(), map[string]string{
+				"pool.yaml": obj("Address", "pool", `{range: {start: "192.168.1.200", end: "192.168.1.210"}}`),
+				"rs.yaml":   obj("RuleSet", "rs", dnatRule("host", "alt", "type: both, translateDestinationFrom: [pub], translateServiceFrom: https, translateSourceTo: pool"))}),
+			nil},
 		{"dhcp range reversed",
 			with(base(), map[string]string{"sys.yaml": systemWithDHCP(`{range: {start: "192.168.1.200", end: "192.168.1.100"}, dnsServers: ["1.1.1.1"]}`, "lan")}),
 			[]string{"dhcp-range-order"}},

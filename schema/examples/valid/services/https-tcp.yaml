@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../songbird.schema.json
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Service"
+metadata:
+  name: "https-tcp"
+  comment: "HTTPS over TCP only: a published port has one protocol entry (translateServiceFrom)"
+  category: "internet"
+spec:
+  protocols:
+    - { protocol: "tcp", port: 443 }

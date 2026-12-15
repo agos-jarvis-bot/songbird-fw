@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://config.songbird-fw.com/v1alpha1/ruleset.schema.json",
   "title": "RuleSet",
-  "description": "The ordered list of firewall Rules that apply to traffic entering from one Interface/Zone and leaving through another (RA R-014, R-014.4). The (from, to) pair is a match criterion, so RuleSets for different pairs never overlap: ordering is only meaningful inside one RuleSet and it is the position in 'spec.rules'. Exactly one RuleSet per (from, to) pair (validator check). No wildcard is allowed for from/to (R-014.5): use a Zone instead. An Interface may be used on its own even if it belongs to a Zone; the more specific RuleSet is evaluated first (R-046.1). Traffic for a pair with no RuleSet gets Default Deny (R-033). NAT is a section of the Rule: 'snat' rewrites the source of accepted flows (R-002), 'dnat' rewrites the destination (R-003). A dnat Rule matches on the destination and service BEFORE translation (the public address), then translates to 'translateIpTo' / 'translateServiceTo'.",
+  "description": "The ordered list of firewall Rules that apply to traffic entering from one Interface/Zone and leaving through another (RA R-014, R-014.4). The (from, to) pair is a match criterion, so RuleSets for different pairs never overlap: ordering is only meaningful inside one RuleSet and it is the position in 'spec.rules'. Exactly one RuleSet per (from, to) pair (validator check). No wildcard is allowed for from/to (R-014.5): use a Zone instead. An Interface may be used on its own even if it belongs to a Zone; the more specific RuleSet is evaluated first (R-046.1). Traffic for a pair with no RuleSet gets Default Deny (R-033). NAT is a section of the Rule: 'snat' rewrites the source of accepted flows (R-002), 'dnat' rewrites the destination (R-003), 'both' does both. The Rule's destination and service are always what the packet carries when it is matched, so for 'dnat' and 'both' they are the translated destination and service (the internal server); the address and service the client used are 'translateDestinationFrom' / 'translateServiceFrom' in the 'nat' section (ADR-0021).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -74,37 +74,30 @@
       "required": [
         "type"
       ],
+      "description": "Translation applied to the Flows the Rule accepts (ADR-0021). The Rule's 'destination' and 'service' are matched after destination translation: for 'dnat' and 'both' they name the internal server and its port, and 'translateDestinationFrom' / 'translateServiceFrom' name what the client connects to. A dnat Rule matches only packets it translated itself.",
       "properties": {
         "type": {
+          "description": "snat: rewrite the source (R-002). dnat: rewrite the destination (R-003). both: rewrite the source and the destination of the same Flow.",
           "enum": [
             "snat",
-            "dnat"
+            "dnat",
+            "both"
           ]
         },
-        "translateIpTo": {
-          "description": "Address object providing the translated address. snat: optional — when omitted, the primary address of the outgoing Interface is used (masquerade); when set, the Address acts as an IP pool (subnet or range). dnat: required — a single-host Address (/32 or /128) or a range.",
+        "translateSourceTo": {
+          "description": "snat and both only, optional. Address object providing the translated source. When omitted, the primary address of the outgoing Interface is used (masquerade); when set, the Address acts as an IP pool (subnet or range).",
           "$ref": "common.schema.json#/$defs/reference"
         },
-        "translateServiceTo": {
-          "description": "dnat only, optional. Service object with exactly one protocol entry and a single port; the destination port is rewritten to it. When omitted, the port is left unchanged (same as the Rule's service).",
+        "translateDestinationFrom": {
+          "description": "dnat and both only, optional. The destination addresses the client connects to (Address / AddressGroup names); each one is translated to the Rule's destination. When omitted, the addresses of the RuleSet's 'from' Interface (of its members, for a Zone) are used. 'any' / 'any6' match every destination, so they need an explicit original service.",
+          "$ref": "#/$defs/addressList"
+        },
+        "translateServiceFrom": {
+          "description": "dnat and both only, optional. Service object the client connects to, with exactly one tcp/udp/sctp entry and a single port or a port range; its port is rewritten to the port of the Rule's service, which must then be one Service with the same protocol and the same number of ports. When omitted, the port is left unchanged.",
           "$ref": "common.schema.json#/$defs/reference"
         }
       },
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "dnat"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "translateIpTo"
-            ]
-          }
-        },
         {
           "if": {
             "properties": {
@@ -115,8 +108,33 @@
           },
           "then": {
             "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "translateDestinationFrom"
+                  ]
+                },
+                {
+                  "required": [
+                    "translateServiceFrom"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "dnat"
+              }
+            }
+          },
+          "then": {
+            "not": {
               "required": [
-                "translateServiceTo"
+                "translateSourceTo"
               ]
             }
           }

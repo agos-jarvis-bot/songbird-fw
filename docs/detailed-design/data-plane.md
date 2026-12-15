@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.2-draft (milestone M0 deliverable) |
+| **Version** | 0.1.3-draft (milestone M0 deliverable) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
-| **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0010](../../adr/0010-dnat-in-policy.md) |
+| **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
 | **Requirements** | R-001.1, R-001.2, R-002, R-003, R-010…R-014.5, R-026, R-026.1, R-033, R-045, R-045.1, R-045.2, R-046.1…R-046.3, R-053; C-001 |
 | **Tested by** | Test Plan suites S2 (PARSE), S3 (CLASS), S4 (CT), S5 (FWD), S6 (NAT), S8 (PERF smoke) |
 | **Built in** | M2 (this document), M4 (§8 NAT) |
@@ -60,7 +60,8 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
 | `ct_syn` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 65 536 | no |
 | `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto}` | `__u8 verdict` | 65 536 | no |
-| `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}` | `{__u16 dnat_id, ruleset_id; __u32 rule_idx; __u8 new_addr[16]; __be16 new_port}` | 16 384 (ADR-0006) | GEN |
+| `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id; __u32 rule_idx; __u8 new_addr[16]; __be16 new_port}` | 16 384 (ADR-0006) | GEN |
+| `dnat_mask` | ARRAY | `__u16 ruleset_id` | `struct bitmap`: one bit per `dnat`/`both` Policy of the effective list | 256 | GEN |
 | `snat_rev` | LRU_HASH | `struct ct_key` (post-SNAT tuple) | `struct ct_key` (original) | 524 288 | no |
 | `blocklist` | LPM_TRIE | `{__u32 prefixlen; __u8 addr[16]}` | `__u8 dummy` | 262 144 | GEN |
 | `counters_rule` | PERCPU_ARRAY | `{__u16 ruleset_id; __u32 rule_idx}` | `{__u64 packets, bytes}` | 65 536 | GEN |
@@ -100,8 +101,8 @@ struct ct_entry {                   // 96 B, same fields as dataplane.md §9
     __u8  tcp_state;                // 34  §6
     __u8  version;                  // 35  = 1 (was `pad` in dataplane.md)
     __u16 dnat_id;                  // 36  0 = none
-    __be16 nat_port;                // 38
-    __u8  nat_addr[16];             // 40  translated address applied in TC
+    __be16 nat_port;                // 38  SNAT source port
+    __u8  nat_addr[16];             // 40  SNAT source address applied in TC (DNAT target: peer.saddr/peer.sport)
     struct ct_key peer;             // 56  key of the other direction (re-classify / delete both)
 };                                  // 96, no implicit padding
 
@@ -193,7 +194,9 @@ bm_src = lpm_policy[{longest_prefix(saddr), ruleset_id}]
 bm_dst = lpm_policy[{longest_prefix(daddr), ruleset_id}]
 class  = port_class_<proto>[dport]
 bm_svc = svc_bitmap[{ruleset_id, class}]
-match  = bm_src & bm_dst & bm_svc            // 16 u64 ANDs
+allowed = ~dnat_mask[ruleset_id]             // dnat Policies match only what they translated
+if (meta.flags & SB_META_F_DNAT) allowed |= bit(cand.rule_idx)
+match  = bm_src & bm_dst & bm_svc & allowed  // 16 u64 ANDs each, on the translated tuple
 rule_idx = first_set_bit(match)              // de Bruijn on each word, first non-zero word
 ```
 
@@ -206,10 +209,10 @@ Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ru
 
 ## 8. NAT (M4)
 
-**DNAT** (TC ingress, `sb_tc_in`): if `sb_meta.flags & SB_META_F_DNAT`, rewrite `daddr/dport` from `dnat_candidates[dnat_id]` (`new_addr`/`new_port` are carried in the 32-byte `sb_meta`, so TC does **not** re-lookup) using `bpf_l3_csum_replace`/`bpf_l4_csum_replace`; with checksum offload, mark `skb->ip_summed = CHECKSUM_NONE` only when the packet is not already `CHECKSUM_PARTIAL`. Both offload modes are tested (S6).
+**DNAT** (TC ingress, `sb_tc_in`): if `sb_meta.flags & SB_META_F_DNAT`, rewrite `daddr/dport` to `new_addr`/`new_port`, carried in the 32-byte `sb_meta` so TC does **not** re-lookup (XDP takes them from the candidate on the first packet and from `ct_entry.peer.saddr/sport` afterwards) using `bpf_l3_csum_replace`/`bpf_l4_csum_replace`; with checksum offload, mark `skb->ip_summed = CHECKSUM_NONE` only when the packet is not already `CHECKSUM_PARTIAL`. Both offload modes are tested (S6).
 
-**SNAT** (TC egress, `sb_tc_egress`): on the first packet of an accepted Flow flagged `NAT_SNAT` (flag set at classification time from the Policy's `nat` section):
-1. translated source = `ct_entry.nat_addr` (outgoing Interface address when `translateIpTo` is omitted, pool address otherwise — chosen by the Applier at Apply time for pools, by the kernel for the Interface case via a Go-maintained `if_addr` map: `HASH logical_if → {addr[16]}`);
+**SNAT** (TC egress, `sb_tc_egress`): on the first packet of an accepted Flow flagged `NAT_SNAT` (flag set at classification time from the Policy's `nat` section, type `snat` or `both`; a `both` Flow carries `NAT_DNAT` too and is rewritten on both hooks):
+1. translated source = `ct_entry.nat_addr` (outgoing Interface address when `translateSourceTo` is omitted, pool address otherwise — chosen by the Applier at Apply time for pools, by the kernel for the Interface case via a Go-maintained `if_addr` map: `HASH logical_if → {addr[16]}`);
 2. pick port: hash of the tuple, linear probe up to `SNAT_ALLOC_TRIES` with `BPF_NOEXIST` insert into `snat_rev`; exhausted → drop + `counters_misc[snat_exhausted]++` + `FLOW_DROP` reason `snat-exhausted`;
 3. write `ct_entry.nat_port`; subsequent packets of the Flow just apply `(nat_addr, nat_port)`.
 
@@ -276,3 +279,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 | 0.1.0-draft | 2026-10-21 | Hermes (for team review) | v0 for M0: program/map inventory, wire structs, constants, generation-swap protocol, CT FSM, classifier mechanics, NAT detail, events and rate limiting, drop-reason enum, M2/M4 task breakdown mapped to Test Plan suites. |
 | 0.1.1-draft | 2026-10-23 | Hermes (for team review) | Review fixes: `ct_entry` realigned to dataplane.md §9 (adds `policy_gen` and `peer`, 96 B, no implicit padding); `flow_event` 80 B with `policy_gen`; `sb_meta` widened to 32 B to carry the DNAT target; staleness test uses `policy_gen`, not `rule_idx` (ADR-0004); attach choice aligned with ADR-0013. |
 | 0.1.2-draft | 2026-12-02 | Claude (for team review) | `gen_header` map added to §2 (per-slot header of `dataplane.md` §8 with the hash of the compiled section), needed by the Control Plane to detect the applied state after a restart (control-plane DD §5.4, issue #60). |
+| 0.1.3-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md)): `dnat_mask` map and the `allowed` term of the classifier (§7); wildcard keys in `dnat_candidates`; `ct_entry.nat_addr`/`nat_port` hold the SNAT side and the DNAT target comes from `peer`, so `both` needs no layout change (§3, §8). |
