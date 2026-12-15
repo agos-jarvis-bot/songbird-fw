@@ -28,6 +28,10 @@
         "members"
       ],
       "properties": {
+        "interface": {
+          "description": "Optional binding to an Interface (R-012.5, DM-12), as for an Address: the group is usable as Source only in RuleSets whose incoming side is that Interface or its Zone, and as Destination only where the side it is matched on is that Interface or its Zone (for a dnat Policy, the incoming side: DM-40).",
+          "$ref": "common.schema.json#/$defs/reference"
+        },
         "members": {
           "type": "array",
           "minItems": 1,

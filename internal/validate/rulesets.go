@@ -203,8 +203,8 @@ func singleHost(o v1alpha1.Object) bool {
 // Interface or its Zone, and as Destination only where the side it is matched
 // on is that Interface or its Zone. For a dnat Policy the destination is matched
 // before translation (DM-40, ADR-0010), so that side is from, not to: the
-// published public address sits on the incoming Interface. Address Groups are
-// not checked here: they carry no binding in the schema yet.
+// published public address sits on the incoming Interface. The same applies to
+// an Address Group bound to an Interface, checked as a whole (not its members).
 func (c *checker) boundAddresses(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp string) {
 	dest := string(rs.Spec.To)
 	if r.NAT != nil && r.NAT.Type == v1alpha1.NATTypeDNAT {
@@ -222,17 +222,29 @@ func (c *checker) boundAddresses(rs *v1alpha1.RuleSet, r *v1alpha1.Rule, rp stri
 			continue // dangling or wrong kind: reported by ruleReferences
 		}
 		for j, n := range side.names {
-			ad, ok := c.ns[nsAddress][string(n)].(*v1alpha1.Address)
-			if !ok || ad.Spec.Interface == nil {
+			obj := c.ns[nsAddress][string(n)]
+			bind := bindingOf(obj)
+			if bind == nil {
 				continue
 			}
-			bound := string(*ad.Spec.Interface)
+			bound := string(*bind)
 			if c.ns[nsNetwork][bound] == nil || side.end == bound || c.zoneOf[bound] == side.end {
 				continue // an unknown binding is a dangling-ref; a matching one is allowed
 			}
 			c.report(rs, RuleBoundAddress, fmt.Sprintf("%s/%s/%d", rp, side.field, j),
-				"Address '%s' is bound to Interface '%s': as %s it may be used only in RuleSets whose %s is '%s' or its Zone (R-012.5)",
-				n, bound, side.field, side.word, bound)
+				"%s '%s' is bound to Interface '%s': as %s it may be used only in RuleSets whose %s is '%s' or its Zone (R-012.5)",
+				obj.GetKind(), n, bound, side.field, side.word, bound)
 		}
 	}
+}
+
+// bindingOf is the Interface an Address or Address Group is bound to, or nil.
+func bindingOf(o v1alpha1.Object) *v1alpha1.ObjectName {
+	switch x := o.(type) {
+	case *v1alpha1.Address:
+		return x.Spec.Interface
+	case *v1alpha1.AddressGroup:
+		return x.Spec.Interface
+	}
+	return nil
 }

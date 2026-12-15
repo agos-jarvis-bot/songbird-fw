@@ -191,6 +191,20 @@ func TestSemanticRules(t *testing.T) {
 				"h.yaml":  obj("Address", "pubwan", `{interface: wan, subnet: "203.0.113.10/32"}`),
 				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [pub], destination: [pubwan], service: [https], action: accept, nat: {type: dnat, translateIpTo: host}}]}`)}),
 			nil},
+		{"bound address group as source of a RuleSet from its Interface",
+			with(base(), map[string]string{
+				"g.yaml":  obj("AddressGroup", "grplan", `{interface: lan, members: [host]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: lan, to: wan, rules: [{name: r, source: [grplan], destination: [pub], service: [https], action: accept}]}`)}),
+			nil},
+		{"bound address group as destination of a RuleSet to another Interface",
+			with(base(), map[string]string{
+				"d.yaml":  obj("Interface", "dmz", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["192.168.30.1/24"]}}`),
+				"g.yaml":  obj("AddressGroup", "grplan", `{interface: lan, members: [host]}`),
+				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: dmz, rules: [{name: r, source: [pub], destination: [grplan], service: [https], action: accept}]}`)}),
+			[]string{"bound-address"}},
+		{"address group bound to an unknown Interface is only a dangling reference",
+			with(base(), map[string]string{"g.yaml": obj("AddressGroup", "grpx", `{interface: nope, members: [host]}`)}),
+			[]string{"dangling-ref"}},
 		{"bound address whose interface does not exist is only a dangling reference",
 			with(base(), map[string]string{
 				"h.yaml":  obj("Address", "hostx", `{interface: nope, subnet: "192.168.9.10/32"}`),

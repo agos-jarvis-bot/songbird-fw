@@ -329,6 +329,9 @@ func (c *checker) addr(obj v1alpha1.Object, pointer, s string) (netip.Addr, bool
 // objects of the right kind.
 func (c *checker) groups() {
 	for _, g := range c.t.AddressGroups {
+		if g.Spec.Interface != nil {
+			c.ref(g, nsNetwork, string(*g.Spec.Interface), "/spec/interface", v1alpha1.KindInterface)
+		}
 		for i, m := range g.Spec.Members {
 			c.ref(g, nsAddress, string(m), fmt.Sprintf("/spec/members/%d", i), v1alpha1.KindAddress)
 		}
