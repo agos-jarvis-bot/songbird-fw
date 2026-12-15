@@ -1,6 +1,6 @@
 site_name: Songbird
 site_description: Open-source network firewall appliance — documentation
-site_url: https://songbird-fw.github.io/songbird-fw/
+site_url: https://docs.songbird-fw.org/
 repo_url: https://github.com/songbird-fw/songbird-fw
 repo_name: songbird-fw/songbird-fw
 edit_uri: edit/main/
