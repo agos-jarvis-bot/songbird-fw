@@ -445,7 +445,7 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 |---|---|
 | DM-03 | `type = vlan` requires `parent` (a `physical` Interface) and `vlanId` ∈ 1–4094; `(parent, vlanId)` is unique. `type = physical` has neither. |
 | DM-04 | Interfaces with IPs in overlapping subnets are rejected. |
-| DM-05 | `allowAccess` contains only Management Services: `ping` and `https` (`ssh` when a CLI over SSH exists), without duplicates. Default: empty. `ping` governs ICMP echo only. It applies to the addresses of the Interface (owner rule), not to the Interface the packet arrives on. |
+| DM-05 | `allowAccess` contains only Management Services: `ping`, `https` and `ssh`, without duplicates. Default: empty. `ping` governs ICMP echo only. It applies to the addresses of the Interface (owner rule), not to the Interface the packet arrives on. |
 | DM-34 | A System Service implicitly accepts its own ports on the Interfaces where it listens, independently of `allowAccess` and of Policies: the DNS server (UDP/TCP 53) and the NTP server (UDP 123) on their `listenOn` Interfaces, the DHCP server (UDP 67) where `dhcp.enabled`. `allowAccess` governs only Management Services. |
 | DM-45 | `listenOn` references existing Interfaces or Zones; a Zone stands for all its members. An Interface appears at most once in the expanded list of a service. |
 
@@ -546,22 +546,14 @@ The changes required by this model have been applied in the [Requirements Analys
 
 ## Schema alignment
 
-Decisions of 2026-10-19 that the schema does not reflect yet. The schema is maintained by its owner; this list is the input for that change.
+The 2026-10-19 decisions (removing `Interface.spec.role`, limiting `allowAccess` to management services, moving DNS/NTP to `systemServices.*.listenOn`, making `Address.spec.interface` and `AddressGroup.spec.interface` restrictions, flat groups, predefined `any`/`any6`/Service `any`, rejecting `fqdn`/`mac` in enabled Policies, and rejecting `from = to` for Zones too) are aligned in [`schema/`](../../schema/) and [`internal/validate/`](../../internal/validate/).
 
-| Schema today | Decided |
-|---|---|
-| `Interface.spec.role` (`internal`, `external`, `dmz`, `transit`) | Removed |
-| `allowAccess` values `https`, `ping`, `dns`, `dhcp`, `ntp` | `https`, `ping` only (DM-05) |
-| `system.dns` / `system.ntp` with `serveToInterfaces` | `systemServices.dns` / `systemServices.ntp` with `listenOn` |
-| `Address.spec.interface` described as a hint | A restriction (DM-12) |
-| AddressGroup and ServiceGroup may contain groups; cycles rejected | Flat (DM-15, DM-18) |
-| `referenceOrAny` and the keyword `any`; `any` reserved | Predefined Addresses `any`, `any6` and Service `any`; reserved words `all`, `none` (DM-21) |
-| Policy field `log` | Removed (R-026) |
-| `fqdn` / `mac` accepted in Policies | Rejected in enabled Policies until supported (DM-43); `mac` only as source (DM-44) |
-| RuleSet `from` = `to` rejected only for Interfaces (a Zone to the same Zone passes) | Rejected for Zones too (DM-06). Member Interfaces next to their Zone are already accepted, as now decided (DM-38) |
+Still to align or add in the schema:
+
+- Policy field `log` (still accepted in `ruleset.schema.json`, removed in the model per R-026).
+- `StaticRoute` (DM-22, DM-23; needed in 0.1 for M3).
 
 ## Open questions
 
-- **DHCP server**: keep it in the Interface (`dhcp`) or move it to SystemServices with the DNS and NTP servers (RA open issue #13).
-- **DnsService details**: forwarder/recursor settings (R-018), local names (R-018.2) and failover (R-034) still to be modelled.
-- **Still to model**: User and Role (R-043), Repository (R-021), notifications (R-030), TLS/ACME (R-038), HA (R-023).
+- **DnsService details**: forwarder/recursor settings (R-018), local names (R-018.2) and failover (R-034) still to be modelled (issue #16).
+- **Still to model**: User and Role (R-043), Repository (R-021), notifications (R-030), TLS/ACME (R-038), HA (R-023) (issue #17).
