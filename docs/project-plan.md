@@ -269,7 +269,7 @@ songbird-fw/
 └── image/           Hadron/Kairos build (from 0.3)
 ```
 
-Benefits: one PR can touch requirement, ADR, schema, code and test together; one CI; one issue tracker; the traceability matrix is trivial to generate. The import preserved history (`git subtree add`). `songbird-prototypes` (archived PoCs) and `songbird-site` stay separate; the three imported repos (`songbird-architecture`, `songbird-yaml-schema`, `songbird-requirements-analysis`) are archived.
+Benefits: one PR can touch requirement, ADR, schema, code and test together; one CI; one issue tracker; the traceability matrix is trivial to generate. The import preserved history (`git subtree add`). `songbird-prototypes` (active and archived PoCs) and `songbird-site` stay separate; the three imported repos (`songbird-architecture`, `songbird-yaml-schema`, `songbird-requirements-analysis`) are archived.
 
 ---
 

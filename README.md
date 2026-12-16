@@ -2,7 +2,7 @@
 
 Open-source network firewall appliance: FortiGate-like operational simplicity on a modern, declarative, GitOps-friendly architecture — Linux, eBPF data plane, Go control plane, YAML configuration in Git.
 
-**Status:** design phase. No release yet. Engineering follows the order *requirements → project plan → architecture → detailed design → tests → code*; code is a consequence of the design documents below.
+**Status:** milestone M1 in progress (`schema`, `cmd/songbird` and `internal/{cli,config,diag,validate}` are implemented; no release yet). Engineering follows the order *requirements → project plan → architecture → detailed design → tests → code*; code is a consequence of the design documents below.
 
 ## Repository layout
 
@@ -16,13 +16,16 @@ Open-source network firewall appliance: FortiGate-like operational simplicity on
 | [`docs/legacy/`](docs/legacy/) | Superseded documents kept for reference |
 | [`docs/guides/`](docs/guides/) | Guides for contributors that are not project documents, e.g. a [Go primer](docs/guides/go-primer.md) |
 
-Planned (see project plan §10): `cmd/`, `internal/`, `bpf/`, `ui/`, `test/`, `image/`.
+| [`cmd/songbird/`](cmd/songbird/) | CLI entry point (`validate`, `fmt`) |
+| [`internal/`](internal/) | Control-plane packages (`cli`, `config`, `diag`, `validate`) |
+
+Planned (see [project plan §10](docs/project-plan.md#10-repository-consolidation-adr-0011)): `bpf/`, `ui/`, `test/`, `image/` (and the remaining `internal/` packages for M2/M3).
 
 ## Related repositories
 
-- [`songbird-prototypes`](https://github.com/songbird-fw/songbird-prototypes) — proofs of concept (XDP firewall, Hadron OS image, Web UI PoC). Archived; not part of the product.
+- [`songbird-prototypes`](https://github.com/songbird-fw/songbird-prototypes) — proofs of concept (active prototypes such as `PoC-webui-v2` and `PoC-hadron-os`, plus archived experiments; not part of the product).
 - [`songbird-site`](https://github.com/songbird-fw/songbird-site) — project website.
-- `songbird-requirements-analysis`, `songbird-architecture`, `songbird-yaml-schema` — imported here with full history on 2026-10-19; to be archived.
+- `songbird-requirements-analysis`, `songbird-architecture`, `songbird-yaml-schema` — imported here with full history on 2026-10-19 and archived.
 
 ## Documentation
 

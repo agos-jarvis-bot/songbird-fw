@@ -23,7 +23,7 @@ Signatures are written in Go and are binding for names, parameters and results. 
 
 | Component | 0.1 | Package |
 |---|---|---|
-| CLI | **Implemented**: `validate`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli` |
+| CLI | **Implemented**: `validate`, `fmt`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli` |
 | API Server | **Implemented as the local API only** (ADR-0020, §7); HTTPS listener from 0.2/0.3 | `internal/api` |
 | Config Manager | **Implemented**: local repository, commits, subscription; no remote, no secrets (R-020.5 is 0.3) | `internal/configstore` |
 | Validator | **Implemented** (M1): schema layer + semantic rules | `internal/validate` |
