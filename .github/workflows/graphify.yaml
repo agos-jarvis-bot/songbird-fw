@@ -1,0 +1,89 @@
+name: graphify
+
+# Keeps graphify-out/ synchronized with the repository.
+# Runs `graphify extract .` when an LLM API key secret is configured (full AST
+# + doc semantic refresh), or `graphify update . --force` without an LLM key
+# (updates Go/Python/YAML/JSON AST nodes while preserving doc communities).
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "graphify-out/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: graphify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRAPHIFY_VERSION: "0.9.99"
+
+jobs:
+  update-graph:
+    name: Refresh knowledge graph
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install graphify
+        run: pip install "graphifyy==${GRAPHIFY_VERSION}"
+
+      - name: Update graphify-out
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "${GEMINI_API_KEY}${OPENAI_API_KEY}${ANTHROPIC_API_KEY}" ]; then
+            graphify extract .
+          else
+            graphify update . --force
+          fi
+
+      - name: Check for graph changes
+        id: diff
+        run: |
+          git status --porcelain -- graphify-out/
+          if [ -n "$(git status --porcelain -- graphify-out/)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload updated graph artifact
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: graphify-out
+          path: graphify-out/
+
+      - name: Open or update pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="chore/graphify-update"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add graphify-out/
+          git commit -m "chore(graphify): refresh knowledge graph"
+          git push --force-with-lease origin "$branch"
+          if ! gh pr view "$branch" >/dev/null 2>&1; then
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore(graphify): refresh knowledge graph" \
+              --body "Automated refresh of \`graphify-out/\` after changes on \`main\`."
+          fi

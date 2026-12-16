@@ -1,206 +1,2288 @@
 {
-  "schema/validate.py": {
-    "mtime": 1793463265.039426,
-    "seen": 1793464320.952428,
-    "ast_hash": "668e3cf88c3baf739d9a02e05ad61d9e",
-    "semantic_hash": "668e3cf88c3baf739d9a02e05ad61d9e"
-  },
   "README.md": {
-    "mtime": 1792413435.2976515,
-    "seen": 1793464320.9524355,
-    "ast_hash": "ac41fafe4a6fe5ae94dafa18900d55a3",
-    "semantic_hash": "ac41fafe4a6fe5ae94dafa18900d55a3"
+    "mtime": 1797377560.104382,
+    "seen": 1797377569.4051683,
+    "ast_hash": "f6f27775af3a99c6824902152ef366be",
+    "semantic_hash": ""
   },
   "adr/0000-template.md": {
-    "mtime": 1792413435.2926514,
-    "seen": 1793464320.9524386,
-    "ast_hash": "0687ccf359e24baeeef05e55a622c14c",
-    "semantic_hash": "0687ccf359e24baeeef05e55a622c14c"
+    "mtime": 1797335407.0633552,
+    "seen": 1797377569.4051738,
+    "ast_hash": "d862ea96e6d2448ae6380750dbea81d1",
+    "semantic_hash": ""
   },
   "adr/0001-yaml-in-git-source-of-truth.md": {
-    "mtime": 1792413107.553978,
-    "seen": 1793464320.9524403,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4051783,
     "ast_hash": "fc15aec1af4878313b1bae17046c7bf6",
     "semantic_hash": "fc15aec1af4878313b1bae17046c7bf6"
   },
   "adr/0002-forwarding-model.md": {
-    "mtime": 1792413107.5548074,
-    "seen": 1793464320.952442,
-    "ast_hash": "4d43c2732f7ed4bfb57485c8c46c4013",
-    "semantic_hash": "4d43c2732f7ed4bfb57485c8c46c4013"
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4051821,
+    "ast_hash": "d5b9a238b36d974ac96acc0a46f561c7",
+    "semantic_hash": ""
   },
   "adr/0003-own-conntrack.md": {
-    "mtime": 1792413107.5548074,
-    "seen": 1793464320.9524431,
-    "ast_hash": "3e19652d8ebbd0b14ee1c82a36b00506",
-    "semantic_hash": "3e19652d8ebbd0b14ee1c82a36b00506"
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4051857,
+    "ast_hash": "1d9854d1f5eab8a0477867302962ff5a",
+    "semantic_hash": ""
   },
   "adr/0004-active-flows-on-policy-change.md": {
-    "mtime": 1792704654.1431465,
-    "seen": 1793464320.9524446,
-    "ast_hash": "186fa9b5f1097e0fbc1b5f6194904d9e",
-    "semantic_hash": "186fa9b5f1097e0fbc1b5f6194904d9e"
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.405189,
+    "ast_hash": "126ca1c9ad6e63311180106b18a88b2e",
+    "semantic_hash": ""
   },
   "adr/0005-ipv4-fragments.md": {
-    "mtime": 1792704654.1431465,
-    "seen": 1793464320.9524457,
-    "ast_hash": "50b039769cdeb207247ed63258fcc21e",
-    "semantic_hash": "50b039769cdeb207247ed63258fcc21e"
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4051924,
+    "ast_hash": "4437c9cfd787f2ec3380070122033e36",
+    "semantic_hash": ""
   },
   "adr/0006-capacity-limits.md": {
-    "mtime": 1792413107.5548074,
-    "seen": 1793464320.952447,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4051964,
     "ast_hash": "131fe35ae4aac7ad7822467a2de61ea4",
     "semantic_hash": "131fe35ae4aac7ad7822467a2de61ea4"
   },
   "adr/0007-reference-platform.md": {
-    "mtime": 1792413107.5548074,
-    "seen": 1793464320.9524484,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4052002,
     "ast_hash": "9464516bf4c11f2942782ec7aca0d180",
     "semantic_hash": "9464516bf4c11f2942782ec7aca0d180"
   },
   "adr/0008-schema-versioning-and-rollback.md": {
-    "mtime": 1792413107.5548074,
-    "seen": 1793464320.9524498,
-    "ast_hash": "9d987fbeac3b1c6cb47face84cdc437b",
-    "semantic_hash": "9d987fbeac3b1c6cb47face84cdc437b"
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4052033,
+    "ast_hash": "7f9d0ea022d3fbe97b723b23cfa7db60",
+    "semantic_hash": ""
   },
   "adr/0009-secrets-encryption-key.md": {
-    "mtime": 1792413107.554978,
-    "seen": 1793464320.9524512,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4052074,
     "ast_hash": "b9ad4e8619d07fe764d167a1e8537bf1",
     "semantic_hash": "b9ad4e8619d07fe764d167a1e8537bf1"
   },
   "adr/0010-dnat-in-policy.md": {
-    "mtime": 1792413107.554978,
-    "seen": 1793464320.9524527,
-    "ast_hash": "f0222e4272b722332552387ece102335",
-    "semantic_hash": "f0222e4272b722332552387ece102335"
+    "mtime": 1797377536.6804707,
+    "seen": 1797377569.405211,
+    "ast_hash": "ad0e943d525050cd97cd0df5cde23039",
+    "semantic_hash": ""
   },
   "adr/0011-monorepo.md": {
-    "mtime": 1792705783.263575,
-    "seen": 1793464320.9524539,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4052145,
     "ast_hash": "8dc896c759a441f07050273db12db74c",
     "semantic_hash": "8dc896c759a441f07050273db12db74c"
   },
   "adr/0012-canonical-yaml-serialisation.md": {
-    "mtime": 1792705783.276106,
-    "seen": 1793464320.9524548,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.405218,
     "ast_hash": "54373af4a9da1490ef53ce3d6533e235",
     "semantic_hash": "54373af4a9da1490ef53ce3d6533e235"
   },
   "adr/0013-minimum-kernel-and-attach-method.md": {
-    "mtime": 1792705783.285112,
-    "seen": 1793464320.9524562,
+    "mtime": 1797335407.0640569,
+    "seen": 1797377569.4052215,
     "ast_hash": "1f615bda0f10a67cf6c966d667fa0f7d",
     "semantic_hash": "1f615bda0f10a67cf6c966d667fa0f7d"
   },
   "adr/0014-dhcp-and-dns-engines.md": {
-    "mtime": 1792421005.1330936,
-    "seen": 1793464320.9524577,
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.405225,
     "ast_hash": "202d2ff1e4f00cc81cf594c1963b084e",
     "semantic_hash": "202d2ff1e4f00cc81cf594c1963b084e"
   },
   "adr/0015-go-for-the-control-plane.md": {
-    "mtime": 1792705817.8271408,
-    "seen": 1793464320.9524589,
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.4052286,
     "ast_hash": "2eb6f2dce9c0bf25dc24debbf0d33513",
     "semantic_hash": "2eb6f2dce9c0bf25dc24debbf0d33513"
   },
   "adr/0016-cilium-ebpf-library.md": {
-    "mtime": 1792705817.816314,
-    "seen": 1793464320.95246,
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.405232,
     "ast_hash": "1af1db6d7e03d4823168f0282a6626d8",
     "semantic_hash": "1af1db6d7e03d4823168f0282a6626d8"
   },
   "adr/0017-hadron-as-the-appliance-os.md": {
-    "mtime": 1792705817.8276231,
-    "seen": 1793464320.9524615,
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.4052353,
     "ast_hash": "4f8a6f02943ad26e336d445d03404834",
     "semantic_hash": "4f8a6f02943ad26e336d445d03404834"
   },
   "adr/0018-crd-style-configuration-objects.md": {
-    "mtime": 1792705817.8398225,
-    "seen": 1793464320.9524627,
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.4052389,
     "ast_hash": "3ddbfa3c0cd557db503bbaa388109794",
     "semantic_hash": "3ddbfa3c0cd557db503bbaa388109794"
   },
   "docs/architecture/README.md": {
-    "mtime": 1792708526.9690795,
-    "seen": 1793464320.9524639,
-    "ast_hash": "37911b34a15e07beffbe92bc17f2bb79",
-    "semantic_hash": "37911b34a15e07beffbe92bc17f2bb79"
+    "mtime": 1797335407.0657659,
+    "seen": 1797377569.4052563,
+    "ast_hash": "e5d6bf5c5e30a713cdf1f3131cae72ed",
+    "semantic_hash": ""
   },
   "docs/architecture/components.md": {
-    "mtime": 1792704654.1431465,
-    "seen": 1793464320.9524653,
-    "ast_hash": "c44d3e8c480d4545be01d4946c201209",
-    "semantic_hash": "c44d3e8c480d4545be01d4946c201209"
+    "mtime": 1797335407.0658937,
+    "seen": 1797377569.4052596,
+    "ast_hash": "1e7abc805f3298c11294f2f023fc3da0",
+    "semantic_hash": ""
   },
   "docs/architecture/dataplane.md": {
-    "mtime": 1792704654.1431465,
-    "seen": 1793464320.9524667,
-    "ast_hash": "0a68c2b100e07253cfef9140258989c9",
-    "semantic_hash": "0a68c2b100e07253cfef9140258989c9"
+    "mtime": 1797377536.6814706,
+    "seen": 1797377569.405263,
+    "ast_hash": "7de89c5d03f80efadf021af73484e784",
+    "semantic_hash": ""
   },
   "docs/architecture/deployment.md": {
-    "mtime": 1792708509.0333748,
-    "seen": 1793464320.952468,
-    "ast_hash": "35705817c49d8b5fbfd9df31ba95ac61",
-    "semantic_hash": "35705817c49d8b5fbfd9df31ba95ac61"
+    "mtime": 1797335407.0658937,
+    "seen": 1797377569.4052663,
+    "ast_hash": "2ef4de4ce90201b453c4d771cd09c95f",
+    "semantic_hash": ""
   },
   "docs/architecture/domain-model.md": {
-    "mtime": 1792704654.1441464,
-    "seen": 1793464320.9524727,
-    "ast_hash": "7b792bd1eaf02d12b19d1db73b540091",
-    "semantic_hash": "7b792bd1eaf02d12b19d1db73b540091"
+    "mtime": 1797377560.1473818,
+    "seen": 1797377569.4052696,
+    "ast_hash": "fed34a46d868022021e26430bc2e8d85",
+    "semantic_hash": ""
   },
   "docs/architecture/reconciliation.md": {
-    "mtime": 1792413107.5559778,
-    "seen": 1793464320.9524739,
-    "ast_hash": "4e298e030bb7778f1d1b66823d1583ab",
-    "semantic_hash": "4e298e030bb7778f1d1b66823d1583ab"
+    "mtime": 1797335407.0663552,
+    "seen": 1797377569.4052732,
+    "ast_hash": "d0b5fcde0f2a54b7ed410da057e10efa",
+    "semantic_hash": ""
   },
   "docs/detailed-design/data-plane.md": {
-    "mtime": 1793463196.0637136,
-    "seen": 1793464320.952475,
-    "ast_hash": "e048e0effbb34e72016c8ea14337a95b",
-    "semantic_hash": "e048e0effbb34e72016c8ea14337a95b"
+    "mtime": 1797377536.6824706,
+    "seen": 1797377569.4052796,
+    "ast_hash": "dd841eea9ced6534b915d026991a8866",
+    "semantic_hash": ""
   },
   "docs/legacy/high-lvl-architecture.md": {
-    "mtime": 1792413107.5559778,
-    "seen": 1793464320.9524765,
+    "mtime": 1797335407.0686185,
+    "seen": 1797377569.4052863,
     "ast_hash": "fdacb5bb225595d8d16d93bbf3d46cfe",
     "semantic_hash": "fdacb5bb225595d8d16d93bbf3d46cfe"
   },
   "docs/project-plan.md": {
-    "mtime": 1793463196.0637136,
-    "seen": 1793464320.9524775,
-    "ast_hash": "22a9d6027ae68ae6dd6d42b6efc6a41b",
-    "semantic_hash": "22a9d6027ae68ae6dd6d42b6efc6a41b"
+    "mtime": 1797377560.116382,
+    "seen": 1797377569.4052901,
+    "ast_hash": "126214f985f9c1516aea49c9301488ae",
+    "semantic_hash": ""
   },
   "docs/requirements-analysis.md": {
-    "mtime": 1792704654.1441464,
-    "seen": 1793464320.9524786,
-    "ast_hash": "54045c04e939bd81a1cdf363e35a982e",
-    "semantic_hash": "54045c04e939bd81a1cdf363e35a982e"
+    "mtime": 1797377536.6844707,
+    "seen": 1797377569.405294,
+    "ast_hash": "94e7141982fe6737dbab08683be0ad8f",
+    "semantic_hash": ""
   },
   "docs/test-plan.md": {
-    "mtime": 1793463196.0637136,
-    "seen": 1793464320.952481,
-    "ast_hash": "42c3f8fcfda62be9117981d795e5699e",
-    "semantic_hash": "42c3f8fcfda62be9117981d795e5699e"
+    "mtime": 1797377536.6854706,
+    "seen": 1797377569.405297,
+    "ast_hash": "ba5bd614ce5e8d8b4163117e04dc59c2",
+    "semantic_hash": ""
   },
   "schema/README.md": {
-    "mtime": 1792426610.5290096,
-    "seen": 1793464320.9524825,
-    "ast_hash": "1200f1c2578ebbe7b0440fa6d777e7a7",
-    "semantic_hash": "1200f1c2578ebbe7b0440fa6d777e7a7"
+    "mtime": 1797377560.1803815,
+    "seen": 1797377569.405304,
+    "ast_hash": "b99d1327bd27b6c2cb13bceacd7d6ee9",
+    "semantic_hash": ""
   },
-  "schema/requirements.txt": {
-    "mtime": 1793463265.039426,
-    "seen": 1793464320.952484,
-    "ast_hash": "254871f79cea0b4c7101baee1ca9871a",
-    "semantic_hash": "254871f79cea0b4c7101baee1ca9871a"
+  ".github/dependabot.yml": {
+    "mtime": 1797335407.0623553,
+    "seen": 1797377569.4039817,
+    "ast_hash": "e5edb46af75bce92cd27970e2edb0237",
+    "semantic_hash": ""
+  },
+  ".github/workflows/adr-index.yaml": {
+    "mtime": 1797335407.063171,
+    "seen": 1797377569.4039943,
+    "ast_hash": "f3d5f33a4a6dbb2352e8ab8045bcef8f",
+    "semantic_hash": ""
+  },
+  ".github/workflows/docs.yaml": {
+    "mtime": 1797335407.0633,
+    "seen": 1797377569.4040008,
+    "ast_hash": "79f713b54fbd3ecd12b4e5d976279db0",
+    "semantic_hash": ""
+  },
+  ".github/workflows/go.yaml": {
+    "mtime": 1797335407.0633,
+    "seen": 1797377569.4040048,
+    "ast_hash": "88b9fba7a98b0d0f74a18d4bde4afa3b",
+    "semantic_hash": ""
+  },
+  ".github/workflows/graphify.yaml": {
+    "mtime": 1797377560.2293816,
+    "seen": 1797377569.4040086,
+    "ast_hash": "e554585a81a2530c58f22bf88c7b1a74",
+    "semantic_hash": ""
+  },
+  ".github/workflows/matrix.yaml": {
+    "mtime": 1797335407.0633,
+    "seen": 1797377569.4040122,
+    "ast_hash": "a3d3f9174927cb682167fbc11ca1123e",
+    "semantic_hash": ""
+  },
+  ".golangci.yml": {
+    "mtime": 1797335407.0633,
+    "seen": 1797377569.4040158,
+    "ast_hash": "68c4ed23100744e2f8260e93cea9fd87",
+    "semantic_hash": ""
+  },
+  "cmd/songbird/main.go": {
+    "mtime": 1797335407.0656323,
+    "seen": 1797377569.404019,
+    "ast_hash": "7fae076373daff64dddfd2d63f6f4fcd",
+    "semantic_hash": ""
+  },
+  "go.mod": {
+    "mtime": 1797335407.0703552,
+    "seen": 1797377569.4040225,
+    "ast_hash": "8caf27b9c053efd650cd6d62c1fc164a",
+    "semantic_hash": ""
+  },
+  "internal/cli/cli.go": {
+    "mtime": 1797335407.0738208,
+    "seen": 1797377569.4040258,
+    "ast_hash": "c2fa2c4a669bbbedd51f4a23ac209068",
+    "semantic_hash": ""
+  },
+  "internal/cli/cli_test.go": {
+    "mtime": 1797335407.0739927,
+    "seen": 1797377569.4040291,
+    "ast_hash": "b9e255a802d645493a07d8a5c579b002",
+    "semantic_hash": ""
+  },
+  "internal/cli/fmt.go": {
+    "mtime": 1797335407.0739927,
+    "seen": 1797377569.4040344,
+    "ast_hash": "5c68979a81e3249db3372be4b1f74ed8",
+    "semantic_hash": ""
+  },
+  "internal/cli/validate.go": {
+    "mtime": 1797335407.0739927,
+    "seen": 1797377569.4040375,
+    "ast_hash": "93d6f2efdee94f17e70e06a7829ef1aa",
+    "semantic_hash": ""
+  },
+  "internal/cli/validate_test.go": {
+    "mtime": 1797335407.0739927,
+    "seen": 1797377569.4040408,
+    "ast_hash": "4762d723b8580e38ddd2e23649813425",
+    "semantic_hash": ""
+  },
+  "internal/config/format.go": {
+    "mtime": 1797335407.0739927,
+    "seen": 1797377569.404044,
+    "ast_hash": "97ff0aecf84eae74b58fafd7c0b5d437",
+    "semantic_hash": ""
+  },
+  "internal/config/format_test.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.404047,
+    "ast_hash": "4d6802c38beecc5ffa46242513b78b8a",
+    "semantic_hash": ""
+  },
+  "internal/config/load.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.40405,
+    "ast_hash": "798d51ddd9fe565458653796f2e914bd",
+    "semantic_hash": ""
+  },
+  "internal/config/load_test.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.4040534,
+    "ast_hash": "c73c2a094552943e25a897700992de5d",
+    "semantic_hash": ""
+  },
+  "internal/config/predefined.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.4040565,
+    "ast_hash": "96dffec1a0190e49af9be5bb051d7479",
+    "semantic_hash": ""
+  },
+  "internal/config/tree.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.4040596,
+    "ast_hash": "6d179796b1d14105829e0c2098a3efaa",
+    "semantic_hash": ""
+  },
+  "internal/config/tree_test.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.4040627,
+    "ast_hash": "4502fd5ee11e03aeefe9f52755899bf6",
+    "semantic_hash": ""
+  },
+  "internal/config/v1alpha1/decode.go": {
+    "mtime": 1797335407.0746214,
+    "seen": 1797377569.4040658,
+    "ast_hash": "804f931632741260692866de18356ced",
+    "semantic_hash": ""
+  },
+  "internal/config/v1alpha1/decode_test.go": {
+    "mtime": 1797335407.0754867,
+    "seen": 1797377569.404069,
+    "ast_hash": "fe13e0a90c4912752726740c7b394a25",
+    "semantic_hash": ""
+  },
+  "internal/config/v1alpha1/portrange.go": {
+    "mtime": 1797335407.0754867,
+    "seen": 1797377569.404072,
+    "ast_hash": "2be5c30e9e95419c6eceefcc1dd51386",
+    "semantic_hash": ""
+  },
+  "internal/config/v1alpha1/types.go": {
+    "mtime": 1797377536.6854706,
+    "seen": 1797377569.404075,
+    "ast_hash": "5816fff603ed5ee7944c0855303f06cc",
+    "semantic_hash": ""
+  },
+  "internal/config/v1alpha1/types_test.go": {
+    "mtime": 1797335407.0754867,
+    "seen": 1797377569.404078,
+    "ast_hash": "007c9945ea31efa6222b69f17580a274",
+    "semantic_hash": ""
+  },
+  "internal/diag/diag.go": {
+    "mtime": 1797335407.0754867,
+    "seen": 1797377569.4040813,
+    "ast_hash": "20eabc80e503f6234d42c6e36d5e8479",
+    "semantic_hash": ""
+  },
+  "internal/diag/diag_test.go": {
+    "mtime": 1797335407.076326,
+    "seen": 1797377569.4040844,
+    "ast_hash": "3046ab37ff2f643c8b30d588902e546e",
+    "semantic_hash": ""
+  },
+  "internal/validate/corpus_test.go": {
+    "mtime": 1797335407.076326,
+    "seen": 1797377569.4040875,
+    "ast_hash": "ce7a59535a78096bb2f90a05b2ccebde",
+    "semantic_hash": ""
+  },
+  "internal/validate/rulesets.go": {
+    "mtime": 1797377536.6854706,
+    "seen": 1797377569.4040906,
+    "ast_hash": "eb189b5a8410234826b6d42837c27fed",
+    "semantic_hash": ""
+  },
+  "internal/validate/schema.go": {
+    "mtime": 1797335407.0765717,
+    "seen": 1797377569.404094,
+    "ast_hash": "586a0e4446ae27bdeb04a9d4d558ed13",
+    "semantic_hash": ""
+  },
+  "internal/validate/schema_test.go": {
+    "mtime": 1797335407.0765717,
+    "seen": 1797377569.404097,
+    "ast_hash": "ab4e6b88ee3c353209d081075bf1d1e8",
+    "semantic_hash": ""
+  },
+  "internal/validate/semantic.go": {
+    "mtime": 1797377536.6864707,
+    "seen": 1797377569.4041002,
+    "ast_hash": "8bda4b0f1e2c6085fc97c9ae65177d50",
+    "semantic_hash": ""
+  },
+  "internal/validate/semantic_test.go": {
+    "mtime": 1797377536.6864707,
+    "seen": 1797377569.4041028,
+    "ast_hash": "a56afe942d2dae73c273272b2eb2fafa",
+    "semantic_hash": ""
+  },
+  "internal/validate/system.go": {
+    "mtime": 1797335407.0765717,
+    "seen": 1797377569.404106,
+    "ast_hash": "f6f1cb5fd5b1055f79aa15e624513caa",
+    "semantic_hash": ""
+  },
+  "internal/validate/validate.go": {
+    "mtime": 1797335407.0765717,
+    "seen": 1797377569.404109,
+    "ast_hash": "53273284bb281c332b18e3aac3ad98bd",
+    "semantic_hash": ""
+  },
+  "schema/address.schema.json": {
+    "mtime": 1797377536.6864707,
+    "seen": 1797377569.404112,
+    "ast_hash": "ba6b4b202efd730b2f34ee11e84b47fc",
+    "semantic_hash": ""
+  },
+  "schema/addressgroup.schema.json": {
+    "mtime": 1797377536.6874707,
+    "seen": 1797377569.4041154,
+    "ast_hash": "b1e07581e8efb98ba439be8222ef2490",
+    "semantic_hash": ""
+  },
+  "schema/color.schema.json": {
+    "mtime": 1797335407.077785,
+    "seen": 1797377569.4041185,
+    "ast_hash": "851df980dd96304b244468dab6c509d1",
+    "semantic_hash": ""
+  },
+  "schema/common.schema.json": {
+    "mtime": 1797335407.077785,
+    "seen": 1797377569.4041288,
+    "ast_hash": "775333268cf01524c00b42accd8e3fc8",
+    "semantic_hash": ""
+  },
+  "schema/embed.go": {
+    "mtime": 1797335407.077785,
+    "seen": 1797377569.4041321,
+    "ast_hash": "3f17a35c2c658b98ed537b73f7c0043e",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/01-netmask-notation/address-lan.yaml": {
+    "mtime": 1797335407.07853,
+    "seen": 1797377569.404136,
+    "ast_hash": "eb533fca4bdc6e848e29c4b3d4dc3db2",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/02-address-two-forms/address-lan.yaml": {
+    "mtime": 1797335407.0786247,
+    "seen": 1797377569.4041395,
+    "ast_hash": "85e5fb65a6f954e5f43c37c39d804c1c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/03-range-inverted/address-r.yaml": {
+    "mtime": 1797335407.0787697,
+    "seen": 1797377569.404143,
+    "ast_hash": "7c008e9daf7f551a37b31be0368ce686",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/04-tcp-no-port/service-s.yaml": {
+    "mtime": 1797335407.0790834,
+    "seen": 1797377569.4041467,
+    "ast_hash": "efd673dd235d885bf733e41f395e94af",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/05-icmp-with-port/service-s.yaml": {
+    "mtime": 1797335407.079189,
+    "seen": 1797377569.4041498,
+    "ast_hash": "268aa901100d174cdbf1ecca22bf3184",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/06-port-out-of-range/service-s.yaml": {
+    "mtime": 1797335407.0792944,
+    "seen": 1797377569.4041529,
+    "ast_hash": "fb006e2d08f7fd47f0bfe91d5cfed9ad",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/07-nested-group/address-a.yaml": {
+    "mtime": 1797335407.0792944,
+    "seen": 1797377569.404156,
+    "ast_hash": "489f818aeb8cfe3eee1cf73fbf0707e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/07-nested-group/addressgroup-g1.yaml": {
+    "mtime": 1797335407.0794125,
+    "seen": 1797377569.4041593,
+    "ast_hash": "fbf5668755c339e9f9ec5eeace48359f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/07-nested-group/addressgroup-g2.yaml": {
+    "mtime": 1797335407.0794125,
+    "seen": 1797377569.4041624,
+    "ast_hash": "32928cac1b8f175b043b4e9928ba58ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/08-dangling-ref/ruleset-p.yaml": {
+    "mtime": 1797335407.079566,
+    "seen": 1797377569.4041657,
+    "ast_hash": "b763233ed408ec5abec1e756fc24033d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/09-ruleset-wildcard-interface/ruleset-p.yaml": {
+    "mtime": 1797335407.0797052,
+    "seen": 1797377569.4041688,
+    "ast_hash": "1992ad53cbf98708bfe866a57e859213",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/address-pub.yaml": {
+    "mtime": 1797335407.0797052,
+    "seen": 1797377569.4041722,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/address-srv.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.4041755,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/interface-lan.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.4041805,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/interface-wan.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.4041836,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/ruleset-p.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.404187,
+    "ast_hash": "c619b26fdcd89392fd86eaeb4cfb6e2f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/10-drop-with-nat/service-https.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.40419,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/address-pub.yaml": {
+    "mtime": 1797335407.0798032,
+    "seen": 1797377569.404193,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/address-srv.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.404196,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/interface-lan.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.4041994,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/interface-wan.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.4042025,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/ruleset-p1.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.4042058,
+    "ast_hash": "ce65f3cb7bffe19c3e324c33c8476720",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/ruleset-p2.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.4042091,
+    "ast_hash": "6e3a290dada16170e7bd3d3d53234cfc",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/11-duplicate-pair/service-https.yaml": {
+    "mtime": 1797335407.080196,
+    "seen": 1797377569.4042122,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/12-vlan-without-parent/interface-v.yaml": {
+    "mtime": 1797335407.0805826,
+    "seen": 1797377569.404215,
+    "ast_hash": "76826077b0d8efee30e116068a745531",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/13-vlan-id-4095/interface-t.yaml": {
+    "mtime": 1797335407.0807824,
+    "seen": 1797377569.4042182,
+    "ast_hash": "fd8ed19e1084f8f87804fdff54bb7be7",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/13-vlan-id-4095/interface-v.yaml": {
+    "mtime": 1797335407.0807824,
+    "seen": 1797377569.4042218,
+    "ast_hash": "1eae0d26ac6244f4ac714d855aa848c9",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/14-zone-overlap/interface-lan.yaml": {
+    "mtime": 1797335407.0810082,
+    "seen": 1797377569.4042249,
+    "ast_hash": "aa37c669ebda2fc41d6b1c90917197a0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/14-zone-overlap/zone-z1.yaml": {
+    "mtime": 1797335407.0810082,
+    "seen": 1797377569.4042277,
+    "ast_hash": "479ba049d282786627a0982f74525e02",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/14-zone-overlap/zone-z2.yaml": {
+    "mtime": 1797335407.0810082,
+    "seen": 1797377569.4042308,
+    "ast_hash": "31e85c8762a9afab60672c71754a3b74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/address-pub.yaml": {
+    "mtime": 1797335407.0812492,
+    "seen": 1797377569.4042342,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/address-srv.yaml": {
+    "mtime": 1797335407.08151,
+    "seen": 1797377569.4042373,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/interface-lan.yaml": {
+    "mtime": 1797335407.08151,
+    "seen": 1797377569.4042406,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/interface-wan.yaml": {
+    "mtime": 1797335407.08151,
+    "seen": 1797377569.4042437,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/ruleset-p.yaml": {
+    "mtime": 1797377536.6874707,
+    "seen": 1797377569.4042468,
+    "ast_hash": "dfaa025f8b07b5d9512518f5911ae90c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/16-dnat-any-destination/service-https.yaml": {
+    "mtime": 1797335407.08151,
+    "seen": 1797377569.40425,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/17-unknown-field/address-lan.yaml": {
+    "mtime": 1797335407.08151,
+    "seen": 1797377569.4042532,
+    "ast_hash": "c6b0ce15621daff7f167806cf3f1883f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/18-reserved-name/address-none.yaml": {
+    "mtime": 1797335407.0818834,
+    "seen": 1797377569.4042566,
+    "ast_hash": "bf52076fdac59f6e1f01e49fd375caa9",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/19-color-literal-hex/address-lan.yaml": {
+    "mtime": 1797335407.082071,
+    "seen": 1797377569.40426,
+    "ast_hash": "b55809b47699302b065df213c3f36660",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/20-dup-name-across-ns/address-web.yaml": {
+    "mtime": 1797335407.0821722,
+    "seen": 1797377569.404263,
+    "ast_hash": "3303b51254ebda29ca119c44b6828db6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/20-dup-name-across-ns/addressgroup-web.yaml": {
+    "mtime": 1797335407.0822663,
+    "seen": 1797377569.4042659,
+    "ast_hash": "85b9b111895fe854ea60b33e4d874c14",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/21-color-dangling/address-lan.yaml": {
+    "mtime": 1797335407.0822663,
+    "seen": 1797377569.404269,
+    "ast_hash": "ffbacf3cb669da50a20510868d5dc92d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/22-color-bad-hex/color-c.yaml": {
+    "mtime": 1797335407.0824506,
+    "seen": 1797377569.4042723,
+    "ast_hash": "06a2fd30d01b5905db218d0c93c7592a",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/23-color-duplicate-hex/color-c1.yaml": {
+    "mtime": 1797335407.0825918,
+    "seen": 1797377569.4042754,
+    "ast_hash": "57f8233493f1f3833b99eafe67fea3a6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/23-color-duplicate-hex/color-c2.yaml": {
+    "mtime": 1797335407.0827224,
+    "seen": 1797377569.4042788,
+    "ast_hash": "c55f2362487c77c57a68268459f9dcd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/24-color-repaint-predefined/color-green.yaml": {
+    "mtime": 1797335407.0827224,
+    "seen": 1797377569.4042819,
+    "ast_hash": "347bbd75b21c3e8d0ae684e7f97a0a9b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/25-color-shadow-predefined/color-red.yaml": {
+    "mtime": 1797335407.082874,
+    "seen": 1797377569.4042852,
+    "ast_hash": "a5890959e8f6fa394ad2305c98a77d4b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/26-color-with-color/color-c.yaml": {
+    "mtime": 1797335407.08306,
+    "seen": 1797377569.4042883,
+    "ast_hash": "431d2832d9d3768136e11e70ef7ac04d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/27-color-meaning-removed/color-c.yaml": {
+    "mtime": 1797335407.0832155,
+    "seen": 1797377569.4042914,
+    "ast_hash": "01fa79171d730beda706405c140ef0db",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/address-pub.yaml": {
+    "mtime": 1797335407.0833707,
+    "seen": 1797377569.4042947,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/address-srv.yaml": {
+    "mtime": 1797335407.0834966,
+    "seen": 1797377569.4042978,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/interface-lan.yaml": {
+    "mtime": 1797335407.0834966,
+    "seen": 1797377569.4043007,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/interface-wan.yaml": {
+    "mtime": 1797335407.0834966,
+    "seen": 1797377569.4043038,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/ruleset-p.yaml": {
+    "mtime": 1797377536.6874707,
+    "seen": 1797377569.4043071,
+    "ast_hash": "bfdf8a2b84f320e74be8b91061c294a5",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/28-snat-with-translate-service/service-https.yaml": {
+    "mtime": 1797335407.0834966,
+    "seen": 1797377569.40431,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/address-net.yaml": {
+    "mtime": 1797335407.0834966,
+    "seen": 1797377569.404313,
+    "ast_hash": "766cd37b9f8c5af90f13e3b486eb62c4",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/address-pub.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.4043164,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/address-srv.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.4043195,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/interface-lan.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.4043226,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/interface-wan.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.404326,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/ruleset-p.yaml": {
+    "mtime": 1797377536.6874707,
+    "seen": 1797377569.404329,
+    "ast_hash": "c8e0ee57e87e2022375cac4871274ea6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/29-dnat-translate-to-subnet/service-https.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.404332,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/address-pub.yaml": {
+    "mtime": 1797335407.083824,
+    "seen": 1797377569.4043353,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/address-srv.yaml": {
+    "mtime": 1797335407.084227,
+    "seen": 1797377569.4043384,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/interface-lan.yaml": {
+    "mtime": 1797335407.084227,
+    "seen": 1797377569.4043415,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/interface-wan.yaml": {
+    "mtime": 1797335407.084227,
+    "seen": 1797377569.4043446,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/ruleset-p.yaml": {
+    "mtime": 1797377536.6874707,
+    "seen": 1797377569.404348,
+    "ast_hash": "7f2c1a80ecf0cf9a169699448fccada7",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/service-https.yaml": {
+    "mtime": 1797335407.084227,
+    "seen": 1797377569.404351,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/30-dnat-service-shape/service-multi.yaml": {
+    "mtime": 1797377536.6884706,
+    "seen": 1797377569.404354,
+    "ast_hash": "7107c9790f471c164981c37ee723a857",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/address-pub.yaml": {
+    "mtime": 1797335407.084227,
+    "seen": 1797377569.4043574,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/address-srv.yaml": {
+    "mtime": 1797335407.0845702,
+    "seen": 1797377569.4043608,
+    "ast_hash": "c8bef4cd440f968b9319447ab1de6fd3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/interface-lan.yaml": {
+    "mtime": 1797335407.0845702,
+    "seen": 1797377569.4043639,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/interface-wan.yaml": {
+    "mtime": 1797335407.0845702,
+    "seen": 1797377569.4043667,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/ruleset-p.yaml": {
+    "mtime": 1797377536.6884706,
+    "seen": 1797377569.40437,
+    "ast_hash": "5daf3eb03c871844ec36ee25496078f2",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/service-https.yaml": {
+    "mtime": 1797335407.0845702,
+    "seen": 1797377569.4043734,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/31-dnat-protocol-mismatch/service-udp9.yaml": {
+    "mtime": 1797335407.0845702,
+    "seen": 1797377569.4043767,
+    "ast_hash": "c47e4e30f708ad99fd6989a99b276b91",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/32-system-wrong-name/system-global.yaml": {
+    "mtime": 1797335407.0849953,
+    "seen": 1797377569.40438,
+    "ast_hash": "aee3e66c9d04aa4ecda56d90baf2d658",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/33-system-duplicate/system-system-2.yaml": {
+    "mtime": 1797335407.0851421,
+    "seen": 1797377569.4043834,
+    "ast_hash": "84e2cb11879e602021793ad9fdbb30dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/33-system-duplicate/system-system.yaml": {
+    "mtime": 1797335407.0851421,
+    "seen": 1797377569.4043865,
+    "ast_hash": "8a0c8eb06acb2d920cde87e39eb92041",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/34-system-plaintext-secret/system-system.yaml": {
+    "mtime": 1797335407.0853343,
+    "seen": 1797377569.40439,
+    "ast_hash": "6e48028f8557c8dc6922048c7b281097",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/35-system-dns64-without-nat64/system-system.yaml": {
+    "mtime": 1797335407.0854712,
+    "seen": 1797377569.4043932,
+    "ast_hash": "7ad01f10bd561fbe8187a561982e019e",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/36-system-bad-duration/system-system.yaml": {
+    "mtime": 1797335407.085593,
+    "seen": 1797377569.4043965,
+    "ast_hash": "a66d88cbd590c632852ac0324f148ef8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/37-system-git-enabled-without-remote/system-system.yaml": {
+    "mtime": 1797335407.0857694,
+    "seen": 1797377569.4043996,
+    "ast_hash": "03ccf8b336547435121b7a1136ab8233",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/38-interface-bad-allowaccess/interface-lan.yaml": {
+    "mtime": 1797335407.0859044,
+    "seen": 1797377569.4044027,
+    "ast_hash": "7d12f574ecae0588b647ae63035e5621",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/39-interface-role-removed/interface-wan.yaml": {
+    "mtime": 1797335407.0860803,
+    "seen": 1797377569.404406,
+    "ast_hash": "b1813353e392fc7aefdb6ec309af090b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/40-predefined-any-modified/address-any.yaml": {
+    "mtime": 1797335407.0860803,
+    "seen": 1797377569.4044092,
+    "ast_hash": "c9a222f830c245e745631eddf5c11e22",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/41-any-protocol-user-service/service-everything.yaml": {
+    "mtime": 1797335407.0863533,
+    "seen": 1797377569.4044123,
+    "ast_hash": "907dfe8d099efc7ea0c36df206d70a6d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/42-fqdn-in-enabled-rule/address-g.yaml": {
+    "mtime": 1797335407.0863533,
+    "seen": 1797377569.4044154,
+    "ast_hash": "a635338b285d1f2f598a143b800638d7",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/42-fqdn-in-enabled-rule/interface-lan.yaml": {
+    "mtime": 1797335407.086487,
+    "seen": 1797377569.404441,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/42-fqdn-in-enabled-rule/interface-wan.yaml": {
+    "mtime": 1797335407.086487,
+    "seen": 1797377569.4044452,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/42-fqdn-in-enabled-rule/ruleset-p.yaml": {
+    "mtime": 1797335407.086487,
+    "seen": 1797377569.4044483,
+    "ast_hash": "3df1789eeb28ed740b97813674831fb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/43-system-old-serveto/system-system.yaml": {
+    "mtime": 1797335407.086749,
+    "seen": 1797377569.4044516,
+    "ast_hash": "2eee760785ee31a0ed908334580e9ef0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/45-service-sourceport/service-s.yaml": {
+    "mtime": 1797335407.0868897,
+    "seen": 1797377569.4044547,
+    "ast_hash": "7932d14afc7a75188d7222609cd84b6c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/46-dhcp-range-outside-subnet/interface-lan.yaml": {
+    "mtime": 1797335407.0870783,
+    "seen": 1797377569.404458,
+    "ast_hash": "82836eeff0b8ac515273755a5b3e35dc",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/46-dhcp-range-outside-subnet/system.yaml": {
+    "mtime": 1797335407.0870783,
+    "seen": 1797377569.4044611,
+    "ast_hash": "273292cfdd5249489ebac23df1a4168a",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/47-dhcp-advertises-silent-dns/interface-lan.yaml": {
+    "mtime": 1797335407.0872889,
+    "seen": 1797377569.4044642,
+    "ast_hash": "82836eeff0b8ac515273755a5b3e35dc",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/47-dhcp-advertises-silent-dns/system.yaml": {
+    "mtime": 1797335407.0872889,
+    "seen": 1797377569.4044673,
+    "ast_hash": "bb3a864e33d48b525e69d074a55b281d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/48-dhcp-on-dhcp-client-interface/interface-lan.yaml": {
+    "mtime": 1797335407.0874722,
+    "seen": 1797377569.4044704,
+    "ast_hash": "286f7c344d7a40e789b3ad114c8acfbc",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/48-dhcp-on-dhcp-client-interface/system.yaml": {
+    "mtime": 1797335407.0874722,
+    "seen": 1797377569.4044771,
+    "ast_hash": "0cf583c74444e170298d087867671a4a",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/49-dhcp-unknown-interface/system.yaml": {
+    "mtime": 1797335407.0876284,
+    "seen": 1797377569.4044802,
+    "ast_hash": "f0ac4d5f43f1185c2172afdc8ba02959",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/50-derived-name-taken/address-lan1-addresses.yaml": {
+    "mtime": 1797335407.0876284,
+    "seen": 1797377569.4044833,
+    "ast_hash": "fb33273883f1b05d976e6d824e5598d4",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/50-derived-name-taken/interface-lan1.yaml": {
+    "mtime": 1797335407.087815,
+    "seen": 1797377569.4044867,
+    "ast_hash": "a75c7c9b3f7daae13f473602fbfcc12b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/51-predefined-unknown/address-mine.yaml": {
+    "mtime": 1797335407.087815,
+    "seen": 1797377569.4044898,
+    "ast_hash": "f72b7788071ad2818abb10766f4d8ff3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/52-vlan-parent-is-vlan/interface-lan.yaml": {
+    "mtime": 1797335407.0881925,
+    "seen": 1797377569.4044929,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/52-vlan-parent-is-vlan/interface-v1.yaml": {
+    "mtime": 1797335407.0881925,
+    "seen": 1797377569.404496,
+    "ast_hash": "f74e3070fc164fc5e2e0548623a81c63",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/52-vlan-parent-is-vlan/interface-v2.yaml": {
+    "mtime": 1797335407.0881925,
+    "seen": 1797377569.404499,
+    "ast_hash": "1a4b82751e0dfde71f4ae3d166bf4e12",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/53-duplicate-vlan/interface-lan.yaml": {
+    "mtime": 1797335407.08843,
+    "seen": 1797377569.404502,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/53-duplicate-vlan/interface-va.yaml": {
+    "mtime": 1797335407.08843,
+    "seen": 1797377569.404505,
+    "ast_hash": "e035f1d41f0f492b61eee0842cba9a92",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/53-duplicate-vlan/interface-vb.yaml": {
+    "mtime": 1797335407.08843,
+    "seen": 1797377569.4045086,
+    "ast_hash": "6c99d3eb95b6cf2f19bfac408f558160",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/54-duplicate-device/interface-lan.yaml": {
+    "mtime": 1797335407.0886478,
+    "seen": 1797377569.404512,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/54-duplicate-device/interface-wan.yaml": {
+    "mtime": 1797335407.0886478,
+    "seen": 1797377569.4045148,
+    "ast_hash": "45cfe8c43d04b3c6fc03d6c1b1ee5c26",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/55-pd-source-not-pd/interface-lan.yaml": {
+    "mtime": 1797335407.0888507,
+    "seen": 1797377569.4045181,
+    "ast_hash": "b170806b8f69090bdebba03f4514a5a2",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/55-pd-source-not-pd/interface-wan.yaml": {
+    "mtime": 1797335407.0888507,
+    "seen": 1797377569.4045212,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/56-range-family/address-r.yaml": {
+    "mtime": 1797335407.0888507,
+    "seen": 1797377569.4045246,
+    "ast_hash": "cee1a89da7466126da5eded328199603",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/57-cidr-not-a-prefix/address-s.yaml": {
+    "mtime": 1797335407.0890791,
+    "seen": 1797377569.4045277,
+    "ast_hash": "db64a0781cb1bdb2835c4de83737195f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/58-same-interface/interface-lan.yaml": {
+    "mtime": 1797335407.0893962,
+    "seen": 1797377569.4045308,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/58-same-interface/ruleset-p.yaml": {
+    "mtime": 1797335407.0893962,
+    "seen": 1797377569.4045339,
+    "ast_hash": "e60c3a568b9cdb1df2e1be3670f67b96",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/address-host.yaml": {
+    "mtime": 1797335407.0893962,
+    "seen": 1797377569.4045367,
+    "ast_hash": "64e68ae50b46ec4448308b867f7fa63c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/address-pub.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045398,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/interface-lan.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045432,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/interface-wan.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045463,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/ruleset-p.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045494,
+    "ast_hash": "e0f81934f9e5e068e37864bea695b418",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/59-duplicate-rule-name/service-https.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045525,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/address-host.yaml": {
+    "mtime": 1797335407.089614,
+    "seen": 1797377569.4045556,
+    "ast_hash": "64e68ae50b46ec4448308b867f7fa63c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/address-m.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045587,
+    "ast_hash": "03d9e649f865b9ef9fabd075d2d699f0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/interface-lan.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045618,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/interface-wan.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045691,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/ruleset-p.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045722,
+    "ast_hash": "6e0aa8b6b1e653b62c1f4309dcd4e741",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/60-mac-as-destination/service-https.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045756,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/address-f.yaml": {
+    "mtime": 1797335407.0900424,
+    "seen": 1797377569.4045784,
+    "ast_hash": "c93d00d22af3c875c4fe5cad63f4e4ab",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/address-pub.yaml": {
+    "mtime": 1797335407.090453,
+    "seen": 1797377569.4045815,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/interface-lan.yaml": {
+    "mtime": 1797335407.090453,
+    "seen": 1797377569.4045846,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/interface-wan.yaml": {
+    "mtime": 1797335407.090453,
+    "seen": 1797377569.4045877,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/ruleset-p.yaml": {
+    "mtime": 1797377536.6884706,
+    "seen": 1797377569.4045908,
+    "ast_hash": "b059d2aaa61e822e2a168eb5da3ac936",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/61-nat-address-kind/service-https.yaml": {
+    "mtime": 1797335407.090453,
+    "seen": 1797377569.404594,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/address-host.yaml": {
+    "mtime": 1797335407.090453,
+    "seen": 1797377569.404597,
+    "ast_hash": "64e68ae50b46ec4448308b867f7fa63c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/address-pub.yaml": {
+    "mtime": 1797335407.0908027,
+    "seen": 1797377569.4046001,
+    "ast_hash": "a6f03ae2117ba42b4dd097a30df167e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/interface-lan.yaml": {
+    "mtime": 1797335407.0908027,
+    "seen": 1797377569.4046035,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/interface-wan.yaml": {
+    "mtime": 1797335407.0908027,
+    "seen": 1797377569.404606,
+    "ast_hash": "a7cf741b78a080f2b6636cd2369c3ee1",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/ruleset-p.yaml": {
+    "mtime": 1797377536.6884706,
+    "seen": 1797377569.4046094,
+    "ast_hash": "efa20f4dd36d0a7ec11b89d47f4ecae9",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/62-dnat-any-service/service-alt.yaml": {
+    "mtime": 1797335407.0908027,
+    "seen": 1797377569.4046125,
+    "ast_hash": "752dccaf34120c266d60545a49057ea8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/63-recursive-upstreams/system.yaml": {
+    "mtime": 1797335407.0912225,
+    "seen": 1797377569.4046156,
+    "ast_hash": "45e966b35182eb0d58fd7ecdf31e1e3d",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/64-dhcp-range-reversed/interface-lan.yaml": {
+    "mtime": 1797335407.0913882,
+    "seen": 1797377569.404619,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/64-dhcp-range-reversed/system.yaml": {
+    "mtime": 1797335407.0913882,
+    "seen": 1797377569.404622,
+    "ast_hash": "bb6f8147c5ba9af25a5e7e7ad6e3a026",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/65-dhcp-range-has-own-address/interface-lan.yaml": {
+    "mtime": 1797335407.0915692,
+    "seen": 1797377569.404628,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/65-dhcp-range-has-own-address/system.yaml": {
+    "mtime": 1797335407.0915692,
+    "seen": 1797377569.4046311,
+    "ast_hash": "88339e262fe46b72b9759da2bab8f99b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/66-dhcp-gateway-outside-subnet/interface-lan.yaml": {
+    "mtime": 1797335407.091779,
+    "seen": 1797377569.404634,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/66-dhcp-gateway-outside-subnet/system.yaml": {
+    "mtime": 1797335407.091779,
+    "seen": 1797377569.4046373,
+    "ast_hash": "da4ed4eb8b3ab82689c6cdca369f4b61",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/67-dhcp-reservation-outside-subnet/interface-lan.yaml": {
+    "mtime": 1797335407.0920491,
+    "seen": 1797377569.4046404,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/67-dhcp-reservation-outside-subnet/system.yaml": {
+    "mtime": 1797335407.0920491,
+    "seen": 1797377569.4046435,
+    "ast_hash": "a16de921987647bb684aabc9bbcb0c6b",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/68-dhcp-reservation-duplicate-mac/interface-lan.yaml": {
+    "mtime": 1797335407.0922265,
+    "seen": 1797377569.4046469,
+    "ast_hash": "de788dd1b7e3d55201b91a558a66f3dd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/68-dhcp-reservation-duplicate-mac/system.yaml": {
+    "mtime": 1797335407.0922265,
+    "seen": 1797377569.40465,
+    "ast_hash": "999988461ca47e9e2371cd31f8c900ec",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/69-zone-to-itself/interface-lan.yaml": {
+    "mtime": 1797335407.0924153,
+    "seen": 1797377569.4046533,
+    "ast_hash": "9b896457b6571e85e900d071c83552d0",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/69-zone-to-itself/ruleset-p.yaml": {
+    "mtime": 1797335407.0924153,
+    "seen": 1797377569.4046566,
+    "ast_hash": "76e1f2187b27240045598cd423590cea",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/69-zone-to-itself/zone-internal.yaml": {
+    "mtime": 1797335407.0924153,
+    "seen": 1797377569.4046597,
+    "ast_hash": "a4e1b5d893386a1e9100dd847302156c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/70-service-group-nested/service-http.yaml": {
+    "mtime": 1797335407.0926685,
+    "seen": 1797377569.4046628,
+    "ast_hash": "fa8a6c3dbcebe873dae565d7b7eb7f34",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/70-service-group-nested/servicegroup-g1.yaml": {
+    "mtime": 1797335407.0926685,
+    "seen": 1797377569.404666,
+    "ast_hash": "fd65caa6dd272ea52bd856dd4df0ecbe",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/70-service-group-nested/servicegroup-g2.yaml": {
+    "mtime": 1797335407.0926685,
+    "seen": 1797377569.404669,
+    "ast_hash": "ea07475bef4832eae4a39e3671405289",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/71-service-group-empty/servicegroup-g.yaml": {
+    "mtime": 1797335407.0930228,
+    "seen": 1797377569.4046721,
+    "ast_hash": "e47e26516ddc45fc8d7e5569bc4a717e",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/72-address-group-empty/addressgroup-g.yaml": {
+    "mtime": 1797335407.0930228,
+    "seen": 1797377569.4046755,
+    "ast_hash": "573c1a632da40a928cc62fb94072001c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/address-host.yaml": {
+    "mtime": 1797335407.0931268,
+    "seen": 1797377569.4046786,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/address-pub.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.4046817,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/interface-lan.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.4046848,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/interface-wan.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.404688,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/ruleset-p.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.404691,
+    "ast_hash": "dd0154f92f37c1633ed92ec2353272b5",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/73-rule-without-source/service-https.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.4046943,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/address-host.yaml": {
+    "mtime": 1797335407.0932856,
+    "seen": 1797377569.4046977,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/address-pub.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.4047008,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/interface-lan.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.404704,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/interface-wan.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.404707,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/ruleset-p.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.40471,
+    "ast_hash": "42a7a1d91e31632f90a79598643bdecb",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/74-rule-without-destination/service-https.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.4047134,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/address-host.yaml": {
+    "mtime": 1797335407.0935729,
+    "seen": 1797377569.4047167,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/address-pub.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.40472,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/interface-lan.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.4047234,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/interface-wan.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.4047265,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/ruleset-p.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.4047325,
+    "ast_hash": "0e29c1ac99d387901a8cf0ca21839dc5",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/75-rule-without-service/service-https.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.4047356,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/address-host.yaml": {
+    "mtime": 1797335407.0938482,
+    "seen": 1797377569.404739,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/address-pub.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.404742,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/interface-lan.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.4047449,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/interface-wan.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.4047482,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/ruleset-p.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.4047513,
+    "ast_hash": "40184d0b7a8db487b62cf14f45c9dfe5",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/76-rule-without-action/service-https.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.4047544,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/address-host.yaml": {
+    "mtime": 1797335407.094229,
+    "seen": 1797377569.4047577,
+    "ast_hash": "bbad40398fc083df9a36c7e868a5cc93",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/address-pub.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.4047608,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/interface-dmz.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.404764,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/interface-lan.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.404767,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/interface-wan.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.4047704,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/ruleset-p.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.4047735,
+    "ast_hash": "67e3eee29ece26212e7fce563acb6195",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/77-bound-address-source-wrong-side/service-https.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.4047763,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/address-host.yaml": {
+    "mtime": 1797335407.0945537,
+    "seen": 1797377569.4047794,
+    "ast_hash": "bbad40398fc083df9a36c7e868a5cc93",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/address-pub.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.4047828,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/interface-dmz.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.404786,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/interface-lan.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.4047892,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/interface-wan.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.4047925,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/ruleset-p.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.4047956,
+    "ast_hash": "611c920e11db17c6f20d3c7421711820",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/78-bound-address-destination-wrong-side/service-https.yaml": {
+    "mtime": 1797335407.0950058,
+    "seen": 1797377569.4047987,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/address-host.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048018,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/address-pub.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048052,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/addressgroup-g.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048083,
+    "ast_hash": "c7f0440be4d71f60de770b5b4ab9c86a",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/interface-dmz.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048114,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/interface-lan.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048145,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/interface-wan.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.404818,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/ruleset-p.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048212,
+    "ast_hash": "0933941278d88b0a175a3a1a2bd84e1c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/79-bound-addressgroup-source-wrong-side/service-https.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048243,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/address-host.yaml": {
+    "mtime": 1797377536.6894705,
+    "seen": 1797377569.4048276,
+    "ast_hash": "bc55b68627d2e9281a1f3de51b8770ed",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/address-pub.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048307,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/addressgroup-g.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048343,
+    "ast_hash": "c7f0440be4d71f60de770b5b4ab9c86a",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/interface-dmz.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048374,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/interface-lan.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048407,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/interface-wan.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.404844,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/ruleset-p.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048471,
+    "ast_hash": "a6f72cdc4a0fbcb880fb66e4341819cd",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/80-bound-addressgroup-destination-wrong-side/service-https.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048505,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/address-host.yaml": {
+    "mtime": 1797377536.690897,
+    "seen": 1797377569.4048536,
+    "ast_hash": "bbad40398fc083df9a36c7e868a5cc93",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/address-pub.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.4048567,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/interface-dmz.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.4048595,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/interface-lan.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.4048626,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/interface-wan.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.404866,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/ruleset-p.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.404869,
+    "ast_hash": "1df9121033f28ff42f491bfeb3c5201e",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/81-dnat-with-translate-source/service-https.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.4048724,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/address-host.yaml": {
+    "mtime": 1797377536.6915338,
+    "seen": 1797377569.4048758,
+    "ast_hash": "bbad40398fc083df9a36c7e868a5cc93",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/address-pub.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4048789,
+    "ast_hash": "66640b1f67d52a6d92ffbd598148bfb8",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/address-pubdmz.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.404882,
+    "ast_hash": "4cecb3b225cc064fdb9250e0d87e4911",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/interface-dmz.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.404885,
+    "ast_hash": "a121f88ce1f461f357a213b8283b93d6",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/interface-lan.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4048882,
+    "ast_hash": "7a1431e6d39cf819ca23cc44db1f1a74",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/interface-wan.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4048913,
+    "ast_hash": "46b3cdcf8516aaba753b0298dc66520c",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/ruleset-p.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4048944,
+    "ast_hash": "cfe461b22f50103d51ccd7071a84f636",
+    "semantic_hash": ""
+  },
+  "schema/examples/invalid/82-bound-address-original-destination-wrong-side/service-https.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4048975,
+    "ast_hash": "45cb1a2e19f39dca09511fa97b0efc3f",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/address-groups/grp-backup.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4049006,
+    "ast_hash": "43c9f56e92c0b8ea549e0c7c92b72336",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/address-groups/grp-lan.yaml": {
+    "mtime": 1797335407.0954134,
+    "seen": 1797377569.404904,
+    "ast_hash": "4276fdfdb4cccafadfd9d23811a05129",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/_multi-document-example.yaml": {
+    "mtime": 1797335407.0954134,
+    "seen": 1797377569.404907,
+    "ast_hash": "9fec7f7694f8282eebb62210f212f4cb",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/any.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049103,
+    "ast_hash": "b9f3d736eb5d3a09c5777d8bdaaab89c",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/any6.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049134,
+    "ast_hash": "30f8698532b0b285d563dbe2e5ef40d4",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/google.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049168,
+    "ast_hash": "f13614f3735578034703248f566d4e06",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/k8s-api.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049199,
+    "ast_hash": "f1c0128483f8ddfa21f18ebea57ea516",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/lan1-subnet.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049528,
+    "ast_hash": "3c43be7ac71091ca12357083f26c5126",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/lan2-subnet.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049563,
+    "ast_hash": "4a479fba5a66448b904c0f12f12f7a1f",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/mgmt-laptop.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049594,
+    "ast_hash": "9ed1ea2246263fd910d371ff50c28074",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/nginx.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049628,
+    "ast_hash": "2fd062aad7b85ce47cb30b789bf2300d",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/printers.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049659,
+    "ast_hash": "cf2da489a95caf745d60ae8b6c2879d7",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/veeam-server.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.404969,
+    "ast_hash": "9300cc06dcc5a229c840a6ebc2bb51c7",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/wan-ip.yaml": {
+    "mtime": 1797377536.6922064,
+    "seen": 1797377569.4049723,
+    "ast_hash": "899cc13d28832d15bbc98a5973d71613",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/addresses/win-pc.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.4049757,
+    "ast_hash": "fdcad146817e5fa7286928ea861bb8e3",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/amber.yaml": {
+    "mtime": 1797335407.0955853,
+    "seen": 1797377569.404979,
+    "ast_hash": "271d401de4b9cec94aa898e28428be1e",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/blue.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.404982,
+    "ast_hash": "b0e425dc437ef38e900927cf3c4a8529",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/brown.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4049852,
+    "ast_hash": "6e3a4c74791b3c6a6547952be8572f20",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/cyan.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4049885,
+    "ast_hash": "9e120fffc224932a0e9e609019f43c60",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/deep-orange.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4049916,
+    "ast_hash": "a70ed05f1ff209573dacb51ac29febe7",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/green.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4049947,
+    "ast_hash": "219c40a7d44e9fcd6c379093bcc14d20",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/grey.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.404998,
+    "ast_hash": "6e48e61d737e70ca35a9bb646c1a3675",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/indigo.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050014,
+    "ast_hash": "9536e6a5747ff27e709e26c911dd1640",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/k8s-blue.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050045,
+    "ast_hash": "bc61dd1967e34d691cb8cf5589196189",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/light-green.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050078,
+    "ast_hash": "8f9d860428ec8dc662b520d0bda3fce2",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/lime.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050112,
+    "ast_hash": "59d0690cdfaafb5be5338529932bcab2",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/orange.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050143,
+    "ast_hash": "19558794b2ae5bdacac5ed57c521f3fe",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/pink.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050176,
+    "ast_hash": "3a17ef466850b7b8974c60c40b4d9456",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/purple.yaml": {
+    "mtime": 1797335407.0962973,
+    "seen": 1797377569.4050207,
+    "ast_hash": "a51c503ff99967a97169125d41cb5a43",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/red.yaml": {
+    "mtime": 1797335407.096355,
+    "seen": 1797377569.4050238,
+    "ast_hash": "cfd75d1671a5d84543dd8d549b6fe699",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/teal.yaml": {
+    "mtime": 1797335407.096355,
+    "seen": 1797377569.405027,
+    "ast_hash": "89b0f73b3afffda1f5002fb566f85fa3",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/colors/yellow.yaml": {
+    "mtime": 1797335407.096355,
+    "seen": 1797377569.4050298,
+    "ast_hash": "2b49a3e0c760c9561f63d1071d09049f",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/dmz.yaml": {
+    "mtime": 1797335407.096355,
+    "seen": 1797377569.4050329,
+    "ast_hash": "b395b0ca4ff3148b5e4b473e88a5ec03",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/lan1.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.4050362,
+    "ast_hash": "8d7a26df6d046769ab2cdb277ae90a56",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/lan2.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.4050395,
+    "ast_hash": "13961d8db6abc906762e2c4502415b49",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/trunk.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.405043,
+    "ast_hash": "8c0a1813af24dcc59e926229bb968dfb",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/wan.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.405046,
+    "ast_hash": "382f7473070c95043c988d2862b97ae2",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/interfaces/wan2.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.4050493,
+    "ast_hash": "e416931fe9213e237177efb0dc095ce7",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/dmz-to-internal.yaml": {
+    "mtime": 1797335407.0972402,
+    "seen": 1797377569.4050524,
+    "ast_hash": "ecb6c246e268e31a25016d45ec193da9",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/dmz-to-untrusted.yaml": {
+    "mtime": 1797335407.0976598,
+    "seen": 1797377569.4050558,
+    "ast_hash": "707ae14848372ef347b09c7ddfd91230",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/internal-to-untrusted.yaml": {
+    "mtime": 1797377536.6924706,
+    "seen": 1797377569.405064,
+    "ast_hash": "8470f5dedfa0e7e753c2bc963a251679",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/lan1-to-lan2.yaml": {
+    "mtime": 1797335407.0976598,
+    "seen": 1797377569.4050672,
+    "ast_hash": "48a6cdf20f84f93eb02ea5dcb9674ea2",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/untrusted-to-dmz.yaml": {
+    "mtime": 1797377536.6924706,
+    "seen": 1797377569.4050703,
+    "ast_hash": "f0a03503d93b0826f4434f95370b6bbc",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/rulesets/untrusted-to-lan1.yaml": {
+    "mtime": 1797377536.6924706,
+    "seen": 1797377569.4050734,
+    "ast_hash": "d112030d8a9dce8e368a9e6ace575e4a",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/service-groups/diagnostics.yaml": {
+    "mtime": 1797335407.0976598,
+    "seen": 1797377569.4050765,
+    "ast_hash": "92a351af72a15407c9cebe2bbc3bdb4a",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/service-groups/web.yaml": {
+    "mtime": 1797335407.0980866,
+    "seen": 1797377569.4050798,
+    "ast_hash": "4bda810147f6ba14ab7459a8fbd7fc18",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/any.yaml": {
+    "mtime": 1797335407.0980866,
+    "seen": 1797377569.4050832,
+    "ast_hash": "8953deb555ad4fa11acb49a340204968",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/dns.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4050863,
+    "ast_hash": "b00a0d5e756a3244375513776669a25b",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/http.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4050894,
+    "ast_hash": "1c2351be9c4c34564388299c0d0815df",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/https-8443.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4050922,
+    "ast_hash": "d68e4b392c2d928b45044e504b0ead31",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/https-tcp.yaml": {
+    "mtime": 1797377536.6924706,
+    "seen": 1797377569.405096,
+    "ast_hash": "3ad52b350a61d0eacc7b6b682545600d",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/https.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.405099,
+    "ast_hash": "d84c270465f61f8d5b0e040b33bc827a",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/k8s-api.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4051023,
+    "ast_hash": "2abb891b1e9569aeadee63cdf7ee1061",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/ping.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4051056,
+    "ast_hash": "b8e402e7ef3599df3925ee0964c90e81",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/services/veeam.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4051087,
+    "ast_hash": "cae098504c6cd7b84339f74550aa496e",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/system.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.405112,
+    "ast_hash": "eb5b3a3ea530d85da0d09dedf1ca71bd",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/zones/dmz-zone.yaml": {
+    "mtime": 1797335407.0982718,
+    "seen": 1797377569.4051151,
+    "ast_hash": "b1b824164b3b574a7f32e788033cae92",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/zones/internal.yaml": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051182,
+    "ast_hash": "599c9e9b3735c64fcbf05990eec81f97",
+    "semantic_hash": ""
+  },
+  "schema/examples/valid/zones/untrusted.yaml": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051216,
+    "ast_hash": "b8699e41b808eb636d11c885cc3f9cec",
+    "semantic_hash": ""
+  },
+  "schema/interface.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.405125,
+    "ast_hash": "8b4bf72fbc1158e28657d8739eb2cd6f",
+    "semantic_hash": ""
+  },
+  "schema/ruleset.schema.json": {
+    "mtime": 1797377536.6924706,
+    "seen": 1797377569.4051285,
+    "ast_hash": "2e023594935281019da0aada74d7dd21",
+    "semantic_hash": ""
+  },
+  "schema/service.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.405132,
+    "ast_hash": "6caa9af4484fda536d79aa7328caa18e",
+    "semantic_hash": ""
+  },
+  "schema/servicegroup.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051359,
+    "ast_hash": "97980242099a88c05e76d55da87732a9",
+    "semantic_hash": ""
+  },
+  "schema/songbird.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051392,
+    "ast_hash": "1491a7cf827776bbb8f87d66c6919d73",
+    "semantic_hash": ""
+  },
+  "schema/system.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051428,
+    "ast_hash": "360fad8b2dbfb14f6254baf49249b839",
+    "semantic_hash": ""
+  },
+  "schema/zone.schema.json": {
+    "mtime": 1797335407.098786,
+    "seen": 1797377569.4051461,
+    "ast_hash": "b62f3f93c6c26cbb6b18e7bf5e6877aa",
+    "semantic_hash": ""
+  },
+  "scripts/adr_index.py": {
+    "mtime": 1797335407.099355,
+    "seen": 1797377569.4051495,
+    "ast_hash": "69c66af2ad7397af53e053bf427a79cf",
+    "semantic_hash": ""
+  },
+  "scripts/build_docs.py": {
+    "mtime": 1797335407.099355,
+    "seen": 1797377569.4051528,
+    "ast_hash": "308f185e07d4d6a93837b1403a9581a4",
+    "semantic_hash": ""
+  },
+  "scripts/test_traceability.py": {
+    "mtime": 1797335407.099355,
+    "seen": 1797377569.4051561,
+    "ast_hash": "06b3457d06b89dacd8266104502689c2",
+    "semantic_hash": ""
+  },
+  "scripts/traceability.py": {
+    "mtime": 1797335407.099355,
+    "seen": 1797377569.4051592,
+    "ast_hash": "8d7142ee0286774cf805edd1b479f4d7",
+    "semantic_hash": ""
+  },
+  ".github/pull_request_template.md": {
+    "mtime": 1797335407.063171,
+    "seen": 1797377569.4051626,
+    "ast_hash": "bf3e83215608007fd9a1d40e834ed47d",
+    "semantic_hash": ""
+  },
+  "adr/0019-ci-runner-for-privileged-tests.md": {
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.4052424,
+    "ast_hash": "2d022a28ca3f4eba7a8203c08605328f",
+    "semantic_hash": ""
+  },
+  "adr/0020-local-api-on-unix-socket.md": {
+    "mtime": 1797335407.0643551,
+    "seen": 1797377569.405246,
+    "ast_hash": "e6e935c5caa624dece4640a7fcd121c3",
+    "semantic_hash": ""
+  },
+  "adr/0021-dnat-matched-after-translation.md": {
+    "mtime": 1797377536.6804707,
+    "seen": 1797377569.4052496,
+    "ast_hash": "e12fae4a2960df0a379eb20790bc73a0",
+    "semantic_hash": ""
+  },
+  "adr/README.md": {
+    "mtime": 1797377536.6804707,
+    "seen": 1797377569.4052527,
+    "ast_hash": "8e4cb284fbc6c86fd983eac90f6b687e",
+    "semantic_hash": ""
+  },
+  "docs/detailed-design/control-plane.md": {
+    "mtime": 1797377560.2003815,
+    "seen": 1797377569.4052763,
+    "ast_hash": "592eadb98148ca449fa5b33d4dbe4506",
+    "semantic_hash": ""
+  },
+  "docs/guides/go-primer.md": {
+    "mtime": 1797335407.0686185,
+    "seen": 1797377569.405283,
+    "ast_hash": "dd5dab3b9dacf7cd258c210ecbb477f9",
+    "semantic_hash": ""
+  },
+  "requirements-docs.txt": {
+    "mtime": 1797335407.0765717,
+    "seen": 1797377569.4053004,
+    "ast_hash": "6abe82ba70a0b4cf493d7256a5896897",
+    "semantic_hash": ""
+  },
+  "docs/assets/songbird-mark.png": {
+    "mtime": 1797335407.0675328,
+    "seen": 1797377569.4053073,
+    "ast_hash": "459dfea662bfe80a937ff66054fd0e2b",
+    "semantic_hash": ""
   }
 }
