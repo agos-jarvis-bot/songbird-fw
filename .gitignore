@@ -3,5 +3,6 @@ site/
 .mkdocs-build.yml
 coverage.out
 coverage.txt
+*.test
 __pycache__/
 docs/generated/
