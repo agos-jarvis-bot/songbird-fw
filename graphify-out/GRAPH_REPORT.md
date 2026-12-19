@@ -1,17 +1,17 @@
-# Graph Report - songbird-fw  (2026-12-16)
+# Graph Report - songbird-fw  (2026-12-19)
 
 ## Corpus Check
-- 380 files · ~105,763 words
+- 384 files · ~108,178 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 84 file(s) not represented in the graph (top: (none) 83, .css 1)
 
 ## Summary
-- 3857 nodes · 4592 edges · 378 communities (344 shown, 34 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 80 edges (avg confidence: 0.88)
+- 3912 nodes · 4682 edges · 380 communities (346 shown, 34 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 87 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5d11f090`
+- Built from commit: `ab236894`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -57,14 +57,14 @@
 - Excluded Requirements
 - Open Issues
 - testing.T
-- schema.go
-- format_test.go
+- schemaIssues
+- Tree
 - dns
 - steps
 - traceability.py
 - checker
 - with
-- LoadDocuments
+- runDocuments
 - steps
 - Metadata
 - build_docs.py
@@ -75,7 +75,7 @@
 - 68-dhcp-reservation-duplicate-mac/system.yaml
 - rules
 - Fixture
-- AddressSpec
+- .dhcp
 - ObjectName
 - rules
 - rules
@@ -99,7 +99,7 @@
 - spec
 - rules
 - rules
-- validate_test.go
+- env.go
 - rules
 - rules
 - 48-dhcp-on-dhcp-client-interface/system.yaml
@@ -123,7 +123,7 @@
 - syslog
 - 35-system-dns64-without-nat64/system-system.yaml
 - test_traceability.py
-- format.go
+- writeBlockMapping
 - 43-system-old-serveto/system-system.yaml
 - 46-dhcp-range-outside-subnet/interface-lan.yaml
 - 47-dhcp-advertises-silent-dns/interface-lan.yaml
@@ -383,10 +383,11 @@
 - threatFeeds
 - ADR-0020: In 0.1 the CLI talks to the daemon through a local HTTP API on a Unix socket
 - valid/system.yaml
-- net/netip.Prefix
+- steps
 - rotation
 - pull_request_template.md
 - github.com/songbird-fw/songbird-fw
+- IPv6Config
 
 ## God Nodes (most connected - your core abstractions)
 1. `Tree` - 30 edges
@@ -401,16 +402,16 @@
 10. `Issue` - 18 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `5.2 Validator` --references--> `Tree`  [INFERRED]
+  docs/detailed-design/control-plane.md → internal/config/tree.go
 - `2. Packages, directories and files` --references--> `Run()`  [INFERRED]
   docs/guides/go-primer.md → internal/cli/cli.go
 - `3. The code, line by line` --references--> `Run()`  [INFERRED]
   docs/guides/go-primer.md → internal/cli/cli.go
-- `5.2 Validator` --references--> `Tree`  [INFERRED]
-  docs/detailed-design/control-plane.md → internal/config/tree.go
-- `13. Change log` --references--> `LoadDocuments()`  [INFERRED]
-  docs/detailed-design/control-plane.md → internal/config/load.go
-- `4.2 Loading` --references--> `LoadDocuments()`  [INFERRED]
-  docs/detailed-design/control-plane.md → internal/config/load.go
+- `4.1 Types` --references--> `Decode()`  [INFERRED]
+  docs/detailed-design/control-plane.md → internal/config/v1alpha1/decode.go
+- `4.2 Loading` --references--> `Decode()`  [INFERRED]
+  docs/detailed-design/control-plane.md → internal/config/v1alpha1/decode.go
 
 ## Import Cycles
 - 2-file cycle: `internal/config/format_test.go -> internal/validate/schema_test.go -> internal/config/format_test.go`
@@ -447,7 +448,7 @@
 - **RuleSet evaluation order (DM-42) implemented across compiler and data plane** — docs_architecture_domain_model_dm42, docs_architecture_components_design_ruleset_flattening, docs_architecture_dataplane_effective_policy_list [INFERRED 0.85]
 - **Validation toolchain: prototype validator, test corpus, and future Go CLI implementing schema + semantic rules** — schema_readme_code_validate_py, schema_readme_concept_examples_corpus, schema_readme_concept_go_validator, schema_readme_concept_semantic_rules [INFERRED 0.85]
 
-## Communities (378 total, 34 thin omitted)
+## Communities (380 total, 34 thin omitted)
 
 ### Community 0 - "Project Documents and ADR Index"
 Cohesion: 0.09
@@ -502,8 +503,8 @@ Cohesion: 0.29
 Nodes (4): DhcpConfig, Interface, StaticRoute, Zone
 
 ### Community 13 - "types.go"
-Cohesion: 0.09
-Nodes (44): Interface, System, AccessMethod, ACME, Admin, AdminCertificate, AdminLockout, AdminUI (+36 more)
+Cohesion: 0.10
+Nodes (46): Interface, NTP, AccessMethod, ACME, Admin, AdminCertificate, AdminLockout, AdminUI (+38 more)
 
 ### Community 14 - "Validator Corpus"
 Cohesion: 0.29
@@ -518,16 +519,16 @@ Cohesion: 0.05
 Nodes (40): name, runs-on, steps, concurrency, cancel-in-progress, group, environment, if (+32 more)
 
 ### Community 47 - "testing.T"
-Cohesion: 0.11
-Nodes (33): load(), TestEmptyDocumentsAreSkipped(), TestFilesAndDirectories(), TestIssues(), TestMultiDocumentFile(), TestOrigin(), TestUnquotedDateStaysText(), build() (+25 more)
+Cohesion: 0.08
+Nodes (47): 4.1 Types, 4. Configuration model, runFmt(), runValidate(), TestFmtCheckReportsADirectoryThatIsNotCanonical(), TestFmtRefusesWhatItCannotWriteSafely(), TestFmtUsage(), TestFmtWritesTheCanonicalTree() (+39 more)
 
-### Community 48 - "schema.go"
-Cohesion: 0.10
-Nodes (18): Severity, asStrings(), firstKey(), firstLine(), Document, lineOf(), parseFile(), toJSON() (+10 more)
+### Community 48 - "schemaIssues"
+Cohesion: 0.36
+Nodes (7): describe(), escape(), numeric(), pointerOf(), ruleOf(), schemaIssues(), schemaName()
 
-### Community 49 - "format_test.go"
-Cohesion: 0.13
-Nodes (29): 11. Testing hooks, 13. Change log, 4.1 Types, 4.2 Loading, 4.3 Canonical output, 4. Configuration model, Format(), FormatObject() (+21 more)
+### Community 49 - "Tree"
+Cohesion: 0.08
+Nodes (44): Severity, 11. Testing hooks, 13. Change log, 4.2 Loading, 4.3 Canonical output, checkCanonical(), fmtCommand(), requireEmptyDir() (+36 more)
 
 ### Community 50 - "dns"
 Cohesion: 0.06
@@ -549,9 +550,9 @@ Nodes (9): Object, RuleSet, bindingOf(), singleHost(), isShippedAddress(), isShi
 Cohesion: 0.08
 Nodes (24): env, GOLANGCI_LINT_VERSION, GOVULNCHECK_VERSION, name, runs-on, steps, jobs, go (+16 more)
 
-### Community 55 - "LoadDocuments"
-Cohesion: 0.15
-Nodes (22): main(), Run(), TestRun(), checkCanonical(), fmtCommand(), requireEmptyDir(), validateCommand(), LoadDocuments() (+14 more)
+### Community 55 - "runDocuments"
+Cohesion: 0.40
+Nodes (11): base(), dnatRule(), obj(), rulesOf(), runDocuments(), systemWithDHCP(), TestIPAddressRuleWithoutSchema(), TestSchemaAndSemanticFindingsTogether() (+3 more)
 
 ### Community 56 - "steps"
 Cohesion: 0.09
@@ -593,13 +594,13 @@ Nodes (19): apiVersion, kind, metadata, comment, name, translateDestinationFrom,
 Cohesion: 0.29
 Nodes (3): ev(), Fixture, States
 
-### Community 66 - "AddressSpec"
-Cohesion: 0.15
-Nodes (15): shippedAddress(), TestAddressHelpers(), Address, CIDR, AddressRange, AddressSpec, DHCPPool, DHCPRange (+7 more)
+### Community 66 - ".dhcp"
+Cohesion: 0.13
+Nodes (14): shippedAddress(), TestAddressHelpers(), Address, CIDR, DNS, System, sortedKeys(), prefixes() (+6 more)
 
 ### Community 67 - "ObjectName"
-Cohesion: 0.14
-Nodes (13): DNS, NTP, ObjectName, Rule, sortedKeys(), DNSMode, FQDNOrIP, LogMode (+5 more)
+Cohesion: 0.24
+Nodes (7): ObjectName, Rule, LogMode, NAT, NATType, RuleAction, RuleSetSpec
 
 ### Community 68 - "rules"
 Cohesion: 0.11
@@ -689,9 +690,9 @@ Nodes (14): apiVersion, kind, metadata, comment, name, action, destination, name
 Cohesion: 0.13
 Nodes (14): apiVersion, kind, metadata, name, action, destination, log, name (+6 more)
 
-### Community 90 - "validate_test.go"
-Cohesion: 0.26
-Nodes (12): runFmt(), runValidate(), TestFmtCheckReportsADirectoryThatIsNotCanonical(), TestFmtRefusesWhatItCannotWriteSafely(), TestFmtUsage(), TestFmtWritesTheCanonicalTree(), TestValidateHelp(), TestValidateInvalidCase() (+4 more)
+### Community 90 - "env.go"
+Cohesion: 0.09
+Nodes (21): CheckResult, multiCloser, Report, Status, checkBTF(), checkKconfig(), checkKernel(), KernelMeetsFloor() (+13 more)
 
 ### Community 91 - "rules"
 Cohesion: 0.14
@@ -734,8 +735,8 @@ Cohesion: 0.14
 Nodes (13): apiVersion, addresses, mode, kind, metadata, color, name, spec (+5 more)
 
 ### Community 101 - "Songbird – Go primer for contributors"
-Cohesion: 0.15
-Nodes (13): 1. The module and the `github.com/...` path, 2. Packages, directories and files, 3. The code, line by line, 4. Errors, tests, formatting, 5. Commands you will use, 6. The CI pipeline, 7. Concepts that will appear later, 8. Reviewing a Go pull request without writing Go (+5 more)
+Cohesion: 0.12
+Nodes (16): main(), 1. The module and the `github.com/...` path, 2. Packages, directories and files, 3. The code, line by line, 4. Errors, tests, formatting, 5. Commands you will use, 6. The CI pipeline, 7. Concepts that will appear later (+8 more)
 
 ### Community 102 - "34-system-plaintext-secret/system-system.yaml"
 Cohesion: 0.15
@@ -781,8 +782,8 @@ Nodes (13): enabled, interfaces, ipv4MaskBits, ipv6MaskBits, anonymizeSourceIp, 
 Cohesion: 0.17
 Nodes (11): apiVersion, dns64, mode, upstreams, kind, metadata, name, spec (+3 more)
 
-### Community 114 - "format.go"
-Cohesion: 0.51
+### Community 114 - "writeBlockMapping"
+Cohesion: 0.44
 Nodes (8): inlineText(), keyText(), plainKey(), scalarText(), short(), writeBlock(), writeBlockMapping(), writeBlockSequence()
 
 ### Community 115 - "43-system-old-serveto/system-system.yaml"
@@ -982,8 +983,8 @@ Cohesion: 0.22
 Nodes (9): ADR-0019: Privileged tests run on GitHub-hosted runners; benchmarks on the Proxmox lab, Consequences, Context, Decision, Options considered, TP Test Plan (docs/test-plan.md), Test-ID convention <L1|L2|L3|L4>-<AREA>-<NNN>, Test levels L1–L6 (unit/integration/system/perf/inspection/analysis) (+1 more)
 
 ### Community 164 - ".check"
-Cohesion: 0.49
-Nodes (4): fieldsByJSON(), isUnion(), checker, goField
+Cohesion: 0.33
+Nodes (6): fieldsByJSON(), isUnion(), loadSchemas(), checker, goField, schemaSet
 
 ### Community 165 - ".golangci.yml"
 Cohesion: 0.20
@@ -1821,29 +1822,37 @@ Nodes (5): ADR-0020: In 0.1 the CLI talks to the daemon through a local HTTP API
 Cohesion: 0.33
 Nodes (5): apiVersion, kind, metadata, comment, name
 
+### Community 374 - "steps"
+Cohesion: 0.10
+Nodes (19): name, runs-on, steps, timeout-minutes, jobs, bpf, name, on (+11 more)
+
 ### Community 375 - "rotation"
 Cohesion: 0.50
 Nodes (4): rotation, compress, maxFileSizeMb, retentionDays
 
+### Community 378 - "IPv6Config"
+Cohesion: 0.18
+Nodes (6): IPv6Address, IPv6CIDR, IPv6Config, IPv6Mode, NAT64, RouterAdvertisement
+
 ## Knowledge Gaps
 - **87 isolated node(s):** `github.com/songbird-fw/songbird-fw`, `Architecture Decision Records (adr/)`, `AGPL-3.0 license`, `songbird-prototypes repository`, `songbird-site repository` (+82 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2146 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2165 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **34 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Songbird – Control Plane, Detailed Design` connect `Songbird – Control Plane, Detailed Design` to `control-plane.md`, `format_test.go`?**
-  _High betweenness centrality (0.006) - this node is a cross-community bridge._
+- **Why does `Songbird – Control Plane, Detailed Design` connect `Songbird – Control Plane, Detailed Design` to `control-plane.md`, `Tree`, `testing.T`?**
+  _High betweenness centrality (0.008) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `Tree` (e.g. with `13. Change log` and `4.2 Loading`) actually correct?**
   _`Tree` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/songbird-fw/songbird-fw`, `Architecture Decision Records (adr/)`, `AGPL-3.0 license` to the rest of the system?**
   _87 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Project Documents and ADR Index` be split into smaller, more focused modules?**
   _Cohesion score 0.09057971014492754 - nodes in this community are weakly interconnected._
-- **Why does `13. Change log` connect `format_test.go` to `Songbird – Control Plane, Detailed Design`, `checker`, `LoadDocuments`?**
-  _High betweenness centrality (0.004) - this node is a cross-community bridge._
+- **Why does `13. Change log` connect `Tree` to `Songbird – Control Plane, Detailed Design`, `checker`?**
+  _High betweenness centrality (0.005) - this node is a cross-community bridge._
 - **Should `Conntrack and Packaging` be split into smaller, more focused modules?**
   _Cohesion score 0.09956709956709957 - nodes in this community are weakly interconnected._
-- **Why does `Tree` connect `format_test.go` to `AddressSpec`, `Songbird – Control Plane, Detailed Design`, `types.go`, `testing.T`, `schema.go`, `Service`, `checker`, `semantic_test.go`, `Metadata`?**
-  _High betweenness centrality (0.004) - this node is a cross-community bridge._
+- **Why does `Tree` connect `Tree` to `.dhcp`, `Songbird – Control Plane, Detailed Design`, `types.go`, `testing.T`, `Service`, `checker`, `format_test.go`, `Metadata`?**
+  _High betweenness centrality (0.003) - this node is a cross-community bridge._
