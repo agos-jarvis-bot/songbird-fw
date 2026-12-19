@@ -159,7 +159,7 @@ S3's fuzz and S5's PMTUD are the two suites most likely to surface design bugs; 
 |---|---|
 | M0 | This plan reviewed; netns helper designed |
 | M1 | S1 in CI; matrix job live (annotations parsed, even if mostly `uncovered`); CI-bpf workflow with the `test/env` preflight (ADR-0019) |
-| M2 | S2–S5; fuzz equivalence running nightly if too slow for per-PR; CI-target nightly job with the first L2 suite |
+| M2 | `L1-CFG` map-load test in M2-01 (loads every BPF map with its declared type and key/value sizes on CI-bpf, failing on invalid `ARRAY` keys or struct-size drift); S2–S5; fuzz equivalence running nightly if too slow for per-PR; CI-target nightly job with the first L2 suite |
 | M3 | S7 |
 | M4 | S6 |
 | M5 | S8 on the Bench self-hosted runner; release gate §7 enforced on the tag |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.3-draft (milestone M0 deliverable) |
+| **Version** | 0.1.4-draft (milestone M0 deliverable) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
@@ -53,18 +53,18 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `if_logical` | HASH | `{__u32 phys_ifindex; __u16 vlan_id; __u16 pad}` | `__u16 logical_if` | 256 | no |
 | `rulesets` | HASH | `{__u16 in_if, out_if}` | `__u16 ruleset_id` | 256 (ADR-0006) | no* |
 | `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u8 addr[16]}` | `struct bitmap` (128 B) | 262 144 | GEN |
-| `port_class_tcp` / `port_class_udp` | ARRAY | `__u16 port` | `__u16 port_class` | 65 536 | GEN |
-| `svc_bitmap` | ARRAY | `{__u16 ruleset_id; __u16 class}` | `struct bitmap` | 256 × 1 024 | GEN |
-| `ruleset_meta` | ARRAY | `__u16 ruleset_id` | `{__u16 n_rules; __u16 flags; __u32 gen}` | 256 | GEN |
-| `rule_names` | HASH | `{__u16 ruleset_id; __u32 rule_idx}` | `{char ruleset[64]; char policy[64]}` | 65 536 | GEN |
+| `port_class_tcp` / `port_class_udp` | ARRAY | `__u32 port` (`0..65535`, zero-extended from `dport`) | `__u16 port_class` | 65 536 | GEN |
+| `svc_bitmap` | ARRAY | `__u32 idx` (`(__u32)ruleset_id * MAX_PORT_CLASSES + class`) | `struct bitmap` | 262 144 (`MAX_RULESETS × MAX_PORT_CLASSES`) | GEN |
+| `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
+| `rule_names` | HASH | `{__u16 ruleset_id; __u16 rule_idx}` (4 B) | `{char ruleset[64]; char policy[64]}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
 | `ct_syn` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 65 536 | no |
 | `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto}` | `__u8 verdict` | 65 536 | no |
-| `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id; __u32 rule_idx; __u8 new_addr[16]; __be16 new_port}` | 16 384 (ADR-0006) | GEN |
-| `dnat_mask` | ARRAY | `__u16 ruleset_id` | `struct bitmap`: one bit per `dnat`/`both` Policy of the effective list | 256 | GEN |
+| `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id, rule_idx; __be16 new_port; __u8 new_addr[16]}` (24 B, no padding) | 16 384 (ADR-0006) | GEN |
+| `dnat_mask` | ARRAY | `__u32 ruleset_id` | `struct bitmap`: one bit per `dnat`/`both` Policy of the effective list | 256 (`MAX_RULESETS`) | GEN |
 | `snat_rev` | LRU_HASH | `struct ct_key` (post-SNAT tuple) | `struct ct_key` (original) | 524 288 | no |
 | `blocklist` | LPM_TRIE | `{__u32 prefixlen; __u8 addr[16]}` | `__u8 dummy` | 262 144 | GEN |
-| `counters_rule` | PERCPU_ARRAY | `{__u16 ruleset_id; __u32 rule_idx}` | `{__u64 packets, bytes}` | 65 536 | GEN |
+| `counters_rule` | PERCPU_ARRAY | `__u32 idx` (`ruleset_meta[ruleset_id].counter_base + rule_idx`) | `{__u64 packets, bytes}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `counters_drop` | PERCPU_ARRAY | `__u32 reason` | `__u64 count` | 32 | no |
 | `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`events_lost`, `snat_exhausted`, …) | no |
 | `events` | RINGBUF | — | `struct flow_event` | 8 MiB (ADR-0006) | no |
@@ -75,7 +75,10 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 
 \* `rulesets` is rewritten on Apply like the GEN maps, but it is tiny; it lives outside `gen_maps` only because the FIB lookup needs it before the generation is read. Alternative (preferred if simple): read `active_gen` first, then everything GEN including `rulesets`. **Decision needed in M2, task M2-01.**
 
-All GEN maps are sized with the ADR-0006 limits; the Validator (DM-36) guarantees an Apply never exceeds them.
+All GEN maps are sized from [ADR-0006](../../adr/0006-capacity-limits.md); the Validator/Compiler (DM-36) guarantees an Apply never exceeds them:
+- Every `ARRAY`, `PERCPU_ARRAY`, `ARRAY_OF_MAPS` and `PROG_ARRAY` map uses a `__u32` key (kernel requirement).
+- `counters_rule` and `rule_names` are sized to `MAX_EFFECTIVE_POLICIES` (65 536, sum of effective Policy list lengths across all RuleSets after Zone expansion, ADR-0006) rather than the sparse `256 × 1 024 = 262 144` product. The Compiler assigns each RuleSet a contiguous slice `[counter_base, counter_base + n_rules)` in `ruleset_meta`, keeping `counters_rule` a lock-free `PERCPU_ARRAY` at 1 MiB / CPU / generation (vs. 4 MiB / CPU / generation if sparse).
+- `svc_bitmap` is flat-indexed by `(__u32)ruleset_id * MAX_PORT_CLASSES + class` (`256 × 1 024 = 262 144` entries, 32 MiB / generation).
 
 ## 3. Structs (wire layout)
 
@@ -109,20 +112,21 @@ struct ct_entry {                   // 96 B, same fields as dataplane.md §9
 struct flow_event {                 // 80 B, ring buffer record (R-026)
     __u64 ts_ns;                    //  0
     __u32 policy_gen;               //  8  with ruleset_id and rule_idx names the Policy (dataplane.md §11)
-    __u32 rule_idx;                 // 12
-    __u16 ruleset_id;               // 16
-    __u16 in_if;                    // 18
-    __u16 reason;                   // 20  §10, only for FLOW_DROP/FLOW_END
-    __u8  kind;                     // 22  1 FLOW_NEW, 2 FLOW_DROP, 3 FLOW_END
-    __u8  proto;                    // 23
+    __u16 ruleset_id;               // 12
+    __u16 rule_idx;                 // 14  Policy index within the RuleSet (< MAX_RULES_PER_RULESET)
+    __u16 in_if;                    // 16
+    __u16 reason;                   // 18  §10, only for FLOW_DROP/FLOW_END
+    __u8  kind;                     // 20  1 FLOW_NEW, 2 FLOW_DROP, 3 FLOW_END
+    __u8  proto;                    // 21
+    __u8  pad0[2];                  // 22  explicit
     __u8  saddr[16], daddr[16];     // 24, 40
     __be16 sport, dport;            // 56, 58
-    __u8  pad[4];                   // 60  explicit
+    __u8  pad1[4];                  // 60  explicit
     __u64 packets, bytes;           // 64, 72  FLOW_END only
-};
+};                                  // 80, no implicit padding
 ```
 
-`ct_entry` is 96 B, as assumed by ADR-0006's memory estimate (~350–400 MB for 1 M Flows, to be confirmed by the M5 benchmark); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section (including `sb_meta` = 32), and the Go side asserts the same sizes on the `bpf2go`-generated types.
+`ct_entry` is 96 B, as assumed by ADR-0006's memory estimate (~350–400 MB for 1 M Flows, to be confirmed by the M5 benchmark); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). `rule_idx` is `__u16` everywhere (`sb_meta`, `ct_entry`, `flow_event`, `rule_names`, `dnat_candidates`, §7). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section and every map key/value struct in §2 (including `sb_meta` = 32), the Go side asserts the same sizes on the `bpf2go`-generated types, and the M2-01 `L1-CFG` map-load test verifies every map creates cleanly in the kernel.
 
 ## 4. Constants
 
@@ -131,6 +135,8 @@ From ADR-0006 and `System.session` defaults (RA R-045.2). Values the user can ch
 ```c
 #define MAX_RULESETS            256
 #define MAX_RULES_PER_RULESET   1024
+#define MAX_EFFECTIVE_POLICIES  65536   // sum across RuleSets after Zone expansion (ADR-0006)
+#define MAX_PORT_CLASSES        1024    // svc_bitmap = MAX_RULESETS * MAX_PORT_CLASSES
 #define MAX_CT                  1048576
 #define MAX_CT_SYN              65536
 #define MAX_DNAT                16384
@@ -192,12 +198,12 @@ Effective lists are built by the Compiler (Zone expansion, dataplane.md §7.1). 
 ```
 bm_src = lpm_policy[{longest_prefix(saddr), ruleset_id}]
 bm_dst = lpm_policy[{longest_prefix(daddr), ruleset_id}]
-class  = port_class_<proto>[dport]
-bm_svc = svc_bitmap[{ruleset_id, class}]
-allowed = ~dnat_mask[ruleset_id]             // dnat Policies match only what they translated
+class  = port_class_<proto>[(__u32)dport]
+bm_svc = svc_bitmap[(__u32)ruleset_id * MAX_PORT_CLASSES + class]
+allowed = ~dnat_mask[(__u32)ruleset_id]      // dnat Policies match only what they translated
 if (meta.flags & SB_META_F_DNAT) allowed |= bit(cand.rule_idx)
 match  = bm_src & bm_dst & bm_svc & allowed  // 16 u64 ANDs each, on the translated tuple
-rule_idx = first_set_bit(match)              // de Bruijn on each word, first non-zero word
+__u16 rule_idx = first_set_bit(match)        // de Bruijn on each word, first non-zero word
 ```
 
 - **LPM folding (Compiler)**: the bitmap of prefix `P` must include the bits of every prefix that contains `P` (LPM returns only the longest). The Compiler computes, for each RuleSet, the bitmap of each prefix as the union of its own bits and all its ancestors', plus a `::/0` entry with the "any" bits. Address ranges are split into CIDRs first; Address Groups are flattened (flat groups, R-013).
@@ -250,7 +256,7 @@ Go mirrors this enum in one generated file; adding a reason is a schema-of-recor
 
 | Task | Content | Suite (Test Plan) |
 |---|---|---|
-| M2-01 | Repo skeleton: `bpf/` + `bpf2go`, pinned clang/`cilium/ebpf`, `gen_maps` decision (§2 \*), static asserts for §3 | — (builds) |
+| M2-01 | Repo skeleton: `bpf/` + `bpf2go`, pinned clang/`cilium/ebpf`, `gen_maps` decision (§2 \*), static asserts for §2/§3, `L1-CFG` map-load test | `L1-CFG` (maps) |
 | M2-02 | Parser: L2/VLAN×2/PPPoE-session/IPv4+IHL/fragments; 128-bit normalisation; ARP/DHCP-to-firewall pass-through | S2 |
 | M2-03 | Classifier + Compiler bitmaps + generation swap; reference Go classifier; fuzz equivalence ≥ 10⁶ packets (R-014.4) | S3 |
 | M2-04 | Conntrack FSM, SYN map, RELATED, timeouts, sweep; ring-buffer events + rate limiting | S4 |
@@ -280,3 +286,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 | 0.1.1-draft | 2026-10-23 | Hermes (for team review) | Review fixes: `ct_entry` realigned to dataplane.md §9 (adds `policy_gen` and `peer`, 96 B, no implicit padding); `flow_event` 80 B with `policy_gen`; `sb_meta` widened to 32 B to carry the DNAT target; staleness test uses `policy_gen`, not `rule_idx` (ADR-0004); attach choice aligned with ADR-0013. |
 | 0.1.2-draft | 2026-12-02 | Claude (for team review) | `gen_header` map added to §2 (per-slot header of `dataplane.md` §8 with the hash of the compiled section), needed by the Control Plane to detect the applied state after a restart (control-plane DD §5.4, issue #60). |
 | 0.1.3-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md)): `dnat_mask` map and the `allowed` term of the classifier (§7); wildcard keys in `dnat_candidates`; `ct_entry.nat_addr`/`nat_port` hold the SNAT side and the DNAT target comes from `peer`, so `both` needs no layout change (§3, §8). |
+| 0.1.4-draft | 2026-12-19 | Hermes (for Agos review) | Issue #55: `__u32` keys on all `ARRAY`/`PERCPU_ARRAY` maps (`port_class_*`, `svc_bitmap`, `ruleset_meta`, `dnat_mask`, `counters_rule` via `ruleset_meta.counter_base`); `rule_idx` unified to `__u16` everywhere (`rule_names`, `dnat_candidates`, `flow_event`, §7); `MAX_EFFECTIVE_POLICIES` (65 536) and `MAX_PORT_CLASSES` (1 024) derived from ADR-0006; `L1-CFG` map-load test added to M2-01. |
