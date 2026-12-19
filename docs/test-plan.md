@@ -96,12 +96,14 @@ The matrix is **generated**, never edited by hand: the CI workflow `matrix` runs
 | Env | What | Used by | Status |
 |---|---|---|---|
 | **CI-fast** | GitHub `ubuntu-latest`, unprivileged Go toolchain, `golangci-lint`, corpus | L1 (non-BPF), L5/L6 CI parts | Active (the `go` workflow) |
-| **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships ([ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) records the kernel measured), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Decided — ADR-0019; live from M1 |
+| **CI-bpf** | GitHub-hosted Ubuntu runner, tests run as root with `sudo` (CAP_BPF, CAP_NET_ADMIN, bpffs, modules). Kernel not pinned: whatever the runner image ships ([ADR-0019](../adr/0019-ci-runner-for-privileged-tests.md) records the kernel measured), checked against the floor and recorded by `test/env` | L1 (BPF), L2, on every PR and push to `main` | Active (the `ci-bpf` workflow) |
 | **CI-target** | Scheduled job on `main`: the CI-bpf suites in a nested VM (virtme-ng, `--disable-microvm`) booting the current Debian 13 kernel package, the 0.1 target of ADR-0013 | L1 (BPF), L2, nightly | Decided — ADR-0019; created with the first L2 suite (M2-05); removed when the 0.1 target changes |
 | **Bench** | Reference platform (C-003) in the Proxmox lab: bare metal or pinned VM with PCIe passthrough, TRex/pktgen, kernel per ADR-0013. Self-hosted runner, triggered manually or on schedule on `main` only, never by pull requests (ADR-0019) | L4 | Pending ADR-0007/0013; needed by M5 |
 | **VM lab** | Packer-built VM of the appliance image; Playwright | L3 | 0.3 |
 
 Environment prerequisites are code: a `test/env` check runs first in every job and fails fast with the missing capability named (kernel version ≥ 6.6 per ADR-0013, CAP_BPF, `iproute2`, TRex). It also prints the kernel release in the job log and summary, because the CI-bpf kernel follows GitHub's runner image (ADR-0019).
+
+Privileged test files carry the `//go:build bpf` build tag so CI-fast (`go test ./...`) skips them automatically while CI-bpf compiles them with `-tags bpf` and runs the resulting test binaries under `sudo`.
 
 No performance number comes from CI-fast, CI-bpf or CI-target: hosted machines are not homogeneous (the spike for ADR-0019 measured the same XDP test-run at 9 and 41 ns per packet in one run). T-P results come from Bench only.
 

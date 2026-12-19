@@ -1,0 +1,66 @@
+name: ci-bpf
+
+# CI-bpf for privileged eBPF and netns tests (ADR-0019, Test Plan §5):
+# runs as root with sudo on a GitHub-hosted Ubuntu runner on every pull
+# request and every push to main. Privileged tests carry the `//go:build bpf`
+# build tag so CI-fast (`go.yaml`) skips them automatically.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  bpf:
+    name: preflight & privileged tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install BPF and network toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            clang llvm libbpf-dev iproute2 iputils-ping kmod
+          clang --version | head -1
+
+      - name: Vet privileged packages
+        run: go vet -tags bpf ./...
+
+      - name: Preflight (test/env)
+        # Pass env vars explicitly via `sudo env`: Ubuntu 26.04 uses sudo-rs,
+        # which drops environment variables under `sudo -E` (ADR-0019 spike).
+        run: |
+          CGO_ENABLED=0 go test -tags bpf -c -o test-env.test ./test/env
+          trap 'rm -f test-env.test' EXIT
+          sudo env PATH="$PATH" SONGBIRD_ENV_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            ./test-env.test -test.v -test.run '^TestPreflight$'
+
+      - name: Run privileged test packages
+        run: |
+          pkgs=$(go list -tags bpf -f '{{if .TestGoFiles}}{{.ImportPath}}{{end}}' ./... | while read -r pkg; do
+            [ "$pkg" = "github.com/songbird-fw/songbird-fw/test/env" ] && continue
+            dir=$(go list -tags bpf -f '{{.Dir}}' "$pkg")
+            if grep -qE '^//go:build[[:space:]].*\bbpf\b' "$dir"/*_test.go 2>/dev/null; then
+              echo "$pkg"
+            fi
+          done)
+          if [ -z "$pkgs" ]; then
+            echo "No additional //go:build bpf test packages yet (preflight only)."
+            exit 0
+          fi
+          for pkg in $pkgs; do
+            echo "=== Running privileged tests in $pkg ==="
+            CGO_ENABLED=0 go test -tags bpf -c -o pkg.test "$pkg"
+            sudo env PATH="$PATH" ./pkg.test -test.v
+            rm -f pkg.test
+          done
