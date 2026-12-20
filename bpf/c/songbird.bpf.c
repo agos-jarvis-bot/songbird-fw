@@ -8,6 +8,7 @@
 #include <bpf/bpf_helpers.h>
 #include "types.h"
 #include "maps.h"
+#include "parser.h"
 
 // Force BTF emission for wire types referenced by bpf2go -type flags.
 const struct sb_meta          *_unused_sb_meta          __attribute__((unused));
@@ -32,12 +33,25 @@ const enum drop_reason        *_unused_drop_reason      __attribute__((unused));
 
 SEC("xdp")
 int sb_xdp_entry(struct xdp_md *ctx) {
+    struct sb_parsed_pkt pkt;
+    enum sb_parse_action act = sb_parse_xdp(ctx, &pkt);
+    if (act == SB_PARSE_DROP) {
+        __u32 reason = (__u32)pkt.drop_reason;
+        __u64 *cnt = bpf_map_lookup_elem(&counters_drop, &reason);
+        if (cnt) {
+            (*cnt)++;
+        }
+        return XDP_DROP;
+    }
+    if (act == SB_PARSE_PASSTHROUGH) {
+        return XDP_PASS;
+    }
+
     __u32 key = 0;
     struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &key);
     if (!ctl) {
         return XDP_PASS;
     }
-    (void)ctx;
     return XDP_PASS;
 }
 
