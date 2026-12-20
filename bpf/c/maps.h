@@ -142,6 +142,34 @@ struct {
     __array(values, struct port_class_inner);
 } gen_port_class_udp SEC(".maps");
 
+struct port_class_icmp_inner {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 256);
+    __type(key, __u32);
+    __type(value, __u16);
+};
+
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __uint(max_entries, 2);
+    __type(key, __u32);
+    __array(values, struct port_class_icmp_inner);
+} gen_port_class_icmp SEC(".maps");
+
+struct rule_action_inner {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, MAX_RULESETS);
+    __type(key, __u32);
+    __type(value, struct bitmap);
+};
+
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __uint(max_entries, 2);
+    __type(key, __u32);
+    __array(values, struct rule_action_inner);
+} gen_rule_action SEC(".maps");
+
 struct svc_bitmap_inner {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, MAX_RULESETS * MAX_PORT_CLASSES);
