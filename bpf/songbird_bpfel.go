@@ -159,6 +159,11 @@ type songbirdIfLogicalKey struct {
 	Pad         uint16
 }
 
+type songbirdLocalAddrKey struct {
+	_    structs.HostLayout
+	Addr [16]uint8
+}
+
 type songbirdLpmPolicyKey struct {
 	_         structs.HostLayout
 	Prefixlen uint32
@@ -235,6 +240,7 @@ const (
 	songbirdMapGenRulesets          = "gen_rulesets"
 	songbirdMapGenSvcBitmap         = "gen_svc_bitmap"
 	songbirdMapIfLogical            = "if_logical"
+	songbirdMapLocalAddrs           = "local_addrs"
 	songbirdMapSnatRev              = "snat_rev"
 	songbirdMapTailCalls            = "tail_calls"
 	songbirdProgSbTcEgress          = "sb_tc_egress"
@@ -255,6 +261,7 @@ const (
 	songbirdVarUnusedGenCtlVal      = "_unused_gen_ctl_val"
 	songbirdVarUnusedGenHeaderVal   = "_unused_gen_header_val"
 	songbirdVarUnusedIfLogicalKey   = "_unused_if_logical_key"
+	songbirdVarUnusedLocalAddrKey   = "_unused_local_addr_key"
 	songbirdVarUnusedLpmPolicyKey   = "_unused_lpm_policy_key"
 	songbirdVarUnusedRuleNameKey    = "_unused_rule_name_key"
 	songbirdVarUnusedRuleNameVal    = "_unused_rule_name_val"
@@ -339,6 +346,7 @@ type songbirdMapSpecs struct {
 	GenRulesets       *ebpf.MapSpec `ebpf:"gen_rulesets"`
 	GenSvcBitmap      *ebpf.MapSpec `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.MapSpec `ebpf:"if_logical"`
+	LocalAddrs        *ebpf.MapSpec `ebpf:"local_addrs"`
 	SnatRev           *ebpf.MapSpec `ebpf:"snat_rev"`
 	TailCalls         *ebpf.MapSpec `ebpf:"tail_calls"`
 }
@@ -362,6 +370,7 @@ type songbirdVariableSpecs struct {
 	UnusedGenCtlVal      *ebpf.VariableSpec `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.VariableSpec `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.VariableSpec `ebpf:"_unused_if_logical_key"`
+	UnusedLocalAddrKey   *ebpf.VariableSpec `ebpf:"_unused_local_addr_key"`
 	UnusedLpmPolicyKey   *ebpf.VariableSpec `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.VariableSpec `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.VariableSpec `ebpf:"_unused_rule_name_val"`
@@ -415,6 +424,7 @@ type songbirdMaps struct {
 	GenRulesets       *ebpf.Map `ebpf:"gen_rulesets"`
 	GenSvcBitmap      *ebpf.Map `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.Map `ebpf:"if_logical"`
+	LocalAddrs        *ebpf.Map `ebpf:"local_addrs"`
 	SnatRev           *ebpf.Map `ebpf:"snat_rev"`
 	TailCalls         *ebpf.Map `ebpf:"tail_calls"`
 }
@@ -446,6 +456,7 @@ func (m *songbirdMaps) Close() error {
 		m.GenRulesets,
 		m.GenSvcBitmap,
 		m.IfLogical,
+		m.LocalAddrs,
 		m.SnatRev,
 		m.TailCalls,
 	)
@@ -470,6 +481,7 @@ type songbirdVariables struct {
 	UnusedGenCtlVal      *ebpf.Variable `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.Variable `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.Variable `ebpf:"_unused_if_logical_key"`
+	UnusedLocalAddrKey   *ebpf.Variable `ebpf:"_unused_local_addr_key"`
 	UnusedLpmPolicyKey   *ebpf.Variable `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.Variable `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.Variable `ebpf:"_unused_rule_name_val"`

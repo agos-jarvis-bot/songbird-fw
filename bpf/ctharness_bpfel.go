@@ -110,6 +110,11 @@ type ctharnessIfLogicalKey struct {
 	Pad         uint16
 }
 
+type ctharnessLocalAddrKey struct {
+	_    structs.HostLayout
+	Addr [16]uint8
+}
+
 type ctharnessLpmPolicyKey struct {
 	_         structs.HostLayout
 	Prefixlen uint32
@@ -160,6 +165,7 @@ const (
 	ctharnessMapGenRulesets          = "gen_rulesets"
 	ctharnessMapGenSvcBitmap         = "gen_svc_bitmap"
 	ctharnessMapIfLogical            = "if_logical"
+	ctharnessMapLocalAddrs           = "local_addrs"
 	ctharnessMapSnatRev              = "snat_rev"
 	ctharnessMapTailCalls            = "tail_calls"
 	ctharnessMapTestIfs              = "test_ifs"
@@ -178,6 +184,7 @@ const (
 	ctharnessVarUnusedGenCtlVal      = "_unused_gen_ctl_val"
 	ctharnessVarUnusedGenHeaderVal   = "_unused_gen_header_val"
 	ctharnessVarUnusedIfLogicalKey   = "_unused_if_logical_key"
+	ctharnessVarUnusedLocalAddrKey   = "_unused_local_addr_key"
 	ctharnessVarUnusedLpmPolicyKey   = "_unused_lpm_policy_key"
 	ctharnessVarUnusedRuleNameKey    = "_unused_rule_name_key"
 	ctharnessVarUnusedRuleNameVal    = "_unused_rule_name_val"
@@ -260,6 +267,7 @@ type ctharnessMapSpecs struct {
 	GenRulesets       *ebpf.MapSpec `ebpf:"gen_rulesets"`
 	GenSvcBitmap      *ebpf.MapSpec `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.MapSpec `ebpf:"if_logical"`
+	LocalAddrs        *ebpf.MapSpec `ebpf:"local_addrs"`
 	SnatRev           *ebpf.MapSpec `ebpf:"snat_rev"`
 	TailCalls         *ebpf.MapSpec `ebpf:"tail_calls"`
 	TestIfs           *ebpf.MapSpec `ebpf:"test_ifs"`
@@ -283,6 +291,7 @@ type ctharnessVariableSpecs struct {
 	UnusedGenCtlVal      *ebpf.VariableSpec `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.VariableSpec `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.VariableSpec `ebpf:"_unused_if_logical_key"`
+	UnusedLocalAddrKey   *ebpf.VariableSpec `ebpf:"_unused_local_addr_key"`
 	UnusedLpmPolicyKey   *ebpf.VariableSpec `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.VariableSpec `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.VariableSpec `ebpf:"_unused_rule_name_val"`
@@ -336,6 +345,7 @@ type ctharnessMaps struct {
 	GenRulesets       *ebpf.Map `ebpf:"gen_rulesets"`
 	GenSvcBitmap      *ebpf.Map `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.Map `ebpf:"if_logical"`
+	LocalAddrs        *ebpf.Map `ebpf:"local_addrs"`
 	SnatRev           *ebpf.Map `ebpf:"snat_rev"`
 	TailCalls         *ebpf.Map `ebpf:"tail_calls"`
 	TestIfs           *ebpf.Map `ebpf:"test_ifs"`
@@ -368,6 +378,7 @@ func (m *ctharnessMaps) Close() error {
 		m.GenRulesets,
 		m.GenSvcBitmap,
 		m.IfLogical,
+		m.LocalAddrs,
 		m.SnatRev,
 		m.TailCalls,
 		m.TestIfs,
@@ -392,6 +403,7 @@ type ctharnessVariables struct {
 	UnusedGenCtlVal      *ebpf.Variable `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.Variable `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.Variable `ebpf:"_unused_if_logical_key"`
+	UnusedLocalAddrKey   *ebpf.Variable `ebpf:"_unused_local_addr_key"`
 	UnusedLpmPolicyKey   *ebpf.Variable `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.Variable `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.Variable `ebpf:"_unused_rule_name_val"`
