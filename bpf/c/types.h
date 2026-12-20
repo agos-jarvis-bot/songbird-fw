@@ -178,6 +178,19 @@ struct local_addr_key {
     __u8  addr[16];             //  0
 };
 
+// Per-logical-interface local-in policy (dataplane.md §6.1, #19, #41, R-056, R-058).
+struct local_in_cfg {
+    __u16 https_port;           //  0  default 443 when 0
+    __u16 ssh_port;             //  2  default 22 when 0
+    __u8  allow_ping;           //  4  allowAccess contains ping
+    __u8  allow_https;          //  5  allowAccess contains https
+    __u8  allow_ssh;            //  6  allowAccess contains ssh (#41)
+    __u8  dhcp_active;          //  7  DHCP server enabled (UDP 67)
+    __u8  dns_active;           //  8  DNS listenOn (UDP/TCP 53)
+    __u8  ntp_active;           //  9  NTP listenOn (UDP 123)
+    __u8  pad[2];               // 10  explicit
+};
+
 struct ruleset_key {
     __u16 in_if;                //  0
     __u16 out_if;               //  2
@@ -279,6 +292,7 @@ _Static_assert(offsetof(struct flow_event, packets) == 64, "flow_event.packets o
 
 _Static_assert(sizeof(struct if_logical_key) == 8, "if_logical_key must be 8 B");
 _Static_assert(sizeof(struct local_addr_key) == 16, "local_addr_key must be 16 B");
+_Static_assert(sizeof(struct local_in_cfg) == 12, "local_in_cfg must be 12 B");
 _Static_assert(sizeof(struct ruleset_key) == 4, "ruleset_key must be 4 B");
 _Static_assert(sizeof(struct lpm_policy_key) == 24, "lpm_policy_key must be 24 B");
 _Static_assert(sizeof(struct ruleset_meta_val) == 12, "ruleset_meta_val must be 12 B");

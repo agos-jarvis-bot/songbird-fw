@@ -95,6 +95,41 @@ func (d *Dataplane) RegisterInterface(physIfindex uint32, vlanID, logicalIf uint
 	return d.objs.IfLogical.Put(k, logicalIf)
 }
 
+// LocalInConfig configures Management Services (allowAccess) and System Services
+// admitted on a logical Interface without a Policy (R-056, R-058, #19, #41).
+type LocalInConfig struct {
+	HTTPSPort  uint16 // 0 = default 443
+	SSHPort    uint16 // 0 = default 22
+	AllowPing  bool
+	AllowHTTPS bool
+	AllowSSH   bool
+	DHCPActive bool
+	DNSActive  bool
+	NTPActive  bool
+}
+
+func b2u8(b bool) uint8 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// SetLocalInConfig writes the local-in policy for logicalIf into `local_in_map`.
+func (d *Dataplane) SetLocalInConfig(logicalIf uint16, cfg LocalInConfig) error {
+	wire := songbirdLocalInCfg{
+		HttpsPort:  cfg.HTTPSPort,
+		SshPort:    cfg.SSHPort,
+		AllowPing:  b2u8(cfg.AllowPing),
+		AllowHttps: b2u8(cfg.AllowHTTPS),
+		AllowSsh:   b2u8(cfg.AllowSSH),
+		DhcpActive: b2u8(cfg.DHCPActive),
+		DnsActive:  b2u8(cfg.DNSActive),
+		NtpActive:  b2u8(cfg.NTPActive),
+	}
+	return d.objs.LocalInMap.Put(uint32(logicalIf), wire)
+}
+
 // RegisterLocalIPv4 registers one of the firewall's own IPv4 addresses in `local_addrs`.
 func (d *Dataplane) RegisterLocalIPv4(ip [4]byte, ownerIf uint16) error {
 	k := songbirdLocalAddrKey{

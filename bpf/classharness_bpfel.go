@@ -95,6 +95,19 @@ type classharnessLocalAddrKey struct {
 	Addr [16]uint8
 }
 
+type classharnessLocalInCfg struct {
+	_          structs.HostLayout
+	HttpsPort  uint16
+	SshPort    uint16
+	AllowPing  uint8
+	AllowHttps uint8
+	AllowSsh   uint8
+	DhcpActive uint8
+	DnsActive  uint8
+	NtpActive  uint8
+	Pad        [2]uint8
+}
+
 type classharnessLpmPolicyKey struct {
 	_         structs.HostLayout
 	Prefixlen uint32
@@ -165,6 +178,7 @@ const (
 	classharnessMapGenSvcBitmap         = "gen_svc_bitmap"
 	classharnessMapIfLogical            = "if_logical"
 	classharnessMapLocalAddrs           = "local_addrs"
+	classharnessMapLocalInMap           = "local_in_map"
 	classharnessMapSnatRev              = "snat_rev"
 	classharnessMapTailCalls            = "tail_calls"
 	classharnessProgSbClassifyBatch     = "sb_classify_batch"
@@ -182,6 +196,7 @@ const (
 	classharnessVarUnusedGenHeaderVal   = "_unused_gen_header_val"
 	classharnessVarUnusedIfLogicalKey   = "_unused_if_logical_key"
 	classharnessVarUnusedLocalAddrKey   = "_unused_local_addr_key"
+	classharnessVarUnusedLocalInCfg     = "_unused_local_in_cfg"
 	classharnessVarUnusedLpmPolicyKey   = "_unused_lpm_policy_key"
 	classharnessVarUnusedRuleNameKey    = "_unused_rule_name_key"
 	classharnessVarUnusedRuleNameVal    = "_unused_rule_name_val"
@@ -269,6 +284,7 @@ type classharnessMapSpecs struct {
 	GenSvcBitmap      *ebpf.MapSpec `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.MapSpec `ebpf:"if_logical"`
 	LocalAddrs        *ebpf.MapSpec `ebpf:"local_addrs"`
+	LocalInMap        *ebpf.MapSpec `ebpf:"local_in_map"`
 	SnatRev           *ebpf.MapSpec `ebpf:"snat_rev"`
 	TailCalls         *ebpf.MapSpec `ebpf:"tail_calls"`
 }
@@ -291,6 +307,7 @@ type classharnessVariableSpecs struct {
 	UnusedGenHeaderVal   *ebpf.VariableSpec `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.VariableSpec `ebpf:"_unused_if_logical_key"`
 	UnusedLocalAddrKey   *ebpf.VariableSpec `ebpf:"_unused_local_addr_key"`
+	UnusedLocalInCfg     *ebpf.VariableSpec `ebpf:"_unused_local_in_cfg"`
 	UnusedLpmPolicyKey   *ebpf.VariableSpec `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.VariableSpec `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.VariableSpec `ebpf:"_unused_rule_name_val"`
@@ -349,6 +366,7 @@ type classharnessMaps struct {
 	GenSvcBitmap      *ebpf.Map `ebpf:"gen_svc_bitmap"`
 	IfLogical         *ebpf.Map `ebpf:"if_logical"`
 	LocalAddrs        *ebpf.Map `ebpf:"local_addrs"`
+	LocalInMap        *ebpf.Map `ebpf:"local_in_map"`
 	SnatRev           *ebpf.Map `ebpf:"snat_rev"`
 	TailCalls         *ebpf.Map `ebpf:"tail_calls"`
 }
@@ -384,6 +402,7 @@ func (m *classharnessMaps) Close() error {
 		m.GenSvcBitmap,
 		m.IfLogical,
 		m.LocalAddrs,
+		m.LocalInMap,
 		m.SnatRev,
 		m.TailCalls,
 	)
@@ -407,6 +426,7 @@ type classharnessVariables struct {
 	UnusedGenHeaderVal   *ebpf.Variable `ebpf:"_unused_gen_header_val"`
 	UnusedIfLogicalKey   *ebpf.Variable `ebpf:"_unused_if_logical_key"`
 	UnusedLocalAddrKey   *ebpf.Variable `ebpf:"_unused_local_addr_key"`
+	UnusedLocalInCfg     *ebpf.Variable `ebpf:"_unused_local_in_cfg"`
 	UnusedLpmPolicyKey   *ebpf.Variable `ebpf:"_unused_lpm_policy_key"`
 	UnusedRuleNameKey    *ebpf.Variable `ebpf:"_unused_rule_name_key"`
 	UnusedRuleNameVal    *ebpf.Variable `ebpf:"_unused_rule_name_val"`

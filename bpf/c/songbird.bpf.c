@@ -10,6 +10,7 @@
 #include "maps.h"
 #include "parser.h"
 #include "conntrack.h"
+#include "local_in.h"
 
 #ifndef AF_INET
 #define AF_INET 2
@@ -23,6 +24,7 @@ const struct ct_entry         *_unused_ct_entry         __attribute__((unused));
 const struct flow_event       *_unused_flow_event       __attribute__((unused));
 const struct if_logical_key   *_unused_if_logical_key   __attribute__((unused));
 const struct local_addr_key   *_unused_local_addr_key   __attribute__((unused));
+const struct local_in_cfg     *_unused_local_in_cfg     __attribute__((unused));
 const struct ruleset_key      *_unused_ruleset_key      __attribute__((unused));
 const struct lpm_policy_key   *_unused_lpm_policy_key   __attribute__((unused));
 const struct ruleset_meta_val *_unused_ruleset_meta_val __attribute__((unused));
@@ -107,10 +109,11 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         return XDP_DROP;
     }
 
-    // Local-in traffic (M2-06 adds strict owner rule + allowAccess enforcement).
+    // Local-in traffic (M2-06: strict owner rule + allowAccess + System Services).
     __builtin_memcpy(ak.addr, pkt.daddr, 16);
-    if (bpf_map_lookup_elem(&local_addrs, &ak)) {
-        return XDP_PASS;
+    __u16 *owner_ptr = bpf_map_lookup_elem(&local_addrs, &ak);
+    if (owner_ptr) {
+        return sb_check_local_in(in_if, *owner_ptr, &pkt);
     }
 
     __u16 out_if = sb_fib_out_if(ctx, &pkt);
