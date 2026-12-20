@@ -30,6 +30,13 @@ struct {
 } local_addrs SEC(".maps");
 
 struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, MAX_IF_LOGICAL);
+    __type(key, __u32);
+    __type(value, struct local_in_cfg);
+} local_in_map SEC(".maps");
+
+struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
     __uint(max_entries, MAX_CT);
     __type(key, struct ct_key);

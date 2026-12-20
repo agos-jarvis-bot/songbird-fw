@@ -20,6 +20,8 @@ func TestWireStructSizes(t *testing.T) {
 		{"songbirdCtEntry", unsafe.Sizeof(songbirdCtEntry{}), 96},
 		{"songbirdFlowEvent", unsafe.Sizeof(songbirdFlowEvent{}), 80},
 		{"songbirdIfLogicalKey", unsafe.Sizeof(songbirdIfLogicalKey{}), 8},
+		{"songbirdLocalAddrKey", unsafe.Sizeof(songbirdLocalAddrKey{}), 16},
+		{"songbirdLocalInCfg", unsafe.Sizeof(songbirdLocalInCfg{}), 12},
 		{"songbirdRulesetKey", unsafe.Sizeof(songbirdRulesetKey{}), 4},
 		{"songbirdLpmPolicyKey", unsafe.Sizeof(songbirdLpmPolicyKey{}), 24},
 		{"songbirdRulesetMetaVal", unsafe.Sizeof(songbirdRulesetMetaVal{}), 12},
