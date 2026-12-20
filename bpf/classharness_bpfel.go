@@ -45,6 +45,22 @@ type classharnessCtKey struct {
 	Pad   [3]uint8
 }
 
+type classharnessCtTimeoutsVal struct {
+	_          structs.HostLayout
+	TcpEstNs   uint64
+	TcpHsNs    uint64
+	TcpCloseNs uint64
+	UdpNs      uint64
+	UdpBiNs    uint64
+	IcmpNs     uint64
+}
+
+type classharnessEvRlVal struct {
+	_            structs.HostLayout
+	Tokens       uint64
+	LastRefillNs uint64
+}
+
 type classharnessFragV4Key struct {
 	_     structs.HostLayout
 	Saddr [16]uint8
@@ -121,7 +137,10 @@ const (
 	classharnessMapCountersDrop         = "counters_drop"
 	classharnessMapCountersMisc         = "counters_misc"
 	classharnessMapCtMain               = "ct_main"
+	classharnessMapCtScratch            = "ct_scratch"
 	classharnessMapCtSyn                = "ct_syn"
+	classharnessMapCtTimeouts           = "ct_timeouts"
+	classharnessMapEvRl                 = "ev_rl"
 	classharnessMapEvents               = "events"
 	classharnessMapFragV4               = "frag_v4"
 	classharnessMapGenBlocklist         = "gen_blocklist"
@@ -148,8 +167,10 @@ const (
 	classharnessVarUnusedCounterVal     = "_unused_counter_val"
 	classharnessVarUnusedCtEntry        = "_unused_ct_entry"
 	classharnessVarUnusedCtKey          = "_unused_ct_key"
+	classharnessVarUnusedCtTimeoutsVal  = "_unused_ct_timeouts_val"
 	classharnessVarUnusedDnatCandKey    = "_unused_dnat_cand_key"
 	classharnessVarUnusedDnatCandVal    = "_unused_dnat_cand_val"
+	classharnessVarUnusedEvRlVal        = "_unused_ev_rl_val"
 	classharnessVarUnusedFragV4Key      = "_unused_frag_v4_key"
 	classharnessVarUnusedGenCtlVal      = "_unused_gen_ctl_val"
 	classharnessVarUnusedGenHeaderVal   = "_unused_gen_header_val"
@@ -218,7 +239,10 @@ type classharnessMapSpecs struct {
 	CountersDrop      *ebpf.MapSpec `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.MapSpec `ebpf:"counters_misc"`
 	CtMain            *ebpf.MapSpec `ebpf:"ct_main"`
+	CtScratch         *ebpf.MapSpec `ebpf:"ct_scratch"`
 	CtSyn             *ebpf.MapSpec `ebpf:"ct_syn"`
+	CtTimeouts        *ebpf.MapSpec `ebpf:"ct_timeouts"`
+	EvRl              *ebpf.MapSpec `ebpf:"ev_rl"`
 	Events            *ebpf.MapSpec `ebpf:"events"`
 	FragV4            *ebpf.MapSpec `ebpf:"frag_v4"`
 	GenBlocklist      *ebpf.MapSpec `ebpf:"gen_blocklist"`
@@ -250,8 +274,10 @@ type classharnessVariableSpecs struct {
 	UnusedCounterVal     *ebpf.VariableSpec `ebpf:"_unused_counter_val"`
 	UnusedCtEntry        *ebpf.VariableSpec `ebpf:"_unused_ct_entry"`
 	UnusedCtKey          *ebpf.VariableSpec `ebpf:"_unused_ct_key"`
+	UnusedCtTimeoutsVal  *ebpf.VariableSpec `ebpf:"_unused_ct_timeouts_val"`
 	UnusedDnatCandKey    *ebpf.VariableSpec `ebpf:"_unused_dnat_cand_key"`
 	UnusedDnatCandVal    *ebpf.VariableSpec `ebpf:"_unused_dnat_cand_val"`
+	UnusedEvRlVal        *ebpf.VariableSpec `ebpf:"_unused_ev_rl_val"`
 	UnusedFragV4Key      *ebpf.VariableSpec `ebpf:"_unused_frag_v4_key"`
 	UnusedGenCtlVal      *ebpf.VariableSpec `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.VariableSpec `ebpf:"_unused_gen_header_val"`
@@ -291,7 +317,10 @@ type classharnessMaps struct {
 	CountersDrop      *ebpf.Map `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.Map `ebpf:"counters_misc"`
 	CtMain            *ebpf.Map `ebpf:"ct_main"`
+	CtScratch         *ebpf.Map `ebpf:"ct_scratch"`
 	CtSyn             *ebpf.Map `ebpf:"ct_syn"`
+	CtTimeouts        *ebpf.Map `ebpf:"ct_timeouts"`
+	EvRl              *ebpf.Map `ebpf:"ev_rl"`
 	Events            *ebpf.Map `ebpf:"events"`
 	FragV4            *ebpf.Map `ebpf:"frag_v4"`
 	GenBlocklist      *ebpf.Map `ebpf:"gen_blocklist"`
@@ -322,7 +351,10 @@ func (m *classharnessMaps) Close() error {
 		m.CountersDrop,
 		m.CountersMisc,
 		m.CtMain,
+		m.CtScratch,
 		m.CtSyn,
+		m.CtTimeouts,
+		m.EvRl,
 		m.Events,
 		m.FragV4,
 		m.GenBlocklist,
@@ -355,8 +387,10 @@ type classharnessVariables struct {
 	UnusedCounterVal     *ebpf.Variable `ebpf:"_unused_counter_val"`
 	UnusedCtEntry        *ebpf.Variable `ebpf:"_unused_ct_entry"`
 	UnusedCtKey          *ebpf.Variable `ebpf:"_unused_ct_key"`
+	UnusedCtTimeoutsVal  *ebpf.Variable `ebpf:"_unused_ct_timeouts_val"`
 	UnusedDnatCandKey    *ebpf.Variable `ebpf:"_unused_dnat_cand_key"`
 	UnusedDnatCandVal    *ebpf.Variable `ebpf:"_unused_dnat_cand_val"`
+	UnusedEvRlVal        *ebpf.Variable `ebpf:"_unused_ev_rl_val"`
 	UnusedFragV4Key      *ebpf.Variable `ebpf:"_unused_frag_v4_key"`
 	UnusedGenCtlVal      *ebpf.Variable `ebpf:"_unused_gen_ctl_val"`
 	UnusedGenHeaderVal   *ebpf.Variable `ebpf:"_unused_gen_header_val"`

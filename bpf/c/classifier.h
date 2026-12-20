@@ -64,26 +64,14 @@ static __always_inline __u32 sb_ctz64(__u64 v) {
     return sb_debruijn64[idx & 63];
 }
 
-// Returns the lowest set bit index (0..1023), or 0xFFFF if bm is all zero.
-// Marked __noinline so the BPF verifier checks it once as a subprogram rather
-// than multiplying branch states across every caller path.
-static __noinline __u16 sb_first_set_bit(const struct bitmap *bm) {
-    if (!bm) {
-        return 0xFFFF;
+// Classify one normalised tuple against generation `slot` (0 or 1).
+// Marked __noinline so the BPF verifier checks it once as a subprogram.
+static __noinline void sb_classify_tuple(__u32 slot,
+                                         const struct sb_class_input *in,
+                                         struct sb_class_result *out) {
+    if (!in || !out) {
+        return;
     }
-#pragma unroll
-    for (int i = 0; i < SB_BITMAP_WORDS; i++) {
-        __u64 w = bm->w[i];
-        if (w != 0) {
-            return (__u16)(i * 64 + sb_ctz64(w));
-        }
-    }
-    return 0xFFFF;
-}
-
-static __always_inline void sb_classify_tuple(__u32 slot,
-                                              const struct sb_class_input *in,
-                                              struct sb_class_result *out) {
     __builtin_memset(out, 0, sizeof(*out));
     out->action = SB_ACTION_DROP;
 
@@ -175,8 +163,8 @@ static __always_inline void sb_classify_tuple(__u32 slot,
         return;
     }
 
-    // 4. DNAT mask (ADR-0021): dnat Policies match only what they translated.
-    // Branchless 16-word loop keeps BPF verifier complexity O(1) across clang versions.
+    // 4. DNAT mask (ADR-0021) + first-match (R-014.4) without allocating a
+    // 128-byte struct bitmap on the 512-byte BPF stack.
     void *m_dnat = bpf_map_lookup_elem(&gen_dnat_mask, &slot);
     if (!m_dnat) {
         out->drop_reason = SB_DROP_DEFAULT_DENY;
@@ -188,21 +176,24 @@ static __always_inline void sb_classify_tuple(__u32 slot,
         return;
     }
 
-    struct bitmap match;
+    __u16 dnat_word = in->is_dnat ? (in->dnat_rule_idx >> 6) : 0xFFFF;
+    __u64 dnat_bit = 1ULL << (in->dnat_rule_idx & 63);
+    __u16 rule_idx = 0xFFFF;
+
 #pragma unroll
     for (int i = 0; i < SB_BITMAP_WORDS; i++) {
-        match.w[i] = bm_src->w[i] & bm_dst->w[i] & bm_svc->w[i] & ~bm_dnat->w[i];
-    }
-    if (in->is_dnat) {
-        __u32 dw = (__u32)(in->dnat_rule_idx >> 6);
-        if (dw < SB_BITMAP_WORDS) {
-            __u64 bit = 1ULL << (in->dnat_rule_idx & 63);
-            match.w[dw] |= bm_src->w[dw] & bm_dst->w[dw] & bm_svc->w[dw] & bit;
+        if (rule_idx == 0xFFFF) {
+            __u64 w = bm_src->w[i] & bm_dst->w[i] & bm_svc->w[i] & ~bm_dnat->w[i];
+            if (dnat_word == (__u16)i) {
+                w |= bm_src->w[i] & bm_dst->w[i] & bm_svc->w[i] & dnat_bit;
+            }
+            if (w != 0) {
+                rule_idx = (__u16)(i * 64 + sb_ctz64(w));
+            }
         }
     }
 
     // 5. First-match semantics (R-014.4).
-    __u16 rule_idx = sb_first_set_bit(&match);
     if (rule_idx == 0xFFFF) {
         out->drop_reason = SB_DROP_DEFAULT_DENY;
         return;

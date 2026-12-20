@@ -58,6 +58,48 @@ enum drop_reason {
     SB_DROP_SNAT_EXHAUSTED      = 10,
     SB_DROP_FRAGMENT_DROPPED    = 11,
     SB_DROP_CT_INVALID          = 12,
+    SB_DROP_POLICY_CHANGE       = 13,
+};
+
+// Conntrack states (detailed-design/data-plane.md §6).
+#define SB_CT_SYN_SENT          1
+#define SB_CT_SYN_RECV          2
+#define SB_CT_ESTABLISHED       3
+#define SB_CT_FIN_WAIT          4
+#define SB_CT_CLOSE             5
+
+// Conntrack entry flags.
+#define SB_CT_F_REPLY           (1U << 0)
+#define SB_CT_F_SEEN_REPLY      (1U << 1)
+#define SB_CT_F_DNAT            (1U << 2)
+#define SB_CT_F_SNAT            (1U << 3)
+
+// counters_misc indices.
+#define SB_MISC_EVENTS_LOST     0
+#define SB_MISC_SNAT_EXHAUSTED  1
+
+// Default flow timeouts in nanoseconds (R-045.2).
+#define SB_TMO_TCP_EST_NS       (3600ULL * 1000000000ULL)
+#define SB_TMO_TCP_HS_NS        (30ULL   * 1000000000ULL)
+#define SB_TMO_TCP_CLOSE_NS     (10ULL   * 1000000000ULL)
+#define SB_TMO_UDP_NS           (60ULL   * 1000000000ULL)
+#define SB_TMO_UDP_BI_NS        (180ULL  * 1000000000ULL)
+#define SB_TMO_ICMP_NS          (30ULL   * 1000000000ULL)
+
+// Per-CPU event rate-limiter state (DD §9, R-026.1).
+struct ev_rl_val {
+    __u64 tokens;               //  0
+    __u64 last_refill_ns;       //  8
+};
+
+// Configurable conntrack timeouts (R-045.2; 0 means use default).
+struct ct_timeouts_val {
+    __u64 tcp_est_ns;           //  0
+    __u64 tcp_hs_ns;            //  8
+    __u64 tcp_close_ns;         // 16
+    __u64 udp_ns;               // 24
+    __u64 udp_bi_ns;            // 32
+    __u64 icmp_ns;              // 40
 };
 
 // Context handoff XDP -> TC via bpf_xdp_adjust_meta (32 B, multiple of 4).
@@ -244,5 +286,7 @@ _Static_assert(sizeof(struct blocklist_key) == 20, "blocklist_key must be 20 B")
 _Static_assert(sizeof(struct counter_val) == 16, "counter_val must be 16 B");
 _Static_assert(sizeof(struct gen_ctl_val) == 8, "gen_ctl_val must be 8 B");
 _Static_assert(sizeof(struct gen_header_val) == 40, "gen_header_val must be 40 B");
+_Static_assert(sizeof(struct ev_rl_val) == 16, "ev_rl_val must be 16 B");
+_Static_assert(sizeof(struct ct_timeouts_val) == 48, "ct_timeouts_val must be 48 B");
 
 #endif // SONGBIRD_TYPES_H
