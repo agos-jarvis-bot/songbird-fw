@@ -173,7 +173,9 @@ Example: with `https` and `ssh` allowed on LAN and not on WAN, a LAN client reac
 
 ### 6.2 Local-out
 
-XDP sees only ingress, so locally originated Flows must be tracked on egress. The TC egress program, on a packet with no CT entry and a local source address, creates a CT entry pair with flag `LOCAL_OUT` and no Policy evaluation. The reply arriving on the WAN then matches the CT in XDP. Without this, the DNS forwarder, GitOps Sync, ACME and Alerting would see their replies dropped by Default Deny.
+XDP sees only ingress, so locally originated Flows must be tracked on egress. The TC egress program, on a packet with no CT entry and a local source address (`saddr` in `local_addrs`), creates a CT entry pair with flag `LOCAL_OUT` and no Policy evaluation. The reply arriving on the WAN then matches the CT in XDP. Without this, the DNS forwarder, GitOps Sync, ACME and Alerting would see their replies dropped by Default Deny.
+
+**Anti-spoof invariant (verified in #22):** XDP ingress **must** drop any incoming packet whose source address is in `local_addrs` *before* forwarding, regardless of kernel `rp_filter`. Without that ingress guard, a forwarded packet spoofing one of the firewall's own addresses would reach TC egress and be mistaken for `local-out`. Genuine asymmetric `local-out` (firewall sourcing from one local Interface's IP out another Interface) still matches `local_addrs` in TC egress.
 
 SNAT is not applied to local-out Flows: their source is already an Interface address.
 
@@ -376,8 +378,8 @@ struct flow_event {
 3. *Resolved by [ADR-0021](../../adr/0021-dnat-matched-after-translation.md)* (it was ADR-0010, original port): Service on translated traffic is matched on the translated port.
 4. **`fqdn` and `mac` Addresses**: in release 1.0 (decided 2026-10-19); design of §7.3 still to be done.
 5. **DNAT port and address ranges**: is expansion with a cap acceptable, or is a range structure needed? Ranges are now translated one to one, and `translateDestinationFrom` may hold subnets, which expand the same way.
-6. **XDP metadata support** on the reference NIC drivers, and whether it survives to TC on VLAN and `ppp0` devices.
-7. **Local-out detection** in TC egress: confirm the technique (no CT entry + local source address) against edge cases such as forwarded packets with spoofed local sources, which XDP must have dropped first.
+6. *Resolved (#21)*: verified in netns (`bpf/invariants_bpf_test.go`, `TestSpike21XDPMetadataHandoff`) that `bpf_xdp_adjust_meta` (32 B) survives XDP → TCX ingress on plain `veth` (native & generic XDP) and across 802.1Q VLAN (both parent and child `veth.100`). To guarantee correctness on `ppp0` (decapsulated skb) and any physical NIC driver that clears or lacks `xdp_adjust_meta`, TC ingress uses an **automatic fallback**: it checks `data_meta` presence and magic, and falls back to a `ct_main` lookup whenever `data_meta` is absent. Hardware driver fast-path vs fallback will be benchmarked on the Proxmox reference NICs in M5 (ADR-0007).
+7. *Resolved (#22)*: verified in a 3-netns topology (`bpf/invariants_bpf_test.go`, `TestSpike22LocalOutAndAntiSpoof`) with `rp_filter=0` that (no CT entry + `saddr` in `local_addrs`) cleanly identifies genuine and asymmetric `local-out` in TCX egress, while an XDP ingress anti-spoof drop (`saddr` in `local_addrs` → `XDP_DROP`) prevents forwarded spoofed-local packets from ever reaching TCX egress (§6.2).
 8. **Performance of the forwarding model**: the stack forwards about 1–2 Mpps per core, close to the R-047 target of 1 Mpps per core with 1 000 Policies. To be measured (issue #24) before the forwarding model of [ADR-0002](../../adr/0002-forwarding-model.md) is confirmed.
 9. **DNAT to a range**: when the Policy's `destination` is a range, how the target address of a Flow is chosen (e.g. a hash of the source, as for an SNAT pool, R-002.2) is not designed yet.
 
