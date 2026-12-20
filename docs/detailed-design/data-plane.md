@@ -51,8 +51,8 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | Map | Type | Key | Value | max_entries | GEN |
 |---|---|---|---|---|---|
 | `if_logical` | HASH | `{__u32 phys_ifindex; __u16 vlan_id; __u16 pad}` | `__u16 logical_if` | 256 | no |
-| `rulesets` | HASH | `{__u16 in_if, out_if}` | `__u16 ruleset_id` | 256 (ADR-0006) | no* |
-| `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u8 addr[16]}` | `struct bitmap` (128 B) | 262 144 | GEN |
+| `rulesets` | HASH | `{__u16 in_if, out_if}` | `__u16 ruleset_id` | 256 (ADR-0006) | GEN |
+| `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u16 pad; __u8 addr[16]}` (24 B, no padding) | `struct bitmap` (128 B) | 262 144 | GEN |
 | `port_class_tcp` / `port_class_udp` | ARRAY | `__u32 port` (`0..65535`, zero-extended from `dport`) | `__u16 port_class` | 65 536 | GEN |
 | `svc_bitmap` | ARRAY | `__u32 idx` (`(__u32)ruleset_id * MAX_PORT_CLASSES + class`) | `struct bitmap` | 262 144 (`MAX_RULESETS × MAX_PORT_CLASSES`) | GEN |
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
@@ -73,7 +73,7 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `gen_maps` | ARRAY_OF_MAPS | `__u32 slot` | inner-map fd | 2 | — |
 | `tail_calls` | PROG_ARRAY | `__u32 slot` | prog fd | 4 | no |
 
-\* `rulesets` is rewritten on Apply like the GEN maps, but it is tiny; it lives outside `gen_maps` only because the FIB lookup needs it before the generation is read. Alternative (preferred if simple): read `active_gen` first, then everything GEN including `rulesets`. **Decision needed in M2, task M2-01.**
+**M2-01 decision (`rulesets` scope):** `rulesets` lives **inside the GEN scope** (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`). `sb_xdp_entry` reads `active_gen` from `gen_ctl` first, so every GEN map (including `rulesets`) swaps atomically with no Apply-time race against in-flight packets. Because `BPF_MAP_TYPE_ARRAY_OF_MAPS` requires a uniform inner-map template per outer map, each GEN map has its own 2-slot `ARRAY_OF_MAPS` (`gen_<name>`).
 
 All GEN maps are sized from [ADR-0006](../../adr/0006-capacity-limits.md); the Validator/Compiler (DM-36) guarantees an Apply never exceeds them:
 - Every `ARRAY`, `PERCPU_ARRAY`, `ARRAY_OF_MAPS` and `PROG_ARRAY` map uses a `__u32` key (kernel requirement).
@@ -271,7 +271,7 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 
 | # | Item | Blocks | Resolution |
 |---|---|---|---|
-| 1 | `rulesets` map inside or outside the GEN scope (§2 \*) | M2-01 | M2-01 decides, one ADR line if it contradicts dataplane.md |
+| 1 | `rulesets` map inside or outside the GEN scope (§2) | M2-01 | Resolved in M2-01 (#106): inside GEN (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`), read after `gen_ctl.active_gen` |
 | 2 | TCX vs clsact attach | — | Resolved by [ADR-0013](../../adr/0013-minimum-kernel-and-attach-method.md) (see its status); spike 7.1 confirms the kernel |
 | 3 | PPPoE: does XDP metadata survive to TC on `ppp0`? | WAN on FTTH | spike 7.2; fallback: re-lookup in TC |
 | 4 | Exact `ct_entry` layout (§3 note) | M2-01 | static asserts are the contract |
