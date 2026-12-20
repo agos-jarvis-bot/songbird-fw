@@ -65,7 +65,12 @@ static __always_inline __u32 sb_ctz64(__u64 v) {
 }
 
 // Returns the lowest set bit index (0..1023), or 0xFFFF if bm is all zero.
-static __always_inline __u16 sb_first_set_bit(const struct bitmap *bm) {
+// Marked __noinline so the BPF verifier checks it once as a subprogram rather
+// than multiplying branch states across every caller path.
+static __noinline __u16 sb_first_set_bit(const struct bitmap *bm) {
+    if (!bm) {
+        return 0xFFFF;
+    }
 #pragma unroll
     for (int i = 0; i < SB_BITMAP_WORDS; i++) {
         __u64 w = bm->w[i];
@@ -171,20 +176,29 @@ static __always_inline void sb_classify_tuple(__u32 slot,
     }
 
     // 4. DNAT mask (ADR-0021): dnat Policies match only what they translated.
+    // Branchless 16-word loop keeps BPF verifier complexity O(1) across clang versions.
     void *m_dnat = bpf_map_lookup_elem(&gen_dnat_mask, &slot);
-    struct bitmap *bm_dnat = m_dnat ? bpf_map_lookup_elem(m_dnat, &rs_idx) : NULL;
+    if (!m_dnat) {
+        out->drop_reason = SB_DROP_DEFAULT_DENY;
+        return;
+    }
+    struct bitmap *bm_dnat = bpf_map_lookup_elem(m_dnat, &rs_idx);
+    if (!bm_dnat) {
+        out->drop_reason = SB_DROP_DEFAULT_DENY;
+        return;
+    }
 
     struct bitmap match;
-    __u16 dnat_word = in->dnat_rule_idx >> 6;
-    __u64 dnat_bit = 1ULL << (in->dnat_rule_idx & 63);
-
 #pragma unroll
     for (int i = 0; i < SB_BITMAP_WORDS; i++) {
-        __u64 allowed = bm_dnat ? ~bm_dnat->w[i] : ~0ULL;
-        if (in->is_dnat && dnat_word == (__u16)i) {
-            allowed |= dnat_bit;
+        match.w[i] = bm_src->w[i] & bm_dst->w[i] & bm_svc->w[i] & ~bm_dnat->w[i];
+    }
+    if (in->is_dnat) {
+        __u32 dw = (__u32)(in->dnat_rule_idx >> 6);
+        if (dw < SB_BITMAP_WORDS) {
+            __u64 bit = 1ULL << (in->dnat_rule_idx & 63);
+            match.w[dw] |= bm_src->w[dw] & bm_dst->w[dw] & bm_svc->w[dw] & bit;
         }
-        match.w[i] = bm_src->w[i] & bm_dst->w[i] & bm_svc->w[i] & allowed;
     }
 
     // 5. First-match semantics (R-014.4).
