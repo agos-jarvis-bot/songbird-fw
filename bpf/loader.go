@@ -1,0 +1,253 @@
+package bpf
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/rlimit"
+
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
+)
+
+// FlowEvent is the decoded ring-buffer event record emitted by the data plane.
+type FlowEvent struct {
+	TimestampNs uint64
+	PolicyGen   uint32
+	RulesetID   uint16
+	RuleIdx     uint16
+	InIf        uint16
+	Reason      uint16
+	Kind        uint8
+	Proto       uint8
+	Src         [16]byte
+	Dst         [16]byte
+	Sport       uint16
+	Dport       uint16
+	Packets     uint64
+	Bytes       uint64
+}
+
+// DecodeFlowEvent decodes a raw ring-buffer sample into a FlowEvent.
+func DecodeFlowEvent(raw []byte) (FlowEvent, error) {
+	var wire songbirdFlowEvent
+	if err := binary.Read(bytes.NewReader(raw), binary.LittleEndian, &wire); err != nil {
+		return FlowEvent{}, err
+	}
+	return FlowEvent{
+		TimestampNs: wire.TsNs,
+		PolicyGen:   wire.PolicyGen,
+		RulesetID:   wire.RulesetId,
+		RuleIdx:     wire.RuleIdx,
+		InIf:        wire.InIf,
+		Reason:      wire.Reason,
+		Kind:        wire.Kind,
+		Proto:       wire.Proto,
+		Src:         wire.Saddr,
+		Dst:         wire.Daddr,
+		Sport:       wire.Sport,
+		Dport:       wire.Dport,
+		Packets:     wire.Packets,
+		Bytes:       wire.Bytes,
+	}, nil
+}
+
+// Dataplane wraps the loaded production Songbird eBPF programs and maps.
+type Dataplane struct {
+	spec *ebpf.CollectionSpec
+	objs songbirdObjects
+}
+
+// Load removes the memlock rlimit and loads the Songbird eBPF objects into the kernel.
+func Load() (*Dataplane, error) {
+	if err := rlimit.RemoveMemlock(); err != nil {
+		return nil, fmt.Errorf("remove memlock rlimit: %w", err)
+	}
+	spec, err := loadSongbird()
+	if err != nil {
+		return nil, fmt.Errorf("load songbird spec: %w", err)
+	}
+	dp := &Dataplane{spec: spec}
+	if err := loadSongbirdObjects(&dp.objs, nil); err != nil {
+		return nil, fmt.Errorf("load songbird objects: %w", err)
+	}
+	return dp, nil
+}
+
+// Close releases all loaded eBPF programs and maps.
+func (d *Dataplane) Close() error {
+	return d.objs.Close()
+}
+
+// EventsMap returns the ring-buffer map for consuming FLOW_NEW / FLOW_DROP events.
+func (d *Dataplane) EventsMap() *ebpf.Map {
+	return d.objs.Events
+}
+
+// RegisterInterface maps (physIfindex, vlanID) -> logicalIf in `if_logical`.
+func (d *Dataplane) RegisterInterface(physIfindex uint32, vlanID, logicalIf uint16) error {
+	k := songbirdIfLogicalKey{
+		PhysIfindex: physIfindex,
+		VlanId:      vlanID,
+	}
+	return d.objs.IfLogical.Put(k, logicalIf)
+}
+
+// RegisterLocalIPv4 registers one of the firewall's own IPv4 addresses in `local_addrs`.
+func (d *Dataplane) RegisterLocalIPv4(ip [4]byte, ownerIf uint16) error {
+	k := songbirdLocalAddrKey{
+		Addr: classify.IPv4Mapped(ip[0], ip[1], ip[2], ip[3]),
+	}
+	return d.objs.LocalAddrs.Put(k, ownerIf)
+}
+
+// LoadGeneration populates every GEN inner map for `slot` (0 or 1) from comp.
+func (d *Dataplane) LoadGeneration(slot uint32, comp *classify.Compiled) error {
+	slot &= 1
+
+	install := func(name string, outer *ebpf.Map, fill func(m *ebpf.Map) error) error {
+		inner, err := ebpf.NewMap(d.spec.Maps[name].InnerMap)
+		if err != nil {
+			return fmt.Errorf("create inner map %s: %w", name, err)
+		}
+		defer func() { _ = inner.Close() }()
+		if err := fill(inner); err != nil {
+			return fmt.Errorf("fill %s: %w", name, err)
+		}
+		if err := outer.Put(slot, inner); err != nil {
+			return fmt.Errorf("install %s[%d]: %w", name, slot, err)
+		}
+		return nil
+	}
+
+	if err := install("gen_rulesets", d.objs.GenRulesets, func(m *ebpf.Map) error {
+		for pair, id := range comp.RulesetByPair {
+			if err := m.Put(songbirdRulesetKey{InIf: pair[0], OutIf: pair[1]}, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := install("gen_lpm_policy", d.objs.GenLpmPolicy, func(m *ebpf.Map) error {
+		for _, e := range comp.LPM {
+			k := songbirdLpmPolicyKey{
+				Prefixlen: uint32(32 + e.Prefix.Bits()), // #nosec G115 -- 32..160
+				RulesetId: e.RulesetID,
+				Dir:       e.Dir,
+				Addr:      e.Prefix.Addr().As16(),
+			}
+			if err := m.Put(k, songbirdBitmap{W: e.Bitmap}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	putPortTable := func(m *ebpf.Map, tbl []uint16) error {
+		keys := make([]uint32, len(tbl))
+		for i := range keys {
+			keys[i] = uint32(i) // #nosec G115 -- <= 65535
+		}
+		if _, err := m.BatchUpdate(keys, tbl, nil); err != nil {
+			for i, v := range tbl {
+				if err := m.Put(uint32(i), v); err != nil { // #nosec G115 -- <= 65535
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
+	if err := install("gen_port_class_tcp", d.objs.GenPortClassTcp, func(m *ebpf.Map) error {
+		return putPortTable(m, comp.PortClassTCP[:])
+	}); err != nil {
+		return err
+	}
+	if err := install("gen_port_class_udp", d.objs.GenPortClassUdp, func(m *ebpf.Map) error {
+		return putPortTable(m, comp.PortClassUDP[:])
+	}); err != nil {
+		return err
+	}
+	if err := install("gen_port_class_icmp", d.objs.GenPortClassIcmp, func(m *ebpf.Map) error {
+		return putPortTable(m, comp.PortClassICMP[:])
+	}); err != nil {
+		return err
+	}
+
+	if err := install("gen_svc_bitmap", d.objs.GenSvcBitmap, func(m *ebpf.Map) error {
+		for k, bm := range comp.SvcBitmap {
+			if err := m.Put(k, songbirdBitmap{W: bm}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := install("gen_dnat_mask", d.objs.GenDnatMask, func(m *ebpf.Map) error {
+		for rsID, bm := range comp.DNATMask {
+			if err := m.Put(uint32(rsID), songbirdBitmap{W: bm}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	return install("gen_rule_action", d.objs.GenRuleAction, func(m *ebpf.Map) error {
+		for rsID, bm := range comp.RuleAction {
+			if err := m.Put(uint32(rsID), songbirdBitmap{W: bm}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SetActiveGen atomically switches the active generation slot and sequence number.
+func (d *Dataplane) SetActiveGen(slot, seq uint32) error {
+	return d.objs.GenCtl.Put(uint32(0), songbirdGenCtlVal{
+		ActiveGen: slot & 1,
+		GenSeq:    seq,
+	})
+}
+
+// AttachXDP attaches sb_xdp_entry to ifindex using native XDP with automatic
+// fallback to generic XDP (ADR-0013).
+func (d *Dataplane) AttachXDP(ifindex int) (link.Link, error) {
+	l, err := link.AttachXDP(link.XDPOptions{
+		Program:   d.objs.SbXdpEntry,
+		Interface: ifindex,
+		Flags:     link.XDPDriverMode,
+	})
+	if err == nil {
+		return l, nil
+	}
+	return link.AttachXDP(link.XDPOptions{
+		Program:   d.objs.SbXdpEntry,
+		Interface: ifindex,
+		Flags:     link.XDPGenericMode,
+	})
+}
+
+// AttachTCX attaches sb_tc_in (ingress) or sb_tc_egress (egress) via TCX (ADR-0013).
+func (d *Dataplane) AttachTCX(ifindex int, attach ebpf.AttachType) (link.Link, error) {
+	prog := d.objs.SbTcIn
+	if attach == ebpf.AttachTCXEgress {
+		prog = d.objs.SbTcEgress
+	}
+	return link.AttachTCX(link.TCXOptions{
+		Program:   prog,
+		Attach:    attach,
+		Interface: ifindex,
+	})
+}

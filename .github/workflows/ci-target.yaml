@@ -1,0 +1,71 @@
+name: ci-target
+
+# Nightly CI-target job (ADR-0019 decision 3, Test Plan §5):
+# runs the L1 BPF and L2 integration suites inside a nested virtme-ng VM
+# booting the current Debian 13 (trixie) kernel package — the 0.1 target of
+# ADR-0013 — so kernel-version regressions are caught early without slowing PRs.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debian-13:
+    name: virtme-ng (Debian 13 kernel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install toolchain, QEMU and virtme-ng
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            clang llvm libbpf-dev iproute2 iputils-ping kmod \
+            qemu-system-x86 busybox-static virtiofsd python3-pip pipx
+          sudo pipx install --global virtme-ng || sudo pip install --break-system-packages virtme-ng
+          qemu-system-x86_64 --version | head -1
+          vng --version
+
+      - name: Check KVM access
+        run: |
+          ls -l /dev/kvm
+          sudo chmod 0666 /dev/kvm
+
+      - name: Fetch Debian 13 (trixie) kernel
+        id: kernel
+        run: |
+          chmod +x scripts/fetch-debian-kernel.sh
+          vmlinuz=$(./scripts/fetch-debian-kernel.sh "$RUNNER_TEMP/debian-kernel")
+          sudo chmod a+r "$vmlinuz"
+          echo "vmlinuz=$vmlinuz" >> "$GITHUB_OUTPUT"
+
+      - name: Build static privileged test binaries
+        run: |
+          go generate ./bpf/...
+          mkdir -p "$RUNNER_TEMP/tests"
+          CGO_ENABLED=0 go test -tags bpf -c -o "$RUNNER_TEMP/tests/env.test" ./test/env
+          CGO_ENABLED=0 go test -tags bpf -c -o "$RUNNER_TEMP/tests/bpf.test" ./bpf
+          CGO_ENABLED=0 go test -tags bpf -c -o "$RUNNER_TEMP/tests/integration.test" ./test/integration
+
+      - name: Run preflight, L1 BPF and L2 suites in Debian 13 guest
+        timeout-minutes: 12
+        run: |
+          sudo timeout -k 10 600 vng --disable-microvm --user root -m 2G -p 2 \
+            --rwdir "$RUNNER_TEMP/tests" -r "${{ steps.kernel.outputs.vmlinuz }}" \
+            --exec "set -e; uname -a;
+              SONGBIRD_ENV_SUMMARY='$RUNNER_TEMP/tests/summary.md' '$RUNNER_TEMP/tests/env.test' -test.v -test.run '^TestPreflight$';
+              '$RUNNER_TEMP/tests/bpf.test' -test.v;
+              '$RUNNER_TEMP/tests/integration.test' -test.v"
+          if [ -f "$RUNNER_TEMP/tests/summary.md" ]; then
+            cat "$RUNNER_TEMP/tests/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi

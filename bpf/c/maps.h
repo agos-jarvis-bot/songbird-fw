@@ -23,6 +23,13 @@ struct {
 } if_logical SEC(".maps");
 
 struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, MAX_IF_LOGICAL);
+    __type(key, struct local_addr_key);
+    __type(value, __u16);
+} local_addrs SEC(".maps");
+
+struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
     __uint(max_entries, MAX_CT);
     __type(key, struct ct_key);

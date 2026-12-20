@@ -32,6 +32,7 @@ const struct blocklist_key    *_unused_blocklist_key    __attribute__((unused));
 const struct counter_val      *_unused_counter_val      __attribute__((unused));
 const struct frag_v4_key      *_unused_frag_v4_key      __attribute__((unused));
 const struct if_logical_key   *_unused_if_logical_key   __attribute__((unused));
+const struct local_addr_key   *_unused_local_addr_key   __attribute__((unused));
 const struct gen_header_val   *_unused_gen_header_val   __attribute__((unused));
 
 struct {

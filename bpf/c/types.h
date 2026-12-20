@@ -174,6 +174,10 @@ struct if_logical_key {
     __u16 pad;                  //  6
 };
 
+struct local_addr_key {
+    __u8  addr[16];             //  0
+};
+
 struct ruleset_key {
     __u16 in_if;                //  0
     __u16 out_if;               //  2
@@ -274,6 +278,7 @@ _Static_assert(offsetof(struct flow_event, saddr) == 24, "flow_event.saddr offse
 _Static_assert(offsetof(struct flow_event, packets) == 64, "flow_event.packets offset");
 
 _Static_assert(sizeof(struct if_logical_key) == 8, "if_logical_key must be 8 B");
+_Static_assert(sizeof(struct local_addr_key) == 16, "local_addr_key must be 16 B");
 _Static_assert(sizeof(struct ruleset_key) == 4, "ruleset_key must be 4 B");
 _Static_assert(sizeof(struct lpm_policy_key) == 24, "lpm_policy_key must be 24 B");
 _Static_assert(sizeof(struct ruleset_meta_val) == 12, "ruleset_meta_val must be 12 B");
