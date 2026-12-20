@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.4-draft |
+| Version | 3.5-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -139,7 +139,7 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 | Class | Definition | Decided by |
 |---|---|---|
 | **Forwarded** | Enters an Interface, leaves another | RuleSet + Policies (§7), Default Deny |
-| **Local-in** | Addressed to an address of the firewall, not matched by a DNAT candidate | `allowAccess` and the System Services listening on the Interface that owns the address |
+| **Local-in** | Addressed to an address of the firewall, not matched by a DNAT candidate | Strict owner rule (`local_addrs[daddr] == in_logical_if`), `allowAccess` and the System Services listening on that Interface |
 | **Local-out** | Originated by the firewall (DNS upstream queries, Git push, ACME, alerting) | Always allowed; tracked so that replies are accepted |
 | **Control** | ARP, DHCP to the firewall | Always allowed (§5) |
 
@@ -151,21 +151,23 @@ The Compiler produces, per logical Interface:
 struct local_in_cfg {
     __u8  allow_ping;        // allowAccess contains ping
     __u8  allow_https;       // allowAccess contains https
+    __u8  allow_ssh;         // allowAccess contains ssh (TCP 22, issue #41)
     __u8  dhcp_active;       // DHCP server enabled on this Interface
     __u8  dns_active;        // Interface in systemServices.dns.listenOn (Zones expanded)
     __u8  ntp_active;        // Interface in systemServices.ntp.listenOn (Zones expanded)
 };
 ```
 
-The configuration used is the one of the **Interface that owns the targeted address** (FortiGate semantics), found through `local_addrs`, not the one of the Interface the packet arrives on. A new local-in Flow is accepted if, for that owner Interface:
+**Strict owner rule (issue #19):** a new local-in Flow is accepted **only if the ingress logical Interface owns the targeted address** (`local_addrs[daddr] == in_logical_if`) and, for that Interface:
 
 1. ICMP echo request and `allow_ping`;
-2. TCP to the management port (443) and `allow_https`;
-3. UDP 67 and `dhcp_active`, UDP/TCP 53 and `dns_active`, or UDP 123 and `ntp_active` (domain-model constraint DM-34);
+2. TCP to the management HTTPS port (`System.admin.httpsPort`, default 443) and `allow_https`;
+3. TCP 22 and `allow_ssh` (issue #41, 0.1 appliance management access);
+4. UDP 67 and `dhcp_active`, UDP/TCP 53 and `dns_active`, or UDP 123 and `ntp_active` (domain-model constraint DM-34);
 
-otherwise it is dropped with reason `local-in-deny` and a rate-limited event. Replies to local-out Flows are matched earlier by the CT lookup.
+otherwise it is dropped with reason `local-in-denied` and a rate-limited event. Replies to local-out Flows are matched earlier by the CT lookup.
 
-Example: with `https` allowed on LAN and not on WAN, a LAN client reaches the UI on the LAN address but not on the WAN address. A packet that arrives on one Interface and targets the address of another is judged by the owner's configuration; see the safeguard in §15.
+Example: with `https` and `ssh` allowed on LAN and not on WAN, a LAN client reaches the UI/SSH on the LAN address, while a packet arriving on WAN addressed to the LAN address is dropped (`local_addrs[daddr] != in_logical_if`).
 
 `local_addrs` is a hash `{address} → owner Interface`, maintained by the Network Driver.
 
@@ -369,7 +371,7 @@ struct flow_event {
 
 ## 15. Open questions
 
-1. **Cross-interface access to local addresses**: with the owner rule, a packet arriving on the WAN but addressed to the LAN address of the firewall is accepted if the LAN allows `https`. On the Internet such a packet is rarely routable, but an on-link attacker (the upstream router) can send it. Proposed safeguard: accept a local-in Flow only if the ingress Interface owns the address (strict owner rule). The earlier variant based on `role: wan` is no longer possible, since `role` was removed. To be decided.
+1. *Resolved (#19)*: **strict owner rule** adopted — a local-in Flow is accepted only when the ingress logical Interface owns the targeted address (`local_addrs[daddr] == in_logical_if`, §6.1).
 2. **Management port**: configurable in the schema (`System.admin.httpsPort`, default 443). A `dnat` Policy on the same address and port while `https` is allowed on that Interface is rejected by DM-35.
 3. *Resolved by [ADR-0021](../../adr/0021-dnat-matched-after-translation.md)* (it was ADR-0010, original port): Service on translated traffic is matched on the translated port.
 4. **`fqdn` and `mac` Addresses**: in release 1.0 (decided 2026-10-19); design of §7.3 still to be done.

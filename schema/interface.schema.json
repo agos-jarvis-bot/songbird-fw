@@ -55,7 +55,7 @@
           "maximum": 9216
         },
         "allowAccess": {
-          "description": "Management Services of the firewall itself reachable through the addresses of this Interface (RA R-056; FortiGate: allowaccess). Closed list: 'https' = management UI/API (further restricted by System.spec.admin.trustedHosts), 'ping' = ICMP echo, 'ssh' = command-line interface when available. System Services (DNS, NTP, DHCP) are NOT configured here: see System.spec.systemServices.<service>.listenOn (R-058). Empty/omitted = none.",
+          "description": "Management Services of the firewall itself reachable through the addresses of this Interface under the strict owner rule — the packet must arrive on the Interface that owns the destination address (RA R-056, #19). Closed list: 'https' = management UI/API (further restricted by System.spec.admin.trustedHosts), 'ping' = ICMP echo, 'ssh' = SSH command-line management (TCP 22, active from 0.1, #41). System Services (DNS, NTP, DHCP) are NOT configured here: see System.spec.systemServices.<service>.listenOn (R-058). Empty/omitted = none.",
           "type": "array",
           "uniqueItems": true,
           "items": {
