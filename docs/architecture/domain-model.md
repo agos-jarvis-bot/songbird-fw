@@ -253,7 +253,7 @@ Consequences on this model:
 | parent | ref Interface | for `vlan` | the physical Interface carrying the 802.1Q tag (DM-03) |
 | vlanId | integer 1–4094 | for `vlan` | |
 | addresses | list of IPv4 address/prefix | yes | primary, secondary and additional subnets |
-| allowAccess | list of enum (ping, https) | no | what may be reached on the firewall **through the addresses of this Interface**, whatever Interface the packet arrives on; default: none (DM-05) |
+| allowAccess | list of enum (ping, https, ssh) | no | Management Services reachable on the firewall through the addresses of this Interface, under the **strict owner rule** (the packet must also arrive on this Interface); default: none (DM-05, #19, #41) |
 | dhcp | DhcpConfig | no | DHCP server on this Interface; allowed on any Interface. Its place may move to SystemServices (open question) |
 
 ### DhcpConfig (composed in Interface)
@@ -445,7 +445,7 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 |---|---|
 | DM-03 | `type = vlan` requires `parent` (a `physical` Interface) and `vlanId` ∈ 1–4094; `(parent, vlanId)` is unique. `type = physical` has neither. |
 | DM-04 | Interfaces with IPs in overlapping subnets are rejected. |
-| DM-05 | `allowAccess` contains only Management Services: `ping`, `https` and `ssh`, without duplicates. Default: empty. `ping` governs ICMP echo only. It applies to the addresses of the Interface (owner rule), not to the Interface the packet arrives on. |
+| DM-05 | `allowAccess` contains only Management Services: `ping`, `https` and `ssh`, without duplicates. Default: empty. `ping` governs ICMP echo only. Enforced with the **strict owner rule** (#19): a local-in Flow is accepted only when the ingress Interface owns the targeted address and allows the service. |
 | DM-34 | A System Service implicitly accepts its own ports on the Interfaces where it listens, independently of `allowAccess` and of Policies: the DNS server (UDP/TCP 53) and the NTP server (UDP 123) on their `listenOn` Interfaces, the DHCP server (UDP 67) where `dhcp.enabled`. `allowAccess` governs only Management Services. |
 | DM-45 | `listenOn` references existing Interfaces or Zones; a Zone stands for all its members. An Interface appears at most once in the expanded list of a service. |
 

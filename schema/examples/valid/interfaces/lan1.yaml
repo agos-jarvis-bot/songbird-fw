@@ -9,7 +9,7 @@ spec:
   type: "vlan"
   parent: "trunk"
   vlanId: 10
-  allowAccess: ["https", "ping"]
+  allowAccess: ["https", "ping", "ssh"]
   ipv4:
     mode: "static"
     addresses: ["192.168.0.1/24"]
