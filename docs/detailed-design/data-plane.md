@@ -274,7 +274,7 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 |---|---|---|---|
 | 1 | `rulesets` map inside or outside the GEN scope (§2) | M2-01 | Resolved in M2-01 (#106): inside GEN (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`), read after `gen_ctl.active_gen` |
 | 2 | TCX vs clsact attach | — | Resolved by [ADR-0013](../../adr/0013-minimum-kernel-and-attach-method.md) (see its status); spike 7.1 confirms the kernel |
-| 3 | PPPoE: does XDP metadata survive to TC on `ppp0`? | WAN on FTTH | spike 7.2; fallback: re-lookup in TC |
+| 3 | PPPoE / NIC drivers: does XDP metadata survive to TC on `ppp0` and VLAN? | WAN on FTTH | Resolved (#21): survives on `veth` (native/generic) & 802.1Q VLAN (parent & child); TC ingress uses automatic magic-checked fallback (`ct_main` re-lookup) when `data_meta` is absent (`ppp0` or unsupported NIC drivers) |
 | 4 | Exact `ct_entry` layout (§3 note) | M2-01 | static asserts are the contract |
 
 ---
