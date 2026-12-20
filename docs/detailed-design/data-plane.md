@@ -248,6 +248,7 @@ Rate limiting (R-026.1): per-CPU token bucket in a 2-entry `PERCPU_ARRAY` (`{tok
 10 snat-exhausted
 11 fragment-dropped     (R-053)
 12 ct-invalid
+13 policy-change        (ADR-0004, R-054)
 ```
 
 Go mirrors this enum in one generated file; adding a reason is a schema-of-record change (both sides, one PR).

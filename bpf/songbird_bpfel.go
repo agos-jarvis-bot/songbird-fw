@@ -57,6 +57,16 @@ type songbirdCtKey struct {
 	Pad   [3]uint8
 }
 
+type songbirdCtTimeoutsVal struct {
+	_          structs.HostLayout
+	TcpEstNs   uint64
+	TcpHsNs    uint64
+	TcpCloseNs uint64
+	UdpNs      uint64
+	UdpBiNs    uint64
+	IcmpNs     uint64
+}
+
 type songbirdDnatCandKey struct {
 	_     structs.HostLayout
 	InIf  uint16
@@ -91,7 +101,14 @@ const (
 	songbirdDropReasonSB_DROP_SNAT_EXHAUSTED      songbirdDropReason = 10
 	songbirdDropReasonSB_DROP_FRAGMENT_DROPPED    songbirdDropReason = 11
 	songbirdDropReasonSB_DROP_CT_INVALID          songbirdDropReason = 12
+	songbirdDropReasonSB_DROP_POLICY_CHANGE       songbirdDropReason = 13
 )
+
+type songbirdEvRlVal struct {
+	_            structs.HostLayout
+	Tokens       uint64
+	LastRefillNs uint64
+}
 
 type songbirdFlowEvent struct {
 	_         structs.HostLayout
@@ -196,7 +213,10 @@ const (
 	songbirdMapCountersDrop         = "counters_drop"
 	songbirdMapCountersMisc         = "counters_misc"
 	songbirdMapCtMain               = "ct_main"
+	songbirdMapCtScratch            = "ct_scratch"
 	songbirdMapCtSyn                = "ct_syn"
+	songbirdMapCtTimeouts           = "ct_timeouts"
+	songbirdMapEvRl                 = "ev_rl"
 	songbirdMapEvents               = "events"
 	songbirdMapFragV4               = "frag_v4"
 	songbirdMapGenBlocklist         = "gen_blocklist"
@@ -225,9 +245,11 @@ const (
 	songbirdVarUnusedCounterVal     = "_unused_counter_val"
 	songbirdVarUnusedCtEntry        = "_unused_ct_entry"
 	songbirdVarUnusedCtKey          = "_unused_ct_key"
+	songbirdVarUnusedCtTimeoutsVal  = "_unused_ct_timeouts_val"
 	songbirdVarUnusedDnatCandKey    = "_unused_dnat_cand_key"
 	songbirdVarUnusedDnatCandVal    = "_unused_dnat_cand_val"
 	songbirdVarUnusedDropReason     = "_unused_drop_reason"
+	songbirdVarUnusedEvRlVal        = "_unused_ev_rl_val"
 	songbirdVarUnusedFlowEvent      = "_unused_flow_event"
 	songbirdVarUnusedFragV4Key      = "_unused_frag_v4_key"
 	songbirdVarUnusedGenCtlVal      = "_unused_gen_ctl_val"
@@ -295,7 +317,10 @@ type songbirdMapSpecs struct {
 	CountersDrop      *ebpf.MapSpec `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.MapSpec `ebpf:"counters_misc"`
 	CtMain            *ebpf.MapSpec `ebpf:"ct_main"`
+	CtScratch         *ebpf.MapSpec `ebpf:"ct_scratch"`
 	CtSyn             *ebpf.MapSpec `ebpf:"ct_syn"`
+	CtTimeouts        *ebpf.MapSpec `ebpf:"ct_timeouts"`
+	EvRl              *ebpf.MapSpec `ebpf:"ev_rl"`
 	Events            *ebpf.MapSpec `ebpf:"events"`
 	FragV4            *ebpf.MapSpec `ebpf:"frag_v4"`
 	GenBlocklist      *ebpf.MapSpec `ebpf:"gen_blocklist"`
@@ -327,9 +352,11 @@ type songbirdVariableSpecs struct {
 	UnusedCounterVal     *ebpf.VariableSpec `ebpf:"_unused_counter_val"`
 	UnusedCtEntry        *ebpf.VariableSpec `ebpf:"_unused_ct_entry"`
 	UnusedCtKey          *ebpf.VariableSpec `ebpf:"_unused_ct_key"`
+	UnusedCtTimeoutsVal  *ebpf.VariableSpec `ebpf:"_unused_ct_timeouts_val"`
 	UnusedDnatCandKey    *ebpf.VariableSpec `ebpf:"_unused_dnat_cand_key"`
 	UnusedDnatCandVal    *ebpf.VariableSpec `ebpf:"_unused_dnat_cand_val"`
 	UnusedDropReason     *ebpf.VariableSpec `ebpf:"_unused_drop_reason"`
+	UnusedEvRlVal        *ebpf.VariableSpec `ebpf:"_unused_ev_rl_val"`
 	UnusedFlowEvent      *ebpf.VariableSpec `ebpf:"_unused_flow_event"`
 	UnusedFragV4Key      *ebpf.VariableSpec `ebpf:"_unused_frag_v4_key"`
 	UnusedGenCtlVal      *ebpf.VariableSpec `ebpf:"_unused_gen_ctl_val"`
@@ -366,7 +393,10 @@ type songbirdMaps struct {
 	CountersDrop      *ebpf.Map `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.Map `ebpf:"counters_misc"`
 	CtMain            *ebpf.Map `ebpf:"ct_main"`
+	CtScratch         *ebpf.Map `ebpf:"ct_scratch"`
 	CtSyn             *ebpf.Map `ebpf:"ct_syn"`
+	CtTimeouts        *ebpf.Map `ebpf:"ct_timeouts"`
+	EvRl              *ebpf.Map `ebpf:"ev_rl"`
 	Events            *ebpf.Map `ebpf:"events"`
 	FragV4            *ebpf.Map `ebpf:"frag_v4"`
 	GenBlocklist      *ebpf.Map `ebpf:"gen_blocklist"`
@@ -394,7 +424,10 @@ func (m *songbirdMaps) Close() error {
 		m.CountersDrop,
 		m.CountersMisc,
 		m.CtMain,
+		m.CtScratch,
 		m.CtSyn,
+		m.CtTimeouts,
+		m.EvRl,
 		m.Events,
 		m.FragV4,
 		m.GenBlocklist,
@@ -427,9 +460,11 @@ type songbirdVariables struct {
 	UnusedCounterVal     *ebpf.Variable `ebpf:"_unused_counter_val"`
 	UnusedCtEntry        *ebpf.Variable `ebpf:"_unused_ct_entry"`
 	UnusedCtKey          *ebpf.Variable `ebpf:"_unused_ct_key"`
+	UnusedCtTimeoutsVal  *ebpf.Variable `ebpf:"_unused_ct_timeouts_val"`
 	UnusedDnatCandKey    *ebpf.Variable `ebpf:"_unused_dnat_cand_key"`
 	UnusedDnatCandVal    *ebpf.Variable `ebpf:"_unused_dnat_cand_val"`
 	UnusedDropReason     *ebpf.Variable `ebpf:"_unused_drop_reason"`
+	UnusedEvRlVal        *ebpf.Variable `ebpf:"_unused_ev_rl_val"`
 	UnusedFlowEvent      *ebpf.Variable `ebpf:"_unused_flow_event"`
 	UnusedFragV4Key      *ebpf.Variable `ebpf:"_unused_frag_v4_key"`
 	UnusedGenCtlVal      *ebpf.Variable `ebpf:"_unused_gen_ctl_val"`

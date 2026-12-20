@@ -28,6 +28,8 @@ const struct ct_entry        *_unused_ct_entry        __attribute__((unused));
 const struct frag_v4_key     *_unused_frag_v4_key     __attribute__((unused));
 const struct if_logical_key  *_unused_if_logical_key  __attribute__((unused));
 const struct gen_header_val  *_unused_gen_header_val  __attribute__((unused));
+const struct ev_rl_val       *_unused_ev_rl_val       __attribute__((unused));
+const struct ct_timeouts_val *_unused_ct_timeouts_val __attribute__((unused));
 
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);

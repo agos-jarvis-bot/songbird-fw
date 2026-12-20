@@ -29,6 +29,8 @@ const struct blocklist_key    *_unused_blocklist_key    __attribute__((unused));
 const struct counter_val      *_unused_counter_val      __attribute__((unused));
 const struct gen_ctl_val      *_unused_gen_ctl_val      __attribute__((unused));
 const struct gen_header_val   *_unused_gen_header_val   __attribute__((unused));
+const struct ev_rl_val        *_unused_ev_rl_val        __attribute__((unused));
+const struct ct_timeouts_val  *_unused_ct_timeouts_val  __attribute__((unused));
 const enum drop_reason        *_unused_drop_reason      __attribute__((unused));
 
 SEC("xdp")

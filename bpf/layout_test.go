@@ -80,11 +80,13 @@ func TestDropReasonWireValues(t *testing.T) {
 		"snat-exhausted":      songbirdDropReasonSB_DROP_SNAT_EXHAUSTED,
 		"fragment-dropped":    songbirdDropReasonSB_DROP_FRAGMENT_DROPPED,
 		"ct-invalid":          songbirdDropReasonSB_DROP_CT_INVALID,
+		"policy-change":       songbirdDropReasonSB_DROP_POLICY_CHANGE,
 	}
 	expectedIdx := []string{
 		"none", "malformed", "ipv6-unsupported", "blocklist", "no-ruleset",
 		"default-deny", "policy-drop", "local-in-denied", "dnat-route-mismatch",
 		"dnat-shadowed", "snat-exhausted", "fragment-dropped", "ct-invalid",
+		"policy-change",
 	}
 	for i, name := range expectedIdx {
 		if got := want[name]; int(got) != i {
