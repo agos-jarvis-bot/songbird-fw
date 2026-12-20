@@ -146,7 +146,8 @@ type songbirdLpmPolicyKey struct {
 	_         structs.HostLayout
 	Prefixlen uint32
 	RulesetId uint16
-	Pad       uint16
+	Dir       uint8
+	Pad       uint8
 	Addr      [16]uint8
 }
 
@@ -205,8 +206,10 @@ const (
 	songbirdMapGenDnatMask          = "gen_dnat_mask"
 	songbirdMapGenHeader            = "gen_header"
 	songbirdMapGenLpmPolicy         = "gen_lpm_policy"
+	songbirdMapGenPortClassIcmp     = "gen_port_class_icmp"
 	songbirdMapGenPortClassTcp      = "gen_port_class_tcp"
 	songbirdMapGenPortClassUdp      = "gen_port_class_udp"
+	songbirdMapGenRuleAction        = "gen_rule_action"
 	songbirdMapGenRuleNames         = "gen_rule_names"
 	songbirdMapGenRulesetMeta       = "gen_ruleset_meta"
 	songbirdMapGenRulesets          = "gen_rulesets"
@@ -302,8 +305,10 @@ type songbirdMapSpecs struct {
 	GenDnatMask       *ebpf.MapSpec `ebpf:"gen_dnat_mask"`
 	GenHeader         *ebpf.MapSpec `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.MapSpec `ebpf:"gen_lpm_policy"`
+	GenPortClassIcmp  *ebpf.MapSpec `ebpf:"gen_port_class_icmp"`
 	GenPortClassTcp   *ebpf.MapSpec `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.MapSpec `ebpf:"gen_port_class_udp"`
+	GenRuleAction     *ebpf.MapSpec `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.MapSpec `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.MapSpec `ebpf:"gen_ruleset_meta"`
 	GenRulesets       *ebpf.MapSpec `ebpf:"gen_rulesets"`
@@ -371,8 +376,10 @@ type songbirdMaps struct {
 	GenDnatMask       *ebpf.Map `ebpf:"gen_dnat_mask"`
 	GenHeader         *ebpf.Map `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.Map `ebpf:"gen_lpm_policy"`
+	GenPortClassIcmp  *ebpf.Map `ebpf:"gen_port_class_icmp"`
 	GenPortClassTcp   *ebpf.Map `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.Map `ebpf:"gen_port_class_udp"`
+	GenRuleAction     *ebpf.Map `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.Map `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.Map `ebpf:"gen_ruleset_meta"`
 	GenRulesets       *ebpf.Map `ebpf:"gen_rulesets"`
@@ -397,8 +404,10 @@ func (m *songbirdMaps) Close() error {
 		m.GenDnatMask,
 		m.GenHeader,
 		m.GenLpmPolicy,
+		m.GenPortClassIcmp,
 		m.GenPortClassTcp,
 		m.GenPortClassUdp,
+		m.GenRuleAction,
 		m.GenRuleNames,
 		m.GenRulesetMeta,
 		m.GenRulesets,

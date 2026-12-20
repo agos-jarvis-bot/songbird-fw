@@ -59,6 +59,8 @@ func TestLoadMapsAndStubPrograms(t *testing.T) {
 		{"gen_lpm_policy", objs.GenLpmPolicy},
 		{"gen_port_class_tcp", objs.GenPortClassTcp},
 		{"gen_port_class_udp", objs.GenPortClassUdp},
+		{"gen_port_class_icmp", objs.GenPortClassIcmp},
+		{"gen_rule_action", objs.GenRuleAction},
 		{"gen_svc_bitmap", objs.GenSvcBitmap},
 		{"gen_ruleset_meta", objs.GenRulesetMeta},
 		{"gen_rule_names", objs.GenRuleNames},

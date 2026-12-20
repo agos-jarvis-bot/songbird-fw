@@ -140,7 +140,8 @@ struct ruleset_key {
 struct lpm_policy_key {
     __u32 prefixlen;            //  0
     __u16 ruleset_id;           //  4
-    __u16 pad;                  //  6
+    __u8  dir;                  //  6  0 = src, 1 = dst
+    __u8  pad;                  //  7
     __u8  addr[16];             //  8
 };
 
