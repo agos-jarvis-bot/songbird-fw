@@ -15,6 +15,7 @@ Open-source network firewall appliance: FortiGate-like operational simplicity on
 | [`schema/`](schema/) | Configuration schema (JSON Schema 2020-12, `config.songbird-fw.com/v1alpha1`), example configuration, negative test corpus, validator prototype |
 | [`docs/legacy/`](docs/legacy/) | Superseded documents kept for reference |
 | [`docs/guides/`](docs/guides/) | Guides for contributors that are not project documents, e.g. a [Go primer](docs/guides/go-primer.md) |
+| [`docs/assets/brand/`](https://github.com/songbird-fw/songbird-fw/tree/main/docs/assets/brand) | Brand assets: logo SVGs, custom wordmark lockups, PNG icons, OG image, and usage notes |
 
 | [`cmd/songbird/`](cmd/songbird/) | CLI entry point (`validate`, `fmt`) |
 | [`internal/`](internal/) | Control-plane packages (`cli`, `config`, `diag`, `validate`) |

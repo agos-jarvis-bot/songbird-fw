@@ -12,14 +12,15 @@ site_dir: site
 
 exclude_docs: |
   04-adr/0000-template.md
+  assets/brand/README.md
 
 extra_css:
   - assets/extra.css
 
 theme:
   name: material
-  logo: assets/songbird-mark.png
-  favicon: assets/songbird-mark.png
+  logo: assets/brand/songbird-mark.svg
+  favicon: assets/brand/songbird-mark.svg
   features:
     - navigation.sections
     - navigation.top
