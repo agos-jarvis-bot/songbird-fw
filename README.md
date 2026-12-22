@@ -8,7 +8,7 @@ Songbird is an open-source network firewall for Linux. The policy is YAML in a G
 
 ## A rule change is a diff
 
-Let the office out to the web, and nothing else:
+Let the office reach the web, DNS and ping, and nothing else:
 
 ```diff
    from: "internal"
@@ -41,12 +41,12 @@ git clone https://github.com/songbird-fw/songbird-fw && cd songbird-fw
 go run ./cmd/songbird validate schema/examples/valid
 ```
 
-It checks what a schema cannot. In this case the DHCP server tells clients to use the firewall for DNS, on an interface where DNS is not listening:
+It also checks what a schema cannot, such as an interface that two zones claim:
 
 ```console
-$ go run ./cmd/songbird validate schema/examples/invalid/47-dhcp-advertises-silent-dns
-system.yaml:8: dhcp-advertises-silent-service: System/system: the pool advertises the firewall as DNS server but 'lan' (or its Zone) is not in systemServices.dns.listenOn (R-017.6) (/spec/systemServices/dhcp/lan/dnsServers)
-2 objects, 1 errors
+$ go run ./cmd/songbird validate schema/examples/invalid/14-zone-overlap
+zone-z2.yaml:4: zone-overlap: Zone/z2: Interface 'lan' already belongs to Zone 'z1' (/spec/interfaces/0)
+3 objects, 1 errors
 ```
 
 The other commands and the full rule list are in the [schema README](schema/README.md).
