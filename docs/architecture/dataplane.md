@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.6-draft |
+| Version | 3.7-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.7**: post-audit alignment with `bpf/c/*.h` and DD-DP 0.1.6-draft: synced `gen_header` (40 B, §8), `lpm_policy` key (§7.2), `flow_event` (§11), `ssh_port` (§6.1), `snat-exhausted` and SNAT pool status (§10); removed phantom `LOCAL_OUT` flag (§6.2) and `nat.mode = interface` (§10); noted `local-in` does not yet create CT / `FLOW_NEW` (§6.1), anti-spoof reuses `blocklist` (§6.2, §11), and ICMP RELATED looks up the embedded (non-inverted) tuple (§9).
 - **3.6**: post-M2 audit alignment with `bpf/c/types.h` and `bpf/c/maps.h`: `local_in_cfg` widened with `https_port`/`ssh_port`/`pad[2]` (12 B, §6.1), note that `local_in_map` is currently non-generational in M2 (§8), `ct_entry` field order aligned with DD §3 (§9), and drop-reason names aligned with DD §10 (§11).
 - **3.5**: strict owner rule for `local-in` (#19) and `ssh` in `allowAccess` (#41); empirical verification of XDP → TCX metadata handoff (#21) and `local-out` / anti-spoof invariants (#22).
 - **3.4**: DNAT is matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md), superseding ADR-0010): the classifier runs on the translated tuple, and the `dnat` Policies of a RuleSet are masked out for packets they did not translate (§7.4). Candidate keys come from `translateDestinationFrom` / `translateServiceFrom`, with wildcard keys for `any` and for an unchanged port; port ranges are translated one to one (§10). `both` combines DNAT and SNAT on one Flow; `ct_entry.nat_addr` holds the SNAT side and the DNAT target is read from `peer` (§9).
@@ -167,10 +168,10 @@ struct local_in_cfg {        // 12 bytes, matches bpf/c/types.h
 
 1. ICMP echo request and `allow_ping`;
 2. TCP to the management HTTPS port (`System.admin.httpsPort`, default 443) and `allow_https`;
-3. TCP 22 and `allow_ssh` (issue #41, 0.1 appliance management access);
+3. TCP to the configured SSH port (`local_in_cfg.ssh_port`, default 22 when 0) and `allow_ssh` (issue #41, 0.1 appliance management access);
 4. UDP 67 and `dhcp_active`, UDP/TCP 53 and `dns_active`, or UDP 123 and `ntp_active` (domain-model constraint DM-34);
 
-otherwise it is dropped with reason `local-in-denied` and a rate-limited event. Replies to local-out Flows are matched earlier by the CT lookup.
+otherwise it is dropped with reason `local-in-denied` and a rate-limited event. Replies to local-out Flows are matched earlier by the CT lookup. *(Note: in M2, admitted `local-in` packets return `XDP_PASS` directly without creating a CT entry or emitting `FLOW_NEW`; tracking `local-in` Flows in CT for ADR-0004 re-check is pending M3.)*
 
 Example: with `https` and `ssh` allowed on LAN and not on WAN, a LAN client reaches the UI/SSH on the LAN address, while a packet arriving on WAN addressed to the LAN address is dropped (`local_addrs[daddr] != in_logical_if`).
 
@@ -178,9 +179,9 @@ Example: with `https` and `ssh` allowed on LAN and not on WAN, a LAN client reac
 
 ### 6.2 Local-out
 
-XDP sees only ingress, so locally originated Flows must be tracked on egress. The TC egress program, on a packet with no CT entry and a local source address (`saddr` in `local_addrs`), creates a CT entry pair with flag `LOCAL_OUT` and no Policy evaluation. The reply arriving on the WAN then matches the CT in XDP. Without this, the DNS forwarder, GitOps Sync, ACME and Alerting would see their replies dropped by Default Deny.
+XDP sees only ingress, so locally originated Flows must be tracked on egress. The TC egress program (not yet wired in M2; tracked in M4/M5), on a packet with no CT entry and a local source address (`saddr` in `local_addrs`), will create a CT entry pair with no Policy evaluation (the `LOCAL_OUT` flag is not yet allocated in `ct_entry.flags`, DD §3). The reply arriving on the WAN then matches the CT in XDP. Without this, the DNS forwarder, GitOps Sync, ACME and Alerting would see their replies dropped by Default Deny.
 
-**Anti-spoof invariant (verified in #22):** XDP ingress **must** drop any incoming packet whose source address is in `local_addrs` *before* forwarding, regardless of kernel `rp_filter`. Without that ingress guard, a forwarded packet spoofing one of the firewall's own addresses would reach TC egress and be mistaken for `local-out`. Genuine asymmetric `local-out` (firewall sourcing from one local Interface's IP out another Interface) still matches `local_addrs` in TC egress.
+**Anti-spoof invariant (verified in #22):** XDP ingress **must** drop any incoming packet whose source address is in `local_addrs` *before* forwarding, regardless of kernel `rp_filter`. Without that ingress guard, a forwarded packet spoofing one of the firewall's own addresses would reach TC egress and be mistaken for `local-out`. In M2 the drop emits `FLOW_DROP` reusing reason `blocklist` until the wire enum (DD §10) is extended. Genuine asymmetric `local-out` (firewall sourcing from one local Interface's IP out another Interface) still matches `local_addrs` in TC egress.
 
 SNAT is not applied to local-out Flows: their source is already an Interface address.
 
@@ -212,7 +213,7 @@ Same approach as Polycube / pcn-iptables, now per RuleSet:
 
 | Dimension | BPF structure | Precomputation (Go) |
 |---|---|---|
-| Source / destination | `LPM_TRIE`, key `{prefixlen, ruleset_id, addr[16]}` → bitmap. The `ruleset_id` is part of the prefix, so one trie serves all RuleSets | LPM returns only the longest prefix, so each prefix's bitmap also contains the Policies of the prefixes that include it. The predefined Address `any` is the IPv4 entry `::ffff:0:0/96`. Ranges are decomposed into CIDRs; groups are the union of their members; InterfaceAddresses is resolved to the Interface's subnets |
+| Source / destination | `LPM_TRIE`, key `{prefixlen, ruleset_id, dir, pad, addr[16]}` (`dir`: `0=src`, `1=dst`, DD §2) → bitmap. The `ruleset_id` and `dir` are part of the prefix, so one trie serves both directions and all RuleSets | LPM returns only the longest prefix, so each prefix's bitmap also contains the Policies of the prefixes that include it. The predefined Address `any` is the IPv4 entry `::ffff:0:0/96`. Ranges are decomposed into CIDRs; groups are the union of their members; InterfaceAddresses is resolved to the Interface's subnets |
 | Service | `ARRAY[65536]` per protocol (TCP, UDP) → `u16 port_class`, then `ARRAY[ruleset][class]` → bitmap | Equivalence classes computed over **all** Policies, so the 64 K arrays are shared by every RuleSet; ICMP uses the same technique on `type`; `any` sets the bit for every class |
 
 Cost per **new** Flow: about 5 lookups and an AND on 16 words, independent of the number of Policies up to the per-RuleSet limit. Established Flows skip the classifier (§9).
@@ -260,14 +261,13 @@ Configuration maps are `ARRAY_OF_MAPS` / `HASH_OF_MAPS` with **two generations**
 **Generational** (configuration): RuleSet selection, classifier maps, DNAT candidates, egress addresses, blocklist.
 **Not generational** (state): CT, SNAT reverse table, counters, ring buffer. *(Note: in M2 `local_in_map` is still a plain `ARRAY`; moving it into the GEN scope for atomic `allowAccess` swap is to be evaluated in M3.)*
 
-Each generation carries a header:
+Each generation carries a header (40 bytes, matches `bpf/c/types.h` and DD §2):
 
 ```c
 struct gen_header {
-    __u32 gen;            // monotonically increasing
+    __u32 gen_seq;        // monotonically increasing
     __u32 plan_version;   // layout version of the compiled plan
-    __u8  commit_id[32];  // Git commit compiled into this generation (SHA-1 zero-padded or SHA-256)
-    __u64 applied_ns;
+    __u8  hash[32];       // hash of the compiled configuration section (commit / config digest)
 };
 ```
 
@@ -303,7 +303,7 @@ struct ct_entry {             // 96 bytes, matches bpf/c/types.h and DD §3
 - `LRU_HASH` with **two entries per Flow** (ORIG and REPLY): a reply is found with a direct lookup, without normalising the tuple. `peer` allows re-classification and deletion of both entries from either direction.
 - **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies.
-- **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and the inverted tuple is looked up. Without it Path MTU Discovery breaks.
+- **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main` (both directions are stored). Without it Path MTU Discovery breaks.
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
 - **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow) plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.
 - **SYN flood protection**: entries in `SYN_SENT` live in a **separate, smaller map**; the Flow moves to the main map at the first reply. A SYN proxy in XDP can be added later.
@@ -316,9 +316,9 @@ General rule: **XDP reads, TC writes.** XDP consults the NAT maps to know the re
 | Function | Hook | Mechanism |
 |---|---|---|
 | **DNAT** via the `nat` section of a Policy (R-003) | Candidate lookup and verdict in XDP (§7.4), rewrite in TC ingress | `dnat_candidates` as in §7.4. Original ports are expanded into one entry per port, up to the limit in ADR-0006, and translated one to one to the ports of the Policy's `service`, or keep their port when `translateServiceFrom` is omitted |
-| **SNAT / masquerade** (R-002), also for `both` | TC egress of the output Interface | Applied when the matched Policy has `nat.mode = interface` (flag stored in CT). Source = primary address of the output Interface (`egress_addr` map). First packet: random port in a range (e.g. 32768–60999) inserted with `BPF_NOEXIST` into `snat_rev`, at most N attempts (same scheme as Cilium). Port space exhausted → drop + counter + event `nat-exhausted` |
+| **SNAT / masquerade** (R-002), also for `both` | TC egress of the output Interface | Applied when the matched Policy has `nat.type` set to `snat` or `both` (flag stored in CT). Source = primary address of the output Interface (`egress_addr` map) when `translateSourceTo` is omitted. First packet: random port in a range (e.g. 32768–60999) inserted with `BPF_NOEXIST` into `snat_rev`, at most N attempts (same scheme as Cilium). Port space exhausted → drop + counter + event `snat-exhausted` |
 | **Reverse SNAT** | Lookup in XDP, rewrite in TC ingress | `snat_rev {post-SNAT tuple} → original tuple` |
-| **SNAT to an IP pool** (`snat`/`both` with `translateSourceTo`) | — | Not designed yet (no RA requirement) |
+| **SNAT to an IP pool** (`snat`/`both` with `translateSourceTo`) | — | Required by R-002.1/R-002.2 (0.1 scope in the Project Plan); scheduled for M4 (DD §8) |
 | **NAT64** | — | Deferred with IPv6 |
 
 ## 11. Events and counters
@@ -327,19 +327,20 @@ General rule: **XDP reads, TC writes.** XDP consults the NAT maps to know the re
 - Events are **per Flow, not per packet** (R-026):
 
 ```c
-struct flow_event {
+struct flow_event {          // 80 bytes, matches bpf/c/types.h and DD §3
     __u64 ts_ns;
-    __u8  saddr[16], daddr[16];
-    __be16 sport, dport;
-    __u8  proto;
-    __u8  type;          // FLOW_NEW, FLOW_DROP (from XDP); FLOW_END (from the sweep)
-    __u8  verdict;       // accept, drop
-    __u8  reason;        // see below
-    __u32 in_if;         // logical Interface id
+    __u32 policy_gen;        // with ruleset_id and rule_idx, identifies the Policy
     __u16 ruleset_id;
     __u16 rule_idx;
-    __u32 policy_gen;    // with ruleset_id and rule_idx, identifies the Policy
-    __u64 packets, bytes;// FLOW_END only
+    __u16 in_if;             // logical Interface id
+    __u16 reason;            // see below (FLOW_DROP / FLOW_END)
+    __u8  kind;              // 1 FLOW_NEW, 2 FLOW_DROP, 3 FLOW_END
+    __u8  proto;
+    __u8  pad0[2];           // explicit
+    __u8  saddr[16], daddr[16];
+    __be16 sport, dport;
+    __u8  pad1[4];           // explicit
+    __u64 packets, bytes;    // FLOW_END only
 };
 ```
 

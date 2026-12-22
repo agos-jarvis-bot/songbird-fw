@@ -140,7 +140,11 @@ static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
     } else if (iip->protocol == IPPROTO_ICMP) {
         __u8 *ih = il4;
         ikey.dport = bpf_htons((__u16)ih[0]);
-        ikey.sport = bpf_htons((__u16)ih[1]);
+        if (ih[0] == 8 || ih[0] == 0) {
+            __builtin_memcpy(&ikey.sport, il4 + 4, 2);
+        } else {
+            ikey.sport = bpf_htons((__u16)ih[1]);
+        }
     }
 
     struct ct_entry *e = bpf_map_lookup_elem(&ct_main, &ikey);
@@ -197,16 +201,54 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
         return 1;
     }
 
-    // No longer permitted -> delete both entries and emit FLOW_DROP(policy-change).
+    // No longer permitted -> emit FLOW_END(policy-change) with aggregated
+    // counters and delete both entries (ADR-0004, R-054, dataplane.md §9).
+    __u64 total_pkts = cur_entry->packets;
+    __u64 total_bytes = cur_entry->bytes;
+    struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &cur_entry->peer);
+    if (pe) {
+        total_pkts += pe->packets;
+        total_bytes += pe->bytes;
+    }
+    sb_inc_drop(SB_DROP_POLICY_CHANGE);
+    sb_emit_flow_end(rc->gen_seq, cres.ruleset_id, cres.rule_idx,
+                     rc->in_if, SB_DROP_POLICY_CHANGE, cur_key,
+                     total_pkts, total_bytes);
     bpf_map_delete_elem(&ct_main, &cur_entry->peer);
     bpf_map_delete_elem(&ct_main, cur_key);
-    sb_inc_drop(SB_DROP_POLICY_CHANGE);
-    sb_emit_event(SB_EVENT_FLOW_DROP, rc->gen_seq, cres.ruleset_id, cres.rule_idx,
-                  rc->in_if, SB_DROP_POLICY_CHANGE, cur_key);
     return 0;
 }
 
 // Main conntrack + classifier + event pipeline for parsed IPv4 packets.
+static __noinline int sb_ct_reclassify_syn(const struct sb_reclass_ctx *rc,
+                                          const struct ct_key *rep_key,
+                                          struct ct_entry *se,
+                                          struct sb_class_result *out_res) {
+    if (!rc || !rep_key || !se || !out_res) {
+        return 0;
+    }
+    struct sb_class_input scin = {};
+    __builtin_memcpy(scin.saddr, se->peer.saddr, 16);
+    __builtin_memcpy(scin.daddr, se->peer.daddr, 16);
+    // rc->in_if is the SYN-ACK ingress (server side); swap for ORIG SYN direction.
+    scin.in_if = rc->out_if;
+    scin.out_if = rc->in_if;
+    scin.proto = se->peer.proto;
+    scin.dport = bpf_ntohs(se->peer.dport);
+    sb_classify_tuple(rc->slot, &scin, out_res);
+    if (out_res->action == SB_ACTION_ACCEPT) {
+        return 1;
+    }
+    __u64 total_pkts = se->packets;
+    __u64 total_bytes = se->bytes;
+    sb_inc_drop(SB_DROP_POLICY_CHANGE);
+    sb_emit_flow_end(rc->gen_seq, out_res->ruleset_id, out_res->rule_idx,
+                     rc->in_if, SB_DROP_POLICY_CHANGE, rep_key,
+                     total_pkts, total_bytes);
+    bpf_map_delete_elem(&ct_syn, rep_key);
+    return 0;
+}
+
 static __always_inline int sb_ct_process(struct xdp_md *ctx,
                                          const struct sb_parsed_pkt *pkt,
                                          __u16 in_if,
@@ -247,14 +289,27 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         if (key.proto == IPPROTO_TCP) {
             if (pkt->tcp_flags & SB_TCP_RST) {
                 e->state = SB_CT_CLOSE;
+                struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &e->peer);
+                if (pe) {
+                    pe->state = SB_CT_CLOSE;
+                }
             } else if (pkt->tcp_flags & SB_TCP_FIN) {
-                e->state = (e->state == SB_CT_FIN_WAIT) ? SB_CT_CLOSE : SB_CT_FIN_WAIT;
+                // Mark this direction FIN_WAIT; move both to CLOSE only once
+                // the peer has also sent FIN (ignores retransmitted FINs).
+                if (e->state != SB_CT_CLOSE) {
+                    struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &e->peer);
+                    if (pe && pe->state == SB_CT_FIN_WAIT) {
+                        e->state = SB_CT_CLOSE;
+                        pe->state = SB_CT_CLOSE;
+                    } else {
+                        e->state = SB_CT_FIN_WAIT;
+                    }
+                }
             }
         } else if (key.proto == IPPROTO_UDP && (e->flags & SB_CT_F_REPLY)) {
             if (!(e->flags & SB_CT_F_SEEN_REPLY)) {
                 e->flags |= SB_CT_F_SEEN_REPLY;
-                struct ct_key pk = e->peer;
-                struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &pk);
+                struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &e->peer);
                 if (pe) {
                     pe->flags |= SB_CT_F_SEEN_REPLY;
                 }
@@ -274,14 +329,33 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         struct ct_entry *se = bpf_map_lookup_elem(&ct_syn, &key);
         if (se && !sb_ct_expired(se, now, IPPROTO_TCP) &&
             (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) == (SB_TCP_SYN | SB_TCP_ACK)) {
+            __u32 eff_gen = se->policy_gen;
+            __u16 eff_rs = se->ruleset_id;
+            __u16 eff_idx = se->rule_idx;
+            if (eff_gen != gen_seq) {
+                // Policy changed while half-open: re-classify the ORIG SYN tuple (ADR-0004, R-054).
+                struct sb_reclass_ctx rc = {
+                    .slot = slot,
+                    .gen_seq = gen_seq,
+                    .in_if = in_if,
+                    .out_if = out_if,
+                };
+                struct sb_class_result scres;
+                if (!sb_ct_reclassify_syn(&rc, &key, se, &scres)) {
+                    return XDP_DROP;
+                }
+                eff_gen = gen_seq;
+                eff_rs = scres.ruleset_id;
+                eff_idx = scres.rule_idx;
+            }
             struct ct_key orig_key = se->peer;
             __builtin_memset(tmp_e, 0, sizeof(*tmp_e));
             tmp_e->last_seen_ns = now;
             tmp_e->packets = se->packets;
             tmp_e->bytes = se->bytes;
-            tmp_e->policy_gen = se->policy_gen;
-            tmp_e->rule_idx = se->rule_idx;
-            tmp_e->ruleset_id = se->ruleset_id;
+            tmp_e->policy_gen = eff_gen;
+            tmp_e->rule_idx = eff_idx;
+            tmp_e->ruleset_id = eff_rs;
             tmp_e->state = SB_CT_ESTABLISHED;
             tmp_e->flags = SB_CT_F_SEEN_REPLY;
             tmp_e->peer = key;

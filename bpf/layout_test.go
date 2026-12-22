@@ -103,9 +103,10 @@ func TestSpecParsesUnprivileged(t *testing.T) {
 		t.Fatalf("loadSongbird() failed: %v", err)
 	}
 	if len(spec.Programs) != 3 {
-		t.Errorf("expected 3 stub programs, got %d", len(spec.Programs))
+		t.Errorf("expected 3 BPF programs (sb_xdp_entry, sb_tc_in, sb_tc_egress), got %d", len(spec.Programs))
 	}
-	if len(spec.Maps) < 22 {
-		t.Errorf("expected at least 22 maps in spec, got %d", len(spec.Maps))
+	// 29 explicit SEC(".maps") maps from DD §2 (plus ELF .rodata/.bss data sections).
+	if len(spec.Maps) < 29 {
+		t.Errorf("expected at least 29 maps in spec (DD §2), got %d", len(spec.Maps))
 	}
 }

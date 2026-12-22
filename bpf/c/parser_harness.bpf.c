@@ -25,7 +25,7 @@ int sb_parse_harness(struct xdp_md *ctx) {
     __u32 key = 0;
     bpf_map_update_elem(&last_parsed, &key, &pkt, BPF_ANY);
 
-    if (act == SB_PARSE_DROP) {
+    if (act == SB_PARSE_DROP || (pkt.flags & SB_PKT_F_NON_FIRST_FRAG)) {
         return XDP_DROP;
     }
     return XDP_PASS;

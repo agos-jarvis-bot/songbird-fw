@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Minimal M2-01 stub programs for Songbird's XDP and TC hooks.
-// Replaced incrementally by parser (M2-02), classifier (M2-03),
-// conntrack/events (M2-04), local-in (M2-06) and NAT (M4).
+// Songbird eBPF XDP forwarding pipeline and TC hook stubs (M2; NAT in M4).
+// XDP entry runs parser (M2-02), anti-spoof (#22), DHCP/fragment checks
+// (ADR-0005, dataplane.md §5), local-in (M2-06), FIB lookup, conntrack,
+// bit-vector classifier and events (M2-03, M2-04).
 
 #include <linux/bpf.h>
 #include <linux/pkt_cls.h>
@@ -76,12 +77,34 @@ static __noinline __u16 sb_fib_out_if(struct xdp_md *ctx,
     return *out_if_ptr;
 }
 
+static __noinline void sb_drop_pkt_event(__u16 in_if,
+                                         __u16 reason,
+                                         const struct sb_parsed_pkt *pkt) {
+    sb_inc_drop(reason);
+    if (!pkt) {
+        return;
+    }
+    __u32 zero = 0;
+    __u32 gen_seq = 0;
+    struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
+    if (ctl) {
+        gen_seq = ctl->gen_seq;
+    }
+    struct ct_key key = {};
+    __builtin_memcpy(key.saddr, pkt->saddr, 16);
+    __builtin_memcpy(key.daddr, pkt->daddr, 16);
+    key.sport = pkt->sport;
+    key.dport = pkt->dport;
+    key.proto = pkt->proto;
+    sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, reason, &key);
+}
+
 SEC("xdp")
 int sb_xdp_entry(struct xdp_md *ctx) {
     struct sb_parsed_pkt pkt;
     enum sb_parse_action act = sb_parse_xdp(ctx, &pkt);
     if (act == SB_PARSE_DROP) {
-        sb_inc_drop(pkt.drop_reason);
+        sb_drop_pkt_event(0, pkt.drop_reason, &pkt);
         return XDP_DROP;
     }
     if (act == SB_PARSE_PASSTHROUGH) {
@@ -95,6 +118,21 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         .pad = 0,
     };
     __u16 *in_if_ptr = bpf_map_lookup_elem(&if_logical, &in_lk);
+
+    // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
+    // when addressed to an address owned by the ingress Interface; drop all
+    // forwarded fragments and cross-interface fragments.
+    if (pkt.flags & SB_PKT_F_NON_FIRST_FRAG) {
+        struct local_addr_key fak;
+        __builtin_memcpy(fak.addr, pkt.daddr, 16);
+        __u16 *fowner = bpf_map_lookup_elem(&local_addrs, &fak);
+        if (fowner && in_if_ptr && *fowner == *in_if_ptr) {
+            return XDP_PASS;
+        }
+        sb_drop_pkt_event(in_if_ptr ? *in_if_ptr : 0, SB_DROP_FRAGMENT_DROPPED, &pkt);
+        return XDP_DROP;
+    }
+
     if (!in_if_ptr) {
         // Unpopulated if_logical (e.g. L1 parser unit test): pass.
         return XDP_PASS;
@@ -102,11 +140,28 @@ int sb_xdp_entry(struct xdp_md *ctx) {
     __u16 in_if = *in_if_ptr;
 
     // Anti-spoof invariant (#22): drop incoming packets spoofing a firewall IP.
+    // Reuses SB_DROP_BLOCKLIST while wire drop reasons 0..13 stay fixed (DD §10).
     struct local_addr_key ak;
     __builtin_memcpy(ak.addr, pkt.saddr, 16);
     if (bpf_map_lookup_elem(&local_addrs, &ak)) {
-        sb_inc_drop(SB_DROP_BLOCKLIST);
+        sb_drop_pkt_event(in_if, SB_DROP_BLOCKLIST, &pkt);
         return XDP_DROP;
+    }
+
+    // DHCP (dataplane.md §5, DM-34): requests (dport 67) are admitted only on
+    // Interfaces with dhcp_active; server replies (dport 68) pass until a
+    // dedicated dhcp_client flag is added to local_in_cfg.
+    if (pkt.flags & SB_PKT_F_DHCP) {
+        if (bpf_ntohs(pkt.dport) == 67) {
+            __u32 idx = (__u32)in_if;
+            struct local_in_cfg *cfg = bpf_map_lookup_elem(&local_in_map, &idx);
+            if (cfg && cfg->dhcp_active) {
+                return XDP_PASS;
+            }
+            sb_drop_pkt_event(in_if, SB_DROP_LOCAL_IN_DENIED, &pkt);
+            return XDP_DROP;
+        }
+        return XDP_PASS;
     }
 
     // Local-in traffic (M2-06: strict owner rule + allowAccess + System Services).
@@ -121,7 +176,7 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         return XDP_PASS;
     }
     if (out_if == 0xFFFF) {
-        sb_inc_drop(SB_DROP_NO_RULESET);
+        sb_drop_pkt_event(in_if, SB_DROP_NO_RULESET, &pkt);
         return XDP_DROP;
     }
 

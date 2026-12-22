@@ -19,11 +19,12 @@ const (
 	parseActionPassthrough = 1
 	parseActionDrop        = 2
 
-	pktFlagPPPoE     = 1 << 0
-	pktFlagFirstFrag = 1 << 1
-	pktFlagARP       = 1 << 2
-	pktFlagDHCP      = 1 << 3
-	pktFlagPPPoECtrl = 1 << 4
+	pktFlagPPPoE        = 1 << 0
+	pktFlagFirstFrag    = 1 << 1
+	pktFlagARP          = 1 << 2
+	pktFlagDHCP         = 1 << 3
+	pktFlagPPPoECtrl    = 1 << 4
+	pktFlagNonFirstFrag = 1 << 5
 )
 
 // Packet builders (pure stdlib, no opaque binaries — Test Plan §8).
@@ -103,11 +104,16 @@ func buildUDP(sport, dport uint16, payload []byte) []byte {
 	return b
 }
 
-func buildICMP(typ, code uint8) []byte {
+func buildICMPEcho(typ, code uint8, id uint16) []byte {
 	b := make([]byte, 8)
 	b[0] = typ
 	b[1] = code
+	binary.BigEndian.PutUint16(b[4:6], id)
 	return b
+}
+
+func buildICMP(typ, code uint8) []byte {
+	return buildICMPEcho(typ, code, 0)
 }
 
 func buildIPv6() []byte {
@@ -211,10 +217,10 @@ func TestSuiteS2Parser(t *testing.T) {
 			t.Errorf("UDP dport = %d, want 53", got)
 		}
 
-		icmpPkt := buildEth(0x0800, buildIPv4(src, dst, 1, 5, 0, buildICMP(8, 0)))
+		icmpPkt := buildEth(0x0800, buildIPv4(src, dst, 1, 5, 0, buildICMPEcho(8, 0, 0x1234)))
 		act, p = runBoth(t, &prod, &harness, icmpPkt)
-		if act != xdpPass || p.Action != parseActionOK || p.Proto != 1 || p.IcmpType != 8 || p.IcmpCode != 0 {
-			t.Fatalf("ICMP: act=%d action=%d proto=%d type=%d code=%d", act, p.Action, p.Proto, p.IcmpType, p.IcmpCode)
+		if act != xdpPass || p.Action != parseActionOK || p.Proto != 1 || p.IcmpType != 8 || p.IcmpCode != 0 || ntohs(p.Sport) != 0x1234 || ntohs(p.Dport) != 8 {
+			t.Fatalf("ICMP: act=%d action=%d proto=%d type=%d code=%d sport=%#x dport=%d", act, p.Action, p.Proto, p.IcmpType, p.IcmpCode, ntohs(p.Sport), ntohs(p.Dport))
 		}
 	})
 
@@ -285,12 +291,13 @@ func TestSuiteS2Parser(t *testing.T) {
 
 	t.Run("L1-PARSE-006/ipv4-non-initial-fragment-dropped", func(t *testing.T) {
 		// Fragment offset = 185 (non-initial fragment, R-053 / ADR-0005).
+		// Forwarded (non-local dst) fragments are dropped by sb_xdp_entry.
 		pkt := buildEth(0x0800, buildIPv4(src, dst, 17, 5, 185, make([]byte, 32)))
 		before := readDropCounter(t, prod.CountersDrop, songbirdDropReasonSB_DROP_FRAGMENT_DROPPED)
 		act, p := runBoth(t, &prod, &harness, pkt)
 		after := readDropCounter(t, prod.CountersDrop, songbirdDropReasonSB_DROP_FRAGMENT_DROPPED)
-		if act != xdpDrop || p.DropReason != uint16(songbirdDropReasonSB_DROP_FRAGMENT_DROPPED) || after != before+1 {
-			t.Fatalf("non-initial frag: act=%d reason=%d counter=%d->%d", act, p.DropReason, before, after)
+		if act != xdpDrop || p.Flags&pktFlagNonFirstFrag == 0 || p.DropReason != uint16(songbirdDropReasonSB_DROP_FRAGMENT_DROPPED) || after != before+1 {
+			t.Fatalf("non-initial frag: act=%d flags=%#x reason=%d counter=%d->%d", act, p.Flags, p.DropReason, before, after)
 		}
 	})
 
@@ -323,13 +330,13 @@ func TestSuiteS2Parser(t *testing.T) {
 
 		dhcpReq := buildEth(0x0800, buildIPv4([4]byte{0, 0, 0, 0}, [4]byte{255, 255, 255, 255}, 17, 5, 0, buildUDP(68, 67, make([]byte, 16))))
 		act, p = runBoth(t, &prod, &harness, dhcpReq)
-		if act != xdpPass || p.Action != parseActionPassthrough || p.Flags&pktFlagDHCP == 0 {
+		if act != xdpPass || p.Action != parseActionOK || p.Flags&pktFlagDHCP == 0 {
 			t.Fatalf("DHCP req: act=%d action=%d flags=%#x", act, p.Action, p.Flags)
 		}
 
 		dhcpRep := buildEth(0x0800, buildIPv4(src, dst, 17, 5, 0, buildUDP(67, 68, make([]byte, 16))))
 		act, p = runBoth(t, &prod, &harness, dhcpRep)
-		if act != xdpPass || p.Action != parseActionPassthrough || p.Flags&pktFlagDHCP == 0 {
+		if act != xdpPass || p.Action != parseActionOK || p.Flags&pktFlagDHCP == 0 {
 			t.Fatalf("DHCP rep: act=%d action=%d flags=%#x", act, p.Action, p.Flags)
 		}
 	})
