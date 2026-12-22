@@ -16,10 +16,10 @@ permissions:
 jobs:
   debian-13:
     name: virtme-ng (Debian 13 kernel)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
@@ -33,6 +33,7 @@ jobs:
             clang llvm libbpf-dev iproute2 iputils-ping kmod \
             qemu-system-x86 busybox-static virtiofsd python3-pip pipx
           sudo pipx install --global virtme-ng || sudo pip install --break-system-packages virtme-ng
+          clang --version | head -1
           qemu-system-x86_64 --version | head -1
           vng --version
 

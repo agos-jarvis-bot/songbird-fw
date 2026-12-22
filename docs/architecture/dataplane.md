@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.5-draft |
+| Version | 3.6-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,8 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.6**: post-M2 audit alignment with `bpf/c/types.h` and `bpf/c/maps.h`: `local_in_cfg` widened with `https_port`/`ssh_port`/`pad[2]` (12 B, §6.1), note that `local_in_map` is currently non-generational in M2 (§8), `ct_entry` field order aligned with DD §3 (§9), and drop-reason names aligned with DD §10 (§11).
+- **3.5**: strict owner rule for `local-in` (#19) and `ssh` in `allowAccess` (#41); empirical verification of XDP → TCX metadata handoff (#21) and `local-out` / anti-spoof invariants (#22).
 - **3.4**: DNAT is matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md), superseding ADR-0010): the classifier runs on the translated tuple, and the `dnat` Policies of a RuleSet are masked out for packets they did not translate (§7.4). Candidate keys come from `translateDestinationFrom` / `translateServiceFrom`, with wildcard keys for `any` and for an unchanged port; port ranges are translated one to one (§10). `both` combines DNAT and SNAT on one Flow; `ct_entry.nat_addr` holds the SNAT side and the DNAT target is read from `peer` (§9).
 - **3.3**: member Interfaces of a Zone may be used next to the Zone (domain model v0.7, DM-42): the Compiler flattens the applicable RuleSets into one **effective Policy list** per Interface pair, so the lookup stays a single exact match (§7.1). Interface `role` removed; local-in also covers NTP and follows `listenOn` of the System Services (§6.1). `fqdn` and `mac` are required for release 1.0 (§7.3). The predefined Address is `any`, not `all`.
 - **3.2**: DNAT is a section of the Policy, matched before translation (ADR-0010, domain model v0.6): VIP matching replaced by DNAT-candidate matching (§7.4); the VIP dimension of the classifier is removed.
@@ -148,13 +150,16 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 The Compiler produces, per logical Interface:
 
 ```c
-struct local_in_cfg {
+struct local_in_cfg {        // 12 bytes, matches bpf/c/types.h
+    __u16 https_port;        // default 443 when 0
+    __u16 ssh_port;          // default 22 when 0
     __u8  allow_ping;        // allowAccess contains ping
     __u8  allow_https;       // allowAccess contains https
     __u8  allow_ssh;         // allowAccess contains ssh (TCP 22, issue #41)
     __u8  dhcp_active;       // DHCP server enabled on this Interface
     __u8  dns_active;        // Interface in systemServices.dns.listenOn (Zones expanded)
     __u8  ntp_active;        // Interface in systemServices.ntp.listenOn (Zones expanded)
+    __u8  pad[2];            // explicit
 };
 ```
 
@@ -252,8 +257,8 @@ The Service dimension is evaluated on the **translated** port, as written in the
 
 Configuration maps are `ARRAY_OF_MAPS` / `HASH_OF_MAPS` with **two generations**; a global variable `active_gen` selects the one in use. The Dataplane Driver builds the inactive generation, verifies it, then switches `active_gen` with a single write. The program reads `active_gen` once per packet, so it always sees a coherent configuration. Rollback switches back (R-020.6).
 
-**Generational** (configuration): RuleSet selection, classifier maps, DNAT candidates, local-in configuration, egress addresses, blocklist.
-**Not generational** (state): CT, SNAT reverse table, counters, ring buffer.
+**Generational** (configuration): RuleSet selection, classifier maps, DNAT candidates, egress addresses, blocklist.
+**Not generational** (state): CT, SNAT reverse table, counters, ring buffer. *(Note: in M2 `local_in_map` is still a plain `ARRAY`; moving it into the GEN scope for atomic `allowAccess` swap is to be evaluated in M3.)*
 
 Each generation carries a header:
 
@@ -279,18 +284,18 @@ struct ct_key {               // 40 bytes
     __u8  proto, pad[3];
 };
 
-struct ct_entry {             // 96 bytes
+struct ct_entry {             // 96 bytes, matches bpf/c/types.h and DD §3
     __u64 last_seen_ns;
     __u64 packets, bytes;     // per direction
     __u32 policy_gen;         // generation that accepted the Flow
     __u16 rule_idx;           // Policy index within the RuleSet
     __u16 ruleset_id;
-    __u16 flags;              // DIR_REPLY, SEEN_REPLY, SNAT, DNAT, LOCAL_IN, LOCAL_OUT
-    __u8  tcp_state;          // SYN_SENT, SYN_RECV, ESTABLISHED, FIN_WAIT, CLOSE
-    __u8  pad;
-    __u16 dnat_id;            // entry of the DNAT candidate table, 0 = none
-    __be16 nat_port;          // SNAT source port
     __u8  nat_addr[16];       // SNAT source address applied in TC; the DNAT target is peer.saddr/peer.sport
+    __be16 nat_port;          // SNAT source port
+    __u8  state;              // SYN_SENT, SYN_RECV, ESTABLISHED, FIN_WAIT, CLOSE
+    __u8  flags;              // SB_CT_F_REPLY, SEEN_REPLY, DNAT, SNAT
+    __u16 dnat_id;            // entry of the DNAT candidate table, 0 = none
+    __u8  pad[2];             // explicit
     struct ct_key peer;       // key of the other direction
 };
 ```
@@ -339,7 +344,7 @@ struct flow_event {
 ```
 
 - **Matched Policy identifier**: the Event Collector translates `(policy_gen, ruleset_id, rule_idx)` into `(RuleSet name, Policy name)` using the name table of that generation. The Control Plane keeps the tables of the current and the previous generations long enough for in-flight events.
-- **Reasons**: `policy`, `intra-zone`, `default-deny`, `no-ruleset`, `local-in`, `local-in-deny`, `blocklist`, `malformed`, `fragment`, `ipv6-unsupported`, `nat-exhausted`, `policy-change`, `dnat-route-mismatch`, `dnat-shadowed`.
+- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`.
 - **Rate limiting** (R-026.1): token bucket per CPU for drop events; drops are always counted; if `bpf_ringbuf_reserve` fails, `events_lost` is incremented.
 - **Counters**: `PERCPU_ARRAY` per Policy (packets, bytes, hits) and per drop reason. They feed `/health`, `/metrics` and the charts (R-032, R-051).
 - **Pseudonymisation** (R-037) is applied in Go by the Event Collector before writing to disk, not in BPF.
