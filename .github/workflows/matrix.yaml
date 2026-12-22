@@ -33,6 +33,9 @@ jobs:
       - name: Tests of the generator
         run: python -m unittest scripts/test_traceability.py
 
+      - name: README matches the repository
+        run: python -m unittest scripts/test_readme.py
+
       # The `go` and `ci-bpf` workflows gate the tests; here they provide the
       # results for the matrix. Failures show up as `red` in the next step.
       # Pre-built *_bpfel.{go,o} are committed, so clang is not needed here.

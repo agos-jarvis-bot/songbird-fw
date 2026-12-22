@@ -1,53 +1,101 @@
 # Songbird
 
-Open-source network firewall appliance: FortiGate-like operational simplicity on a modern, declarative, GitOps-friendly architecture — Linux, eBPF data plane, Go control plane, YAML configuration in Git.
+![Songbird: a firewall you review like code](docs/assets/brand/readme-hero.svg)
 
-**Status:** milestone M2 complete (`schema`, `cmd/songbird`, `internal/{cli,config,diag,validate,compile/classify}`, `bpf/` and `test/` are implemented; no release yet). Engineering follows the order *requirements → project plan → architecture → detailed design → tests → code*; code is a consequence of the design documents below.
+Songbird is an open-source network firewall for Linux. The policy is YAML in a Git repository, the data plane is eBPF on the NIC, and a change goes live the way code does: validated, reviewed, merged. It keeps the model that makes FortiGate easy to run (zones, named objects, first match wins) and puts it in files you can diff and revert.
 
-## Repository layout
+**There is no release yet, and nothing here can protect a network today.** The [status table](#status) says what exists.
 
-| Path | Content |
-|---|---|
-| [`docs/requirements-analysis.md`](docs/requirements-analysis.md) | Requirements Analysis (RA): stakeholders, glossary, constraints, requirements with verification criteria, exclusions, traceability |
-| [`docs/project-plan.md`](docs/project-plan.md) | Project Plan: release roadmap, MVP 0.1 scope, milestones, WBS, risks, process |
-| [`docs/architecture/`](docs/architecture/) | Architectural design: [domain model](docs/architecture/domain-model.md), [components](docs/architecture/components.md), [reconciliation loop](docs/architecture/reconciliation.md), [eBPF data plane](docs/architecture/dataplane.md), [deployment](docs/architecture/deployment.md) |
-| [`adr/`](adr/) | Architecture Decision Records (one file per decision; never deleted, only superseded) |
-| [`schema/`](schema/) | Configuration schema (JSON Schema 2020-12, `config.songbird-fw.com/v1alpha1`), example configuration, negative test corpus (suite S1) |
-| [`docs/legacy/`](docs/legacy/) | Superseded documents kept for reference |
-| [`docs/guides/`](docs/guides/) | Guides for contributors that are not project documents, e.g. a [Go primer](docs/guides/go-primer.md) |
-| [`docs/assets/brand/`](https://github.com/songbird-fw/songbird-fw/tree/main/docs/assets/brand) | Brand assets: logo SVGs, custom wordmark lockups, PNG icons, OG image, and usage notes |
-| [`cmd/songbird/`](cmd/songbird/) | CLI entry point (`validate`, `fmt`) |
-| [`internal/`](internal/) | Control-plane packages (`cli`, `config`, `diag`, `validate`, `compile/classify`) |
-| [`bpf/`](bpf/) | eBPF data-plane C programs, `bpf2go` bindings, loader, CT sweeper, L1 BPF suites (S2–S4) |
-| [`test/`](test/) | Environment preflight (`test/env`), netns helper (`test/netns`), L2 integration suites (`test/integration`, S5) |
+## A rule change is a diff
 
-Planned (see [project plan §10](docs/project-plan.md#10-repository-consolidation-adr-0011)): `ui/`, `image/` (and the remaining `internal/` packages for M3/M4).
+Let the office reach the web, DNS and ping, and nothing else:
 
-## Related repositories
-
-- [`songbird-prototypes`](https://github.com/songbird-fw/songbird-prototypes) — proofs of concept (active prototypes such as `PoC-webui-v2` and `PoC-hadron-os`, plus archived experiments; not part of the product).
-- [`songbird-site`](https://github.com/songbird-fw/songbird-site) — project website.
-- `songbird-requirements-analysis`, `songbird-architecture`, `songbird-yaml-schema` — imported here with full history on 2026-10-19 and archived.
-
-## Documentation
-
-The documentation site is built with [Zensical](https://zensical.org/) from `mkdocs.yml` and published to GitHub Pages on every push to `main`. Navigation and the ADR index are derived from the files, not maintained by hand.
-
-```bash
-pip install -r requirements-docs.txt
-python3 scripts/build_docs.py --build     # output in site/
+```diff
+   from: "internal"
+   to: "untrusted"
+   rules:
+     - name: "block-printers-internet"
+       source: ["printers"]
+       destination: ["any"]
+       service: ["any"]
+       action: "drop"
+ 
++    - name: "lan-web-dns"
++      comment: "Only web, DNS and ping allowed out; masquerade to the WAN address"
++      source: ["grp-lan"]
++      destination: ["any"]
++      service: ["web", "dns", "ping"]
++      action: "accept"
++      nat:
++        type: "snat"              # translateSourceTo omitted => outgoing interface address
 ```
 
-## Validating a configuration
+This is [`internal-to-untrusted.yaml`](schema/examples/valid/rulesets/internal-to-untrusted.yaml) from the example configuration. There is one RuleSet per pair of zones, and traffic that no rule accepts is dropped.
+
+## Try the validator
+
+It needs Go (the version is in [`go.mod`](go.mod)) and no privileges:
 
 ```bash
+git clone https://github.com/songbird-fw/songbird-fw && cd songbird-fw
 go run ./cmd/songbird validate schema/examples/valid
 ```
 
-`songbird fmt <src> <dst>` writes a configuration in canonical form (one object per file, ADR-0012); `songbird fmt --check <dir>` verifies it.
+It also checks what a schema cannot, such as an interface that two zones claim:
 
-`go test ./...` runs the example corpus as the validator's test suite (see [`schema/README.md`](schema/README.md)).
+```console
+$ go run ./cmd/songbird validate schema/examples/invalid/14-zone-overlap
+zone-z2.yaml:4: zone-overlap: Zone/z2: Interface 'lan' already belongs to Zone 'z1' (/spec/interfaces/0)
+3 objects, 1 errors
+```
+
+The other commands and the full rule list are in the [schema README](schema/README.md).
+
+## Where the packet goes
+
+![NIC, then XDP: parse, prefilter, conntrack, policy. Accepted packets continue to TC for DNAT, the kernel for routing, TC for SNAT and the outgoing NIC. Dropped packets stop in XDP and produce an event.](docs/assets/brand/readme-datapath.svg)
+
+XDP decides, the kernel routes, TC rewrites addresses. Connection tracking is Songbird's own, in BPF maps, so when a policy changes it can also cut the connections that are already open. The [data-plane design](docs/architecture/dataplane.md) has the details.
+
+## Status
+
+| Part | State | Code |
+|---|---|---|
+| Configuration schema, validator, formatter | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
+| eBPF filtering: parser, classifier, connection tracking, events | Working in tests, on every pull request; nothing loads it on a real machine yet | [`bpf/`](bpf/), [`test/`](test/) |
+| Daemon that applies a configuration, with rollback | Next (M3) | |
+| NAT | Then (M4) | |
+| Benchmark, packaging, release 0.1 | Then (M5) | |
+| DHCP, DNS, web UI, appliance image | After 0.1 | |
+
+The [project plan](docs/project-plan.md) defines each milestone and its exit test. IPv6 comes after 1.0; until then Songbird drops it and counts it.
+
+## Read the design
+
+Songbird writes the design down before the code, so most of the project is readable today, on [docs.songbird-fw.org](https://docs.songbird-fw.org/) or here:
+
+| Document | Answers |
+|---|---|
+| [Requirements Analysis](docs/requirements-analysis.md) | What must it do, and how is each requirement verified? |
+| [Project Plan](docs/project-plan.md) | What ships in which release, and what is left out? |
+| [Architecture](docs/architecture/README.md) | Which parts exist, and how do they talk to each other? |
+| [Decision records](adr/README.md) | Why this way, and what was rejected? |
+| [Detailed design: control plane](docs/detailed-design/control-plane.md), [data plane](docs/detailed-design/data-plane.md) | What exactly does the code implement? |
+| [Test Plan](docs/test-plan.md) | Which test proves which requirement? |
+| [Go primer](docs/guides/go-primer.md) | How do I read this code if I don't know Go? |
+
+## Contributing
+
+The most useful things right now are a configuration the validator gets wrong, a report on how your NIC handles XDP, and an argument against a decision. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send each one, and how to build and test.
+
+Security problems go to [contact@songbird-fw.com](mailto:contact@songbird-fw.com), not to a public issue.
+
+## Related repositories
+
+- [`songbird-prototypes`](https://github.com/songbird-fw/songbird-prototypes): experiments, each answering one question. Not part of the product.
+- [`songbird-site`](https://github.com/songbird-fw/songbird-site): the source of [songbird-fw.org](https://songbird-fw.org/).
+- `songbird-requirements-analysis`, `songbird-architecture` and `songbird-yaml-schema` are archived. Their content and history moved here ([ADR-0011](adr/0011-monorepo.md)).
 
 ## License
 
-AGPL-3.0 — see [LICENSE](LICENSE).
+[AGPL-3.0](LICENSE). The logo files and how to use them are in [`docs/assets/brand/`](https://github.com/songbird-fw/songbird-fw/tree/main/docs/assets/brand).
