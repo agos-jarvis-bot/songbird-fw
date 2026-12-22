@@ -88,7 +88,7 @@ Songbird writes the design down before the code, so most of the project is reada
 
 The most useful things right now are a configuration the validator gets wrong, a report on how your NIC handles XDP, and an argument against a decision. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send each one, and how to build and test.
 
-Security problems go to [contact@songbird-fw.com](mailto:contact@songbird-fw.com), not to a public issue.
+Security problems go to [contact@songbird-fw.org](mailto:contact@songbird-fw.org), not to a public issue.
 
 ## Related repositories
 
