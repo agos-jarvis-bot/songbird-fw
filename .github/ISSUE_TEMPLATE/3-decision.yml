@@ -1,0 +1,23 @@
+name: Argue with a decision
+description: A decision record misses a case, or its reason no longer holds.
+labels: ["type/adr", "area/architecture"]
+body:
+  - type: input
+    id: adr
+    attributes:
+      label: Which decision?
+      description: From the [index of decision records](https://github.com/songbird-fw/songbird-fw/blob/main/adr/README.md).
+      placeholder: ADR-0014
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What does it miss?
+      description: Experience from a real network is worth more than theory. What did you run, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: alternative
+    attributes:
+      label: What would you do instead, and what does it cost?

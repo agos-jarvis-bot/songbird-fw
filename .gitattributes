@@ -1,0 +1,5 @@
+# Generated files: collapsed in pull request diffs and left out of the
+# repository's language statistics (GitHub Linguist).
+graphify-out/** linguist-generated
+bpf/*_bpfel.go  linguist-generated
+bpf/*_bpfel.o   linguist-generated binary

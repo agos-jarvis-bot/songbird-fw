@@ -1,0 +1,46 @@
+name: Hardware report
+description: Which network card and kernel you run, and what the driver supports.
+labels: ["area/dataplane"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Native XDP depends on the driver. These reports are the evidence for the reference platform ([ADR-0007](https://github.com/songbird-fw/songbird-fw/blob/main/adr/0007-reference-platform.md)). All the commands below only read; replace `eth0` with your interface.
+  - type: input
+    id: nic
+    attributes:
+      label: Network card
+      description: The line for the card in `lspci -nn | grep -i ethernet`.
+      placeholder: Intel Corporation Ethernet Controller I226-V [8086:125c]
+    validations:
+      required: true
+  - type: textarea
+    id: driver
+    attributes:
+      label: Driver and kernel
+      description: Output of `uname -r; ethtool -i eth0`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: features
+    attributes:
+      label: Offloads and queues
+      description: Output of `ethtool -k eth0; ethtool -l eth0`.
+      render: text
+  - type: dropdown
+    id: xdp
+    attributes:
+      label: Does native XDP work on it?
+      options:
+        - I have not tried
+        - Yes, native (driver) mode
+        - Only generic (skb) mode
+        - It does not attach
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: How you tested XDP, PPPoE or VLANs on this card, odd behaviour, whether it is a virtual machine.

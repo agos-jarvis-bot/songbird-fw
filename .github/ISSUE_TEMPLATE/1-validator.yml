@@ -1,0 +1,43 @@
+name: The validator gets a configuration wrong
+description: It accepts something it should reject, rejects something valid, or explains the error badly.
+labels: ["type/bug", "area/schema"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - It is accepted and should be rejected
+        - It is rejected and should be accepted
+        - The verdict is right, the message is wrong or unclear
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The smallest set of objects that shows it. Several objects can go in one block, separated by `---`. Replace public addresses, names and secrets first.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `songbird validate`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What should happen, and why?
+      description: What would go wrong on a real network? If you know the requirement (`R-…`) or the rule, name it.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true

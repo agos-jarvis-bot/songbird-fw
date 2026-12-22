@@ -1,0 +1,23 @@
+name: Something else is broken
+description: A bug in the code, or a document that is wrong, unclear or contradicts another one.
+labels: ["type/bug"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where?
+      description: A command, a file, or the address of a page.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: For code, the steps and the full output. For a document, the sentence and what is wrong with it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit and system
+      description: For code only. Output of `git rev-parse --short HEAD; uname -r`.

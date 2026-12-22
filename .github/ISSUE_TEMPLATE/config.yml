@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://songbird-fw.org/#contribute
+    about: Do not open an issue. Write to contact@songbird-fw.com.
+  - name: Documentation
+    url: https://docs.songbird-fw.org/
+    about: Requirements, architecture, decision records, schema and test plan.
