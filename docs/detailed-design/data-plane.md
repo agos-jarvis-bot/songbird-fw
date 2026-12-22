@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.4-draft (milestone M0 deliverable) |
+| **Version** | 0.1.5-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
@@ -27,20 +27,20 @@ Three BPF programs, two attach families. Tail calls split the XDP path so each p
 | `sb_tc_in` | TC ingress on every logical Interface (**TCX**, kernel ≥ 6.6, ADR-0013; no clsact path) | `SEC("tc")` | Entry point |
 | `sb_tc_egress` | TC egress on every logical Interface | `SEC("tc")` | Entry point |
 
-**Tail-call map** `tail_calls` (`BPF_MAP_TYPE_PROG_ARRAY`, 4 entries): slot 0 = self (re-attach helper), 1 = classify, 2 = conntrack. A tail call that fails (program not loaded yet) falls through to the inline slow path — the pipeline must work, slower, even with an empty tail-call map. Hot reload (R-036, post-0.1) replaces slot contents with `link.Update()`.
+**Tail-call map** `tail_calls` (`BPF_MAP_TYPE_PROG_ARRAY`, `MAX_TAIL_CALLS = 16` entries): slot 0 = self (re-attach helper), 1 = classify, 2 = conntrack. A tail call that fails (program not loaded yet) falls through to the inline slow path — the pipeline must work, slower, even with an empty tail-call map. In M2 the XDP entry point is implemented as `sb_xdp_entry` with `__noinline` subprograms (`sb_fib_out_if`, `sb_check_local_in`, `sb_classify_tuple`, `sb_ct_process`), keeping the verifier stack budget small without needing tail calls yet. Hot reload (R-036, post-0.1) replaces slot contents with `link.Update()`.
 
 **Context handoff XDP → TC** (dataplane.md §4): metadata via `bpf_xdp_adjust_meta`. The struct is 32 bytes (a multiple of 4, as `data_meta` requires) and carries everything TC needs, so TC never re-looks-up `dnat_candidates`:
 
 ```c
-struct sb_meta {            // 32 bytes, in xdp_md->data_meta
-    __u32 flow_id;          //  0: hash of the CT key, for TC-side correlation
-    __u16 logical_if;       //  4: ingress logical Interface id
-    __u16 flags;            //  6: SB_META_F_DNAT | SB_META_F_REVSNAT | SB_META_F_LOCAL
-    __u16 ruleset_id;       //  8: 0 = none
-    __u16 rule_idx;         // 10: matching Policy in the effective list (< MAX_RULES_PER_RULESET)
-    __u16 dnat_id;          // 12: 0 = none (kept for events and counters)
+struct sb_meta {            // 32 bytes, in xdp_md->data_meta (bpf/c/types.h)
+    __u32  flags;           //  0: SB_META_F_DNAT | SB_META_F_REVSNAT | SB_META_F_LOCAL_IN | SB_META_F_ESTABLISHED
+    __u16  in_logical_if;   //  4: ingress logical Interface id
+    __u16  out_logical_if;  //  6: egress logical Interface id
+    __u16  ruleset_id;      //  8: 0 = none
+    __u16  rule_idx;        // 10: matching Policy in the effective list (< MAX_RULES_PER_RULESET)
+    __u16  dnat_id;         // 12: 0 = none (kept for events and counters)
     __be16 new_port;        // 14: DNAT target port (valid if SB_META_F_DNAT)
-    __u8  new_addr[16];     // 16: DNAT target address, 128-bit form (valid if SB_META_F_DNAT)
+    __u8   new_addr[16];    // 16: DNAT target address, 128-bit form (valid if SB_META_F_DNAT)
 };
 ```
 
@@ -51,27 +51,33 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | Map | Type | Key | Value | max_entries | GEN |
 |---|---|---|---|---|---|
 | `if_logical` | HASH | `{__u32 phys_ifindex; __u16 vlan_id; __u16 pad}` | `__u16 logical_if` | 256 | no |
+| `local_addrs` | HASH | `{__u8 addr[16]}` (16 B) | `__u16 owner_if` | 256 | no |
+| `local_in_map` | ARRAY | `__u32 logical_if` | `struct local_in_cfg` (12 B, `dataplane.md` §6.1) | 256 | no (note: evaluate moving into GEN in M3 for atomic `allowAccess` swap) |
 | `rulesets` | HASH | `{__u16 in_if, out_if}` | `__u16 ruleset_id` | 256 (ADR-0006) | GEN |
-| `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u16 pad; __u8 addr[16]}` (24 B, no padding) | `struct bitmap` (128 B) | 262 144 | GEN |
+| `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u8 dir; __u8 pad; __u8 addr[16]}` (24 B, no padding; `dir`: `0=src`, `1=dst`) | `struct bitmap` (128 B) | 262 144 | GEN |
 | `port_class_tcp` / `port_class_udp` | ARRAY | `__u32 port` (`0..65535`, zero-extended from `dport`) | `__u16 port_class` | 65 536 | GEN |
+| `port_class_icmp` | ARRAY | `__u32 icmp_type` (`0..255`) | `__u16 port_class` | 256 | GEN |
+| `rule_action` | ARRAY | `__u32 ruleset_id` | `struct bitmap` (bit = `1` accept, `0` drop) | 256 (`MAX_RULESETS`) | GEN |
 | `svc_bitmap` | ARRAY | `__u32 idx` (`(__u32)ruleset_id * MAX_PORT_CLASSES + class`) | `struct bitmap` | 262 144 (`MAX_RULESETS × MAX_PORT_CLASSES`) | GEN |
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
 | `rule_names` | HASH | `{__u16 ruleset_id; __u16 rule_idx}` (4 B) | `{char ruleset[64]; char policy[64]}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
 | `ct_syn` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 65 536 | no |
-| `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto}` | `__u8 verdict` | 65 536 | no |
+| `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_entry` (96 B; avoids allocating on BPF stack) | 1 | no |
+| `ct_timeouts` | ARRAY | `__u32 0` | `struct ct_timeouts_val` (48 B; `0` = default) | 1 | no |
+| `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto; __u8 pad}` (36 B) | `__u8 verdict` | 65 536 | no |
 | `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id, rule_idx; __be16 new_port; __u8 new_addr[16]}` (24 B, no padding) | 16 384 (ADR-0006) | GEN |
 | `dnat_mask` | ARRAY | `__u32 ruleset_id` | `struct bitmap`: one bit per `dnat`/`both` Policy of the effective list | 256 (`MAX_RULESETS`) | GEN |
 | `snat_rev` | LRU_HASH | `struct ct_key` (post-SNAT tuple) | `struct ct_key` (original) | 524 288 | no |
 | `blocklist` | LPM_TRIE | `{__u32 prefixlen; __u8 addr[16]}` | `__u8 dummy` | 262 144 | GEN |
 | `counters_rule` | PERCPU_ARRAY | `__u32 idx` (`ruleset_meta[ruleset_id].counter_base + rule_idx`) | `{__u64 packets, bytes}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `counters_drop` | PERCPU_ARRAY | `__u32 reason` | `__u64 count` | 32 | no |
-| `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`events_lost`, `snat_exhausted`, …) | no |
+| `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`SB_MISC_EVENTS_LOST=0`, `SB_MISC_SNAT_EXHAUSTED=1`, …) | no |
 | `events` | RINGBUF | — | `struct flow_event` | 8 MiB (ADR-0006) | no |
+| `ev_rl` | PERCPU_ARRAY | `__u32 0` | `struct ev_rl_val` (`{__u64 tokens; __u64 last_refill_ns}`, 16 B) | 1 | no |
 | `gen_ctl` | ARRAY | `__u32 0` | `{__u32 active_gen; __u32 gen_seq}` | 1 | no |
-| `gen_header` | ARRAY | `__u32 slot` (0, 1) | `{__u32 gen; __u32 plan_version; __u8 commit_id[32]; __u8 section_hash[32]; __u64 applied_ns}` (80 B): `dataplane.md` §8 plus the hash of the compiled section, written before the flip; read by the Control Plane after a restart (control-plane DD §5.4) | 2 | no |
-| `gen_maps` | ARRAY_OF_MAPS | `__u32 slot` | inner-map fd | 2 | — |
-| `tail_calls` | PROG_ARRAY | `__u32 slot` | prog fd | 4 | no |
+| `gen_header` | ARRAY | `__u32 slot` (0, 1) | `{__u32 gen_seq; __u32 plan_version; __u8 hash[32]}` (40 B, `bpf/c/types.h`; read by the Control Plane after a restart, control-plane DD §5.4) | 2 | no |
+| `tail_calls` | PROG_ARRAY | `__u32 slot` | prog fd | 16 (`MAX_TAIL_CALLS`) | no |
 
 **M2-01 decision (`rulesets` scope):** `rulesets` lives **inside the GEN scope** (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`). `sb_xdp_entry` reads `active_gen` from `gen_ctl` first, so every GEN map (including `rulesets`) swaps atomically with no Apply-time race against in-flight packets. Because `BPF_MAP_TYPE_ARRAY_OF_MAPS` requires a uniform inner-map template per outer map, each GEN map has its own 2-slot `ARRAY_OF_MAPS` (`gen_<name>`).
 
@@ -94,18 +100,19 @@ struct ct_key {                     // 40 B
     __u8  proto, pad[3];
 };
 
-struct ct_entry {                   // 96 B, same fields as dataplane.md §9
+struct ct_entry {                   // 96 B, matches bpf/c/types.h
     __u64 last_seen_ns;             //  0
-    __u64 packets, bytes;           //  8, 16  per direction
+    __u64 packets;                  //  8  per direction
+    __u64 bytes;                    // 16  per direction
     __u32 policy_gen;               // 24  gen_seq that accepted the Flow (ADR-0004)
     __u16 rule_idx;                 // 28  Policy index within the RuleSet (< 1024)
     __u16 ruleset_id;               // 30
-    __u16 flags;                    // 32  DIR_REPLY, SEEN_REPLY, NAT_SNAT, NAT_DNAT, LOCAL
-    __u8  tcp_state;                // 34  §6
-    __u8  version;                  // 35  = 1 (was `pad` in dataplane.md)
-    __u16 dnat_id;                  // 36  0 = none
-    __be16 nat_port;                // 38  SNAT source port
-    __u8  nat_addr[16];             // 40  SNAT source address applied in TC (DNAT target: peer.saddr/peer.sport)
+    __u8  nat_addr[16];             // 32  SNAT source address applied in TC (DNAT target: peer.saddr/peer.sport)
+    __be16 nat_port;                // 48  SNAT source port
+    __u8  state;                    // 50  §6 (SB_CT_*)
+    __u8  flags;                    // 51  SB_CT_F_REPLY, SEEN_REPLY, DNAT, SNAT
+    __u16 dnat_id;                  // 52  0 = none
+    __u8  pad[2];                   // 54  explicit
     struct ct_key peer;             // 56  key of the other direction (re-classify / delete both)
 };                                  // 96, no implicit padding
 
@@ -230,7 +237,7 @@ Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ru
 
 Emission points (R-026): `FLOW_NEW` on accepted new Flows (after CT insert), `FLOW_DROP` on every drop with reason, `FLOW_END` from the Go sweeper only (never from BPF — the kernel cannot know it is the last packet).
 
-Rate limiting (R-026.1): per-CPU token bucket in a 2-entry `PERCPU_ARRAY` (`{tokens_ns, last_refill_ns}`): refill `EV_TOKENS_PER_SEC` per second, burst 4×; drops and new-Flow events cost 1 token; when empty, increment `counters_misc[events_lost]` instead. `bpf_ringbuf_reserve` failure also increments `events_lost`. Established-flow packets never emit.
+Rate limiting (R-026.1): per-CPU token bucket in the 1-entry `PERCPU_ARRAY` `ev_rl` (`{__u64 tokens; __u64 last_refill_ns}`): refill `EV_TOKENS_PER_SEC` per second, burst 4×; drops and new-Flow events cost 1 token; when empty, increment `counters_misc[SB_MISC_EVENTS_LOST]` instead. `bpf_ringbuf_reserve` failure also increments `SB_MISC_EVENTS_LOST`. Established-flow packets never emit.
 
 ## 10. Drop reasons (enum, wire values stable)
 
@@ -288,3 +295,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 | 0.1.2-draft | 2026-12-02 | Claude (for team review) | `gen_header` map added to §2 (per-slot header of `dataplane.md` §8 with the hash of the compiled section), needed by the Control Plane to detect the applied state after a restart (control-plane DD §5.4, issue #60). |
 | 0.1.3-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md)): `dnat_mask` map and the `allowed` term of the classifier (§7); wildcard keys in `dnat_candidates`; `ct_entry.nat_addr`/`nat_port` hold the SNAT side and the DNAT target comes from `peer`, so `both` needs no layout change (§3, §8). |
 | 0.1.4-draft | 2026-12-19 | Hermes (for Agos review) | Issue #55: `__u32` keys on all `ARRAY`/`PERCPU_ARRAY` maps (`port_class_*`, `svc_bitmap`, `ruleset_meta`, `dnat_mask`, `counters_rule` via `ruleset_meta.counter_base`); `rule_idx` unified to `__u16` everywhere (`rule_names`, `dnat_candidates`, `flow_event`, §7); `MAX_EFFECTIVE_POLICIES` (65 536) and `MAX_PORT_CLASSES` (1 024) derived from ADR-0006; `L1-CFG` map-load test added to M2-01. |
+| 0.1.5-draft | 2026-12-22 | Agos (post-M2 audit) | Aligned with implemented M2 headers (`bpf/c/types.h`, `bpf/c/maps.h`): `sb_meta` and `ct_entry` field layouts, `lpm_policy_key.dir`, `gen_header` (40 B), `frag_v4_key.pad`, `MAX_TAIL_CALLS` (16), `ev_rl` (1-entry), and missing maps (`local_addrs`, `local_in_map`, `ev_rl`, `ct_timeouts`, `ct_scratch`, `port_class_icmp`, `rule_action`); removed stale `gen_maps` placeholder row. |
