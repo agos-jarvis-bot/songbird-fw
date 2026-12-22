@@ -7,8 +7,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"runtime"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/ringbuf"
@@ -141,6 +144,26 @@ func readMiscCounter(t *testing.T, m *ebpf.Map, idx uint32) uint64 {
 		sum += v
 	}
 	return sum
+}
+
+// pinToOneCPU keeps the calling test on one CPU, for assertions about per-CPU
+// state. The goroutine never unlocks its thread, so the runtime discards the
+// thread, and its affinity, when the test ends.
+func pinToOneCPU(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	var allowed, one unix.CPUSet
+	if err := unix.SchedGetaffinity(0, &allowed); err != nil {
+		t.Fatalf("sched_getaffinity: %v", err)
+	}
+	cpu := 0
+	for !allowed.IsSet(cpu) {
+		cpu++
+	}
+	one.Set(cpu)
+	if err := unix.SchedSetaffinity(0, &one); err != nil {
+		t.Fatalf("sched_setaffinity(%d): %v", cpu, err)
+	}
 }
 
 func buildICMPError(outerSrc, outerDst [4]byte, typ, code uint8, innerIPv4 []byte) []byte {
@@ -451,21 +474,44 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 	})
 
 	t.Run("L1-CT-005/event-rate-limiting-token-bucket", func(t *testing.T) {
-		// Burst 5,000 denied packets (> 4,000 burst limit) in a tight loop.
-		// Token bucket must cap emitted events and increment counters_misc[events_lost].
+		// Flood one CPU with more denied packets than its token bucket holds. The
+		// bucket is per CPU: if the scheduler moved this thread halfway, two
+		// buckets would share the flood and nothing would be lost.
+		const (
+			packets      = 5000
+			refillPerSec = 1000             // EV_TOKENS_PER_SEC
+			burst        = 4 * refillPerSec // SB_EV_BURST
+		)
+		pinToOneCPU(t)
+		// A zeroed bucket starts with a full burst at its first packet.
+		if err := objs.EvRl.Put(uint32(0), make([]ctharnessEvRlVal, ebpf.MustPossibleCPU())); err != nil {
+			t.Fatalf("reset ev_rl: %v", err)
+		}
+		_ = readAllRingbufEvents(t, rd)
+
 		denied := buildEth(0x0800, buildIPv4(cli, srv, 17, 5, 0, buildUDP(55555, 9999, []byte("x"))))
 		lostBefore := readMiscCounter(t, objs.CountersMisc, MiscEventsLost)
-		for range 5000 {
+		start := time.Now()
+		for range packets {
 			if ret := runCT(t, &objs, 1, 2, denied); ret != xdpDrop {
 				t.Fatalf("expected drop during flood")
 			}
 		}
-		lostAfter := readMiscCounter(t, objs.CountersMisc, MiscEventsLost)
-		if lostAfter <= lostBefore {
-			t.Fatalf("expected events_lost to increase under 5000-pkt burst: %d -> %d", lostBefore, lostAfter)
+		elapsed := time.Since(start)
+		lost := readMiscCounter(t, objs.CountersMisc, MiscEventsLost) - lostBefore
+		emitted := uint64(len(readAllRingbufEvents(t, rd)))
+		t.Logf("rate-limiting under %d drops in %s: emitted=%d, events_lost_delta=%d", packets, elapsed, emitted, lost)
+
+		if lost == 0 {
+			t.Fatalf("no event was rate-limited in %d drops over %s", packets, elapsed)
 		}
-		evs := readAllRingbufEvents(t, rd)
-		t.Logf("rate-limiting under 5000 drops: emitted=%d, events_lost_delta=%d", len(evs), lostAfter-lostBefore)
+		if emitted+lost != packets {
+			t.Fatalf("every drop must be emitted or counted as lost: %d + %d != %d", emitted, lost, packets)
+		}
+		refill := uint64(elapsed.Seconds() * refillPerSec)
+		if emitted < burst || emitted > burst+refill {
+			t.Fatalf("emitted %d events, want between %d (burst) and %d (burst + refill over %s)", emitted, burst, burst+refill, elapsed)
+		}
 	})
 
 	t.Run("L1-CT-006/lazy-timeout-and-go-sweeper-flow-end", func(t *testing.T) {
