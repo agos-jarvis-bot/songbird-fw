@@ -57,13 +57,28 @@ jobs:
               echo "$pkg"
             fi
           done)
+          : > bpf-test-results.json
           if [ -z "$pkgs" ]; then
             echo "No additional //go:build bpf test packages yet (preflight only)."
             exit 0
           fi
+          rc=0
           for pkg in $pkgs; do
             echo "=== Running privileged tests in $pkg ==="
             CGO_ENABLED=0 go test -tags bpf -c -o pkg.test "$pkg"
-            sudo env PATH="$PATH" ./pkg.test -test.v
-            rm -f pkg.test
+            pkg_rc=0
+            sudo env PATH="$PATH" ./pkg.test -test.v > pkg.out || pkg_rc=$?
+            cat pkg.out
+            go tool test2json -t -p "$pkg" < pkg.out >> bpf-test-results.json
+            rm -f pkg.test pkg.out
+            if [ "$pkg_rc" -ne 0 ]; then
+              rc=1
+            fi
           done
+          exit "$rc"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bpf-test-results
+          path: bpf-test-results.json
