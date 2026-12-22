@@ -42,10 +42,29 @@ jobs:
       # test or a wrong annotation does not stop the site here: the `matrix`
       # workflow gates them, and the page shows `red`. The page must exist, or
       # the build below fails.
+      - name: Install network tools for privileged tests
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends iproute2 iputils-ping kmod
+
       - name: Traceability matrix
         run: |
           go test -json ./... > test-results.json || true
-          python scripts/traceability.py --results test-results.json --output docs/generated/traceability-matrix.md || true
+          : > bpf-test-results.json
+          pkgs=$(go list -tags bpf -f '{{if .TestGoFiles}}{{.ImportPath}}{{end}}' ./... | while read -r pkg; do
+            [ "$pkg" = "github.com/songbird-fw/songbird-fw/test/env" ] && continue
+            dir=$(go list -tags bpf -f '{{.Dir}}' "$pkg")
+            if grep -qE '^//go:build[[:space:]].*\bbpf\b' "$dir"/*_test.go 2>/dev/null; then
+              echo "$pkg"
+            fi
+          done)
+          for pkg in $pkgs; do
+            CGO_ENABLED=0 go test -tags bpf -c -o pkg.test "$pkg"
+            sudo env PATH="$PATH" ./pkg.test -test.v > pkg.out || true
+            go tool test2json -t -p "$pkg" < pkg.out >> bpf-test-results.json || true
+            rm -f pkg.test pkg.out
+          done
+          python scripts/traceability.py --results test-results.json --results bpf-test-results.json --output docs/generated/traceability-matrix.md || true
 
       # Stages the sources, fails if adr/README.md is stale, then builds with Zensical.
       - name: Build

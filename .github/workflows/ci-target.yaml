@@ -67,6 +67,6 @@ jobs:
               SONGBIRD_ENV_SUMMARY='$RUNNER_TEMP/tests/summary.md' '$RUNNER_TEMP/tests/env.test' -test.v -test.run '^TestPreflight$';
               '$RUNNER_TEMP/tests/bpf.test' -test.v;
               '$RUNNER_TEMP/tests/integration.test' -test.v"
-          if [ -f "$RUNNER_TEMP/tests/summary.md" ]; then
-            cat "$RUNNER_TEMP/tests/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if sudo test -f "$RUNNER_TEMP/tests/summary.md"; then
+            sudo cat "$RUNNER_TEMP/tests/summary.md" >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -33,13 +33,34 @@ jobs:
       - name: Tests of the generator
         run: python -m unittest scripts/test_traceability.py
 
-      # The `go` workflow is the one that gates the tests; here they only
-      # provide the results. A failure shows up as `red` in the next step.
-      - name: go test -json
-        run: go test -json ./... > test-results.json || true
+      # The `go` and `ci-bpf` workflows gate the tests; here they provide the
+      # results for the matrix. Failures show up as `red` in the next step.
+      # Pre-built *_bpfel.{go,o} are committed, so clang is not needed here.
+      - name: Install network tools for privileged tests
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends iproute2 iputils-ping kmod
+
+      - name: go test -json (non-BPF and BPF)
+        run: |
+          go test -json ./... > test-results.json || true
+          : > bpf-test-results.json
+          pkgs=$(go list -tags bpf -f '{{if .TestGoFiles}}{{.ImportPath}}{{end}}' ./... | while read -r pkg; do
+            [ "$pkg" = "github.com/songbird-fw/songbird-fw/test/env" ] && continue
+            dir=$(go list -tags bpf -f '{{.Dir}}' "$pkg")
+            if grep -qE '^//go:build[[:space:]].*\bbpf\b' "$dir"/*_test.go 2>/dev/null; then
+              echo "$pkg"
+            fi
+          done)
+          for pkg in $pkgs; do
+            CGO_ENABLED=0 go test -tags bpf -c -o pkg.test "$pkg"
+            sudo env PATH="$PATH" ./pkg.test -test.v > pkg.out || true
+            go tool test2json -t -p "$pkg" < pkg.out >> bpf-test-results.json || true
+            rm -f pkg.test pkg.out
+          done
 
       - name: Generate the matrix
-        run: python scripts/traceability.py --results test-results.json --output traceability-matrix.md
+        run: python scripts/traceability.py --results test-results.json --results bpf-test-results.json --output traceability-matrix.md
 
       - name: Publish the matrix
         if: always()
@@ -55,3 +76,4 @@ jobs:
           path: |
             traceability-matrix.md
             test-results.json
+            bpf-test-results.json
