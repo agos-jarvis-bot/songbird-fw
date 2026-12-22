@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.11-draft |
+| **Version** | 0.2.12-draft |
 | **Status** | Draft for team decision |
 | **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
@@ -111,7 +111,7 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | **M3** | **Control-plane core** | Loader/compiler: YAML → object graph → map contents (LPM tries, port classes, effective Policy list per ordered pair of Interfaces, DM-42); netlink application of interfaces/VLANs/addresses/routes (distance and priority, R-001.5); atomic apply with generation swap and rollback; pinned maps and re-attach; event consumer writing JSON-lines; `songbird apply`, `songbird status`, `songbird export`. | Exit criteria 4, 5. | 14–18 |
 | **M4** | **NAT in TC** | DNAT (match after translation, rewrite in TC ingress), SNAT masquerade and pool with port allocation (TC egress), reverse translations via conntrack, checksum handling; integration tests with real traffic. | Exit criterion 3. | 10–14 |
 | **M5** | **Integration, benchmark, release** | netns integration suite in CI; benchmark harness (pktgen/TRex) and report; reference platform chosen (C-003) and target numbers proposed for RA R-047…R-049; packaging (`.deb` + systemd unit); user guide for the CLI; **REST API design** (OpenAPI draft for the UI of 0.2, routes and models already sketched in the PoC feasibility study); 0.1 tag. | Exit criterion 7; all 7 criteria green. | 10–12 |
-| | **Total 0.1** | | | **66–88 pd** |
+| | **Total 0.1** | | | **67–89 pd** |
 
 **Detailed design before code.** Every WBS branch that produces code is preceded by a detailed-design document written in an earlier milestone: data plane (WBS 3) at M0, control plane (WBS 2, 4) at M1, REST API at M5 for the 0.2 UI. The Test Plan starts as v0 at M0 and is updated at every release; no implementation work starts before its document is merged and reviewed by both team members.
 
@@ -310,3 +310,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.9-draft | 2026-12-13 | Hermes (for Agos review) | The traceability matrix is a page of the documentation site (Test Plan §4). |
 | 0.2.10-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md)): 0.1 NAT scope includes `both`; M4 and risk R7 reworded. |
 | 0.2.11-draft | 2026-12-22 | Agos (post-M2 audit) | Open decision #8 (`#41`, SSH management access in 0.1) moved to Resolved (PR #119). |
+| 0.2.12-draft | 2026-12-22 | Hermes (post-audit cleanup) | Fixed M0–M5 effort sum in §3 (`66–88 pd` → `67–89 pd`). |

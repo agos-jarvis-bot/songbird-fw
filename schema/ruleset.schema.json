@@ -182,15 +182,6 @@
             "drop"
           ]
         },
-        "log": {
-          "description": "Which Flow events to emit for this Rule. Default Deny always logs (R-033).",
-          "enum": [
-            "none",
-            "security",
-            "all"
-          ],
-          "default": "security"
-        },
         "nat": {
           "$ref": "#/$defs/nat"
         },

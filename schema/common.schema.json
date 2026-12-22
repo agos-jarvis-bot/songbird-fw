@@ -120,7 +120,7 @@
     "macAddress": {
       "type": "string",
       "pattern": "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$",
-      "description": "Colon-separated, lower or upper case. Dash notation is normalised by the importer, not accepted here."
+      "description": "Colon-separated, lower or upper case. Dash notation is not accepted here (no importer normalisation is implemented yet)."
     },
     "fqdn": {
       "type": "string",

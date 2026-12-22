@@ -13,6 +13,5 @@ spec:
       destination: ["k8s-api"]
       service: ["k8s-api"]
       action: "accept"
-      log: "all"
       nat:
         type: "dnat"

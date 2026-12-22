@@ -12,4 +12,3 @@ spec:
       destination: ["lan2-subnet"]
       service: ["any"]
       action: "accept"
-      log: "none"

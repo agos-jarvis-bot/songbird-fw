@@ -14,7 +14,6 @@ spec:
       destination: ["any"]
       service: ["any"]
       action: "drop"
-      log: "all"
 
     - name: "lan-web-dns"
       comment: "Only web, DNS and ping allowed out; masquerade to the WAN address"

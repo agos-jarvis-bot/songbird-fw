@@ -51,4 +51,4 @@ Proposed next step: a short spike before M3 of the Project Plan that implements 
 
 - Until the decision, `components.md` keeps the DHCP Service and the DNS Service as Drivers with the engine hidden behind the `Driver` interface; nothing else depends on the choice.
 - The deployment view (to be written) depends on this ADR: option B or C adds processes and packages to the image.
-- The place of the DHCP server configuration (in the Interface or in SystemServices, RA open issue #13) is independent of this decision and can be settled first.
+- The place of the DHCP server configuration was resolved in RA 2.0.5 (`systemServices.dhcp.<interface>`, open issue #13 closed) and is independent of this engine choice.

@@ -365,16 +365,6 @@ const (
 	RuleActionDrop   RuleAction = "drop"
 )
 
-// LogMode says which events of a Rule are logged.
-type LogMode string
-
-// LogMode values.
-const (
-	LogModeNone     LogMode = "none"
-	LogModeSecurity LogMode = "security"
-	LogModeAll      LogMode = "all"
-)
-
 // NATType is snat, dnat or both.
 type NATType string
 
@@ -416,7 +406,6 @@ type Rule struct {
 	Destination []ObjectName `json:"destination"`
 	Service     []ObjectName `json:"service"`
 	Action      RuleAction   `json:"action"`
-	Log         *LogMode     `json:"log,omitzero"`
 	NAT         *NAT         `json:"nat,omitzero"`
 	Schedule    *ObjectName  `json:"schedule,omitzero"`
 }
