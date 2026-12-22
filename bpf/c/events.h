@@ -66,8 +66,10 @@ struct sb_ev_args {
     __u8  pad[3];
 };
 
-static __noinline void sb_emit_event_args(const struct sb_ev_args *a,
-                                          const struct ct_key *tuple) {
+static __noinline void sb_emit_event_raw(const struct sb_ev_args *a,
+                                         const struct ct_key *tuple,
+                                         __u64 packets,
+                                         __u64 bytes) {
     if (!a || !tuple) {
         return;
     }
@@ -95,8 +97,8 @@ static __noinline void sb_emit_event_args(const struct sb_ev_args *a,
     ev->sport = tuple->sport;
     ev->dport = tuple->dport;
     ev->pad1[0] = 0; ev->pad1[1] = 0; ev->pad1[2] = 0; ev->pad1[3] = 0;
-    ev->packets = 0;
-    ev->bytes = 0;
+    ev->packets = packets;
+    ev->bytes = bytes;
     bpf_ringbuf_submit(ev, 0);
 }
 
@@ -115,7 +117,26 @@ static __always_inline void sb_emit_event(__u8 kind,
         .reason = reason,
         .kind = kind,
     };
-    sb_emit_event_args(&a, tuple);
+    sb_emit_event_raw(&a, tuple, 0, 0);
+}
+
+static __always_inline void sb_emit_flow_end(__u32 policy_gen,
+                                             __u16 ruleset_id,
+                                             __u16 rule_idx,
+                                             __u16 in_if,
+                                             __u16 reason,
+                                             const struct ct_key *tuple,
+                                             __u64 packets,
+                                             __u64 bytes) {
+    struct sb_ev_args a = {
+        .policy_gen = policy_gen,
+        .ruleset_id = ruleset_id,
+        .rule_idx = rule_idx,
+        .in_if = in_if,
+        .reason = reason,
+        .kind = SB_EVENT_FLOW_END,
+    };
+    sb_emit_event_raw(&a, tuple, packets, bytes);
 }
 
 #endif // SONGBIRD_EVENTS_H

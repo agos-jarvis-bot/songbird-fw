@@ -81,13 +81,15 @@ func (t FlowTimeouts) IsExpired(lastSeenNs, nowNs uint64, state, proto, flags ui
 	return nowNs-lastSeenNs > uint64(tmo.Nanoseconds()) // #nosec G115 -- tmo > 0 checked above
 }
 
-// FlowEndEvent is emitted by the Go sweeper when an expired Flow is reaped
-// (DD §6, §9: FLOW_END is never emitted from BPF).
+// FlowEndEvent is emitted when an expired Flow is reaped by the Go sweeper
+// (Reason = SB_DROP_NONE / 0 for timeout) or terminated by a policy change
+// (Reason = SB_DROP_POLICY_CHANGE / 13, ADR-0004, R-054).
 type FlowEndEvent struct {
 	TimestampNs uint64
 	PolicyGen   uint32
 	RulesetID   uint16
 	RuleIdx     uint16
+	Reason      uint16
 	Proto       uint8
 	Src         [16]byte
 	Dst         [16]byte
@@ -97,13 +99,31 @@ type FlowEndEvent struct {
 	Bytes       uint64
 }
 
+// FlowEndReasonTimeout is the wire reason value carried by timeout FLOW_END events (DD §10).
+const FlowEndReasonTimeout uint16 = 0
+
+func closingState(a, b uint8) uint8 {
+	if a == CTStateClose || b == CTStateClose {
+		return CTStateClose
+	}
+	if a == CTStateFinWait || b == CTStateFinWait {
+		return CTStateFinWait
+	}
+	return a
+}
+
 // SweepCTMain walks ctMain, deletes expired entries (both ORIG and REPLY via
 // peer), and invokes emit once per expired Flow with aggregated packet/byte
-// counters. Returns the number of expired Flows reaped.
+// counters. Expiry uses the newer last_seen_ns, combined flags, and most
+// progressed closing state across both directions so a reply-heavy active Flow
+// is never reaped early and a peer RST/FIN shortens the timeout on both sides.
+// Returns the number of expired Flows reaped.
 func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
 	type expiredItem struct {
 		key   songbirdCtKey
 		entry songbirdCtEntry
+		pkts  uint64
+		bytes uint64
 	}
 
 	var expired []expiredItem
@@ -115,8 +135,23 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 		if v.Flags&CTFlagReply != 0 {
 			continue
 		}
-		if timeouts.IsExpired(v.LastSeenNs, nowNs, v.State, k.Proto, v.Flags) {
-			expired = append(expired, expiredItem{key: k, entry: v})
+		lastSeen := v.LastSeenNs
+		flags := v.Flags
+		state := v.State
+		pkts := v.Packets
+		bytes := v.Bytes
+		var peerVal songbirdCtEntry
+		if err := ctMain.Lookup(v.Peer, &peerVal); err == nil {
+			if peerVal.LastSeenNs > lastSeen {
+				lastSeen = peerVal.LastSeenNs
+			}
+			flags |= peerVal.Flags
+			state = closingState(state, peerVal.State)
+			pkts += peerVal.Packets
+			bytes += peerVal.Bytes
+		}
+		if timeouts.IsExpired(lastSeen, nowNs, state, k.Proto, flags) {
+			expired = append(expired, expiredItem{key: k, entry: v, pkts: pkts, bytes: bytes})
 		}
 	}
 	if err := iter.Err(); err != nil {
@@ -125,13 +160,6 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 
 	reaped := 0
 	for _, item := range expired {
-		pkts := item.entry.Packets
-		bytes := item.entry.Bytes
-		var peerVal songbirdCtEntry
-		if err := ctMain.Lookup(item.entry.Peer, &peerVal); err == nil {
-			pkts += peerVal.Packets
-			bytes += peerVal.Bytes
-		}
 		_ = ctMain.Delete(item.key)
 		_ = ctMain.Delete(item.entry.Peer)
 		if emit != nil {
@@ -140,13 +168,14 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 				PolicyGen:   item.entry.PolicyGen,
 				RulesetID:   item.entry.RulesetId,
 				RuleIdx:     item.entry.RuleIdx,
+				Reason:      FlowEndReasonTimeout,
 				Proto:       item.key.Proto,
 				Src:         item.key.Saddr,
 				Dst:         item.key.Daddr,
 				Sport:       item.key.Sport,
 				Dport:       item.key.Dport,
-				Packets:     pkts,
-				Bytes:       bytes,
+				Packets:     item.pkts,
+				Bytes:       item.bytes,
 			})
 		}
 		reaped++

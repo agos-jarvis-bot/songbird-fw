@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 
@@ -16,7 +18,69 @@ import (
 	"github.com/songbird-fw/songbird-fw/test/netns"
 )
 
-const dropLocalInDenied uint16 = 7
+const (
+	dropLocalInDenied   uint16 = 7
+	dropFragmentDropped uint16 = 11
+)
+
+func sendRawIPv4Frag(t *testing.T, ns, srcIP, dstIP string, fragOff uint16) {
+	t.Helper()
+	src := net.ParseIP(srcIP).To4()
+	dst := net.ParseIP(dstIP).To4()
+	pkt := make([]byte, 20+16)
+	pkt[0] = (4 << 4) | 5
+	pkt[2] = 0
+	pkt[3] = byte(len(pkt))
+	pkt[4] = 0x12
+	pkt[5] = 0x34
+	pkt[6] = byte(fragOff >> 8)
+	pkt[7] = byte(fragOff & 0xff)
+	pkt[8] = 64
+	pkt[9] = unix.IPPROTO_UDP
+	copy(pkt[12:16], src)
+	copy(pkt[16:20], dst)
+
+	var sa unix.SockaddrInet4
+	copy(sa.Addr[:], dst)
+	var sendErr error
+	if err := netns.WithNSErr(ns, func() {
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_RAW, unix.IPPROTO_RAW)
+		if err != nil {
+			sendErr = err
+			return
+		}
+		defer func() { _ = unix.Close(fd) }()
+		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_HDRINCL, 1); err != nil {
+			sendErr = err
+			return
+		}
+		sendErr = unix.Sendto(fd, pkt, 0, &sa)
+	}); err != nil {
+		t.Fatalf("WithNSErr(%s): %v", ns, err)
+	}
+	if sendErr != nil {
+		t.Fatalf("sendRawIPv4Frag(%s -> %s): %v", srcIP, dstIP, sendErr)
+	}
+}
+
+func sendUDPFromPort(ns string, localPort int, dstAddr string) error {
+	var sendErr error
+	_ = netns.WithNSErr(ns, func() {
+		raddr, err := net.ResolveUDPAddr("udp4", dstAddr)
+		if err != nil {
+			sendErr = err
+			return
+		}
+		c, err := net.DialUDP("udp4", &net.UDPAddr{Port: localPort}, raddr)
+		if err != nil {
+			sendErr = err
+			return
+		}
+		defer func() { _ = c.Close() }()
+		_, sendErr = c.Write([]byte("dhcp-probe"))
+	})
+	return sendErr
+}
 
 // startTCPEchoInNS starts a one-shot TCP echo listener inside ns on addr and
 // returns the listener once bound.
@@ -177,13 +241,14 @@ func TestSuiteS5LocalIn(t *testing.T) {
 		t.Fatalf("SetActiveGen: %v", err)
 	}
 
-	// LAN allows ping + https + ssh + DNS + NTP; WAN allows nothing (empty allowAccess).
+	// LAN allows ping + https + ssh + DNS + NTP + DHCP; WAN allows nothing (empty allowAccess).
 	if err := dp.SetLocalInConfig(ifLan, bpf.LocalInConfig{
 		AllowPing:  true,
 		AllowHTTPS: true,
 		AllowSSH:   true,
 		DNSActive:  true,
 		NTPActive:  true,
+		DHCPActive: true,
 	}); err != nil {
 		t.Fatalf("SetLocalInConfig lan: %v", err)
 	}
@@ -302,6 +367,97 @@ func TestSuiteS5LocalIn(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("expected FLOW_DROP(local-in-denied) for port 8888, got %+v", evs)
+		}
+	})
+
+	t.Run("L2-LOCALIN-004/dhcp-active-and-local-fragments", func(t *testing.T) {
+		// Start a UDP/67 listener on LAN to prove DHCP request (68->67) reaches the host when dhcp_active=1.
+		gotCh := make(chan string, 1)
+		var pc net.PacketConn
+		var lerr error
+		top.WithNS(t, top.FWNS, func() {
+			pc, lerr = net.ListenPacket("udp4", netns.FWLanIP+":67")
+		})
+		if lerr != nil {
+			t.Fatalf("listen LAN udp/67: %v", lerr)
+		}
+		t.Cleanup(func() { _ = pc.Close() })
+		go func() {
+			buf := make([]byte, 64)
+			_ = pc.SetReadDeadline(time.Now().Add(2 * time.Second))
+			n, _, rerr := pc.ReadFrom(buf)
+			if rerr == nil {
+				gotCh <- string(buf[:n])
+			}
+		}()
+
+		_ = readEvents(t, rd)
+		if err := sendUDPFromPort(top.ClientNS, 68, netns.FWLanIP+":67"); err != nil {
+			t.Fatalf("LAN DHCP send: %v", err)
+		}
+		select {
+		case msg := <-gotCh:
+			if msg != "dhcp-probe" {
+				t.Errorf("LAN DHCP payload = %q, want dhcp-probe", msg)
+			}
+		case <-time.After(1 * time.Second):
+			t.Errorf("LAN DHCP (68->67) did not reach listener with dhcp_active=1")
+		}
+
+		// WAN has dhcp_active=0 -> UDP 68->67 MUST be dropped with local-in-denied.
+		_ = readEvents(t, rd)
+		_ = sendUDPFromPort(top.ServerNS, 68, netns.FWWanIP+":67")
+		evs := readEvents(t, rd)
+		foundDHCPDrop := false
+		for _, ev := range evs {
+			if ev.Kind == bpf.EventKindFlowDrop && ev.Reason == dropLocalInDenied && ev.InIf == ifWan {
+				foundDHCPDrop = true
+				break
+			}
+		}
+		if !foundDHCPDrop {
+			t.Errorf("expected FLOW_DROP(local-in-denied) for WAN DHCP (dhcp_active=0), got %+v", evs)
+		}
+
+		// Non-initial IPv4 fragments (ADR-0005, R-053):
+		// 1) local to ingress Interface (LAN -> fw-lan IP) -> passed (no fragment-dropped event)
+		_ = readEvents(t, rd)
+		sendRawIPv4Frag(t, top.ClientNS, netns.ClientIP, netns.FWLanIP, 185)
+		evs = readEvents(t, rd)
+		for _, ev := range evs {
+			if ev.Kind == bpf.EventKindFlowDrop && ev.Reason == dropFragmentDropped && ev.InIf == ifLan {
+				t.Errorf("local non-initial fragment on LAN was dropped: %+v", ev)
+			}
+		}
+
+		// 2) forwarded (LAN -> server IP) -> dropped with fragment-dropped
+		_ = readEvents(t, rd)
+		sendRawIPv4Frag(t, top.ClientNS, netns.ClientIP, netns.ServerIP, 185)
+		evs = readEvents(t, rd)
+		foundFwdDrop := false
+		for _, ev := range evs {
+			if ev.Kind == bpf.EventKindFlowDrop && ev.Reason == dropFragmentDropped && ev.InIf == ifLan {
+				foundFwdDrop = true
+				break
+			}
+		}
+		if !foundFwdDrop {
+			t.Errorf("expected FLOW_DROP(fragment-dropped) for forwarded fragment, got %+v", evs)
+		}
+
+		// 3) cross-interface (WAN -> fw-lan IP) -> dropped with fragment-dropped
+		_ = readEvents(t, rd)
+		sendRawIPv4Frag(t, top.ServerNS, netns.ServerIP, netns.FWLanIP, 185)
+		evs = readEvents(t, rd)
+		foundCrossDrop := false
+		for _, ev := range evs {
+			if ev.Kind == bpf.EventKindFlowDrop && ev.Reason == dropFragmentDropped && ev.InIf == ifWan {
+				foundCrossDrop = true
+				break
+			}
+		}
+		if !foundCrossDrop {
+			t.Errorf("expected FLOW_DROP(fragment-dropped) for cross-interface fragment, got %+v", evs)
 		}
 	})
 }

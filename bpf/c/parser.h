@@ -44,17 +44,18 @@ enum sb_parse_action {
 };
 
 // Parsed packet flags.
-#define SB_PKT_F_PPPOE       (1U << 0)
-#define SB_PKT_F_FIRST_FRAG  (1U << 1)
-#define SB_PKT_F_ARP         (1U << 2)
-#define SB_PKT_F_DHCP        (1U << 3)
-#define SB_PKT_F_PPPOE_CTRL  (1U << 4)
+#define SB_PKT_F_PPPOE          (1U << 0)
+#define SB_PKT_F_FIRST_FRAG     (1U << 1)
+#define SB_PKT_F_ARP            (1U << 2)
+#define SB_PKT_F_DHCP           (1U << 3)
+#define SB_PKT_F_PPPOE_CTRL     (1U << 4)
+#define SB_PKT_F_NON_FIRST_FRAG (1U << 5)
 
 // Parsed packet metadata (fixed layout so the S2 test harness can inspect every field).
 struct sb_parsed_pkt {
     __u8   saddr[16];           //  0  IPv4-mapped ::ffff:a.b.c.d
     __u8   daddr[16];           // 16  IPv4-mapped ::ffff:a.b.c.d
-    __be16 sport;               // 32  TCP/UDP source port, or htons(icmp_code)
+    __be16 sport;               // 32  TCP/UDP source port, ICMP echo id, or htons(icmp_code)
     __be16 dport;               // 34  TCP/UDP dest port, or htons(icmp_type)
     __u16  vlan_ids[2];         // 36  outermost first
     __u16  pppoe_session_id;    // 40  network byte order -> host u16
@@ -230,13 +231,16 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
     sb_ipv4_to_mapped(iph->saddr, out->saddr);
     sb_ipv4_to_mapped(iph->daddr, out->daddr);
 
-    // IPv4 fragments (ADR-0005, R-053): drop non-initial fragments.
+    // IPv4 fragments (ADR-0005, R-053): defer non-initial fragment handling
+    // to sb_xdp_entry so fragments addressed to the firewall itself can be
+    // passed to the kernel for reassembly while forwarded ones are dropped.
     __u16 frag = bpf_ntohs(iph->frag_off);
     __u16 frag_offset = frag & 0x1FFF;
     if (frag_offset != 0) {
-        out->action = SB_PARSE_DROP;
+        out->flags |= SB_PKT_F_NON_FIRST_FRAG;
         out->drop_reason = SB_DROP_FRAGMENT_DROPPED;
-        return SB_PARSE_DROP;
+        out->action = SB_PARSE_OK;
+        return SB_PARSE_OK;
     }
     if (frag & 0x2000) {
         out->flags |= SB_PKT_F_FIRST_FRAG;
@@ -281,9 +285,11 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         __u16 sp = bpf_ntohs(uh->source);
         __u16 dp = bpf_ntohs(uh->dest);
         if ((sp == 68 && dp == 67) || (sp == 67 && dp == 68)) {
+            // Defer admission to sb_xdp_entry so DHCP requests are checked
+            // against local_in_cfg.dhcp_active (dataplane.md §5).
             out->flags |= SB_PKT_F_DHCP;
-            out->action = SB_PARSE_PASSTHROUGH;
-            return SB_PARSE_PASSTHROUGH;
+            out->action = SB_PARSE_OK;
+            return SB_PARSE_OK;
         }
     } else if (iph->protocol == IPPROTO_ICMP) {
         struct sb_icmp_hdr *ih = l4;
@@ -295,7 +301,13 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->icmp_type = ih->type;
         out->icmp_code = ih->code;
         out->dport = bpf_htons((__u16)ih->type);
-        out->sport = bpf_htons((__u16)ih->code);
+        if (ih->type == 8 || ih->type == 0) {
+            // Echo Request / Reply: store the 16-bit identifier in sport so
+            // concurrent pings do not collide in conntrack (DD §3).
+            __builtin_memcpy(&out->sport, &ih->rest, 2);
+        } else {
+            out->sport = bpf_htons((__u16)ih->code);
+        }
     }
 
     out->action = SB_PARSE_OK;

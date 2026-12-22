@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.5-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.6-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
-| **Requirements** | R-001.1, R-001.2, R-002, R-003, R-010…R-014.5, R-026, R-026.1, R-033, R-045, R-045.1, R-045.2, R-046.1…R-046.3, R-053; C-001 |
+| **Requirements** | R-001.1, R-001.2, R-002, R-003, R-010…R-014.5, R-026, R-026.1, R-033, R-045, R-045.1, R-045.2, R-046.1…R-046.3, R-053, R-054, R-056, R-057, R-058; C-001 |
 | **Tested by** | Test Plan suites S2 (PARSE), S3 (CLASS), S4 (CT), S5 (FWD), S6 (NAT), S8 (PERF smoke) |
 | **Built in** | M2 (this document), M4 (§8 NAT) |
 
@@ -17,7 +17,7 @@ Rule of thumb: `dataplane.md` answers *why*, this document answers *what exactly
 
 ## 1. Program inventory
 
-Three BPF programs, two attach families. Tail calls split the XDP path so each program stays small for the verifier (risk R1).
+Five logical BPF programs (three in M2, two attach families). Tail calls split the XDP path so each program stays small for the verifier (risk R1).
 
 | Program | Attach | Type | Entry / called |
 |---|---|---|---|
@@ -144,9 +144,18 @@ From ADR-0006 and `System.session` defaults (RA R-045.2). Values the user can ch
 #define MAX_RULES_PER_RULESET   1024
 #define MAX_EFFECTIVE_POLICIES  65536   // sum across RuleSets after Zone expansion (ADR-0006)
 #define MAX_PORT_CLASSES        1024    // svc_bitmap = MAX_RULESETS * MAX_PORT_CLASSES
+#define MAX_PORT_ENTRIES        65536   // port_class_tcp / port_class_udp
+#define MAX_IF_LOGICAL          256
+#define MAX_LPM_POLICY          262144
+#define MAX_BLOCKLIST           262144
+#define MAX_FRAG_V4             65536
 #define MAX_CT                  1048576
 #define MAX_CT_SYN              65536
+#define MAX_SNAT_REV            524288
 #define MAX_DNAT                16384
+#define MAX_COUNTERS_DROP       32
+#define MAX_COUNTERS_MISC       16
+#define MAX_TAIL_CALLS          16
 #define RINGBUF_BYTES           (8 << 20)
 #define SNAT_PORT_LO            32768
 #define SNAT_PORT_HI            60999
@@ -190,13 +199,13 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 | RST, or FIN+FIN/ACK | any | `CLOSE` | entry stays until `tmo_tcp_close_ns`, then sweep emits `FLOW_END` |
 | UDP first packet accepted | — | `ESTABLISHED` | `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns` |
 | ICMP echo request accepted | — | `ESTABLISHED` | `tmo_icmp_ns` |
-| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **inverted** tuple in `ct_main`; match → treat as RELATED (pass, count on that Flow); no match → normal policy path |
+| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main` (`ct_main` stores both directions); match → treat as RELATED (pass, count on that Flow); no match → normal policy path |
 
-Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow (and emit `FLOW_END` with reason `timeout` from the Go sweeper, which also walks `ct_main` every 10 s and deletes expired entries).
+Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` every 10 s, checks expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions, deletes expired pairs, and emits `FLOW_END` with reason `0` (`timeout`).
 
-SYN-flood protection (dataplane.md §9): `ct_syn` is small (65 536) and LRU; a flood evicts only half-open entries. Promotion happens on the first reply, not on the SYN.
+SYN-flood protection (dataplane.md §9): `ct_syn` is small (65 536) and LRU; a flood evicts only half-open entries. Promotion happens on the first SYN-ACK reply (re-classifying the ORIG SYN tuple if `policy_gen != gen_seq`), not on the SYN.
 
-Policy change (ADR-0004): a packet of a Flow with `policy_gen != gen_seq` has its ORIG tuple re-classified against the active generation. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`) and forward. Not accepted → drop the packet, delete both entries (via `peer`), emit `FLOW_DROP` with reason `policy-change`; `FLOW_END` is never emitted from BPF. This is the only re-classification path; no mass sweep on Apply. Cost: one re-classification per active Flow per Apply.
+Policy change (ADR-0004, R-054): a packet of a Flow with `policy_gen != gen_seq` has its ORIG tuple re-classified against the active generation. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`) and forward. Not accepted → emit `FLOW_END` with reason `policy-change` (`13`) and aggregated packet/byte counters, delete both entries (via `peer`), and drop the packet. Half-open Flows in `ct_syn` follow the same rule on SYN-ACK promotion. Non-initial IPv4 fragments (`SB_PKT_F_NON_FIRST_FRAG`) addressed to an IP owned by the ingress Interface are passed to the kernel for reassembly (ADR-0005); forwarded or cross-interface fragments are dropped with `fragment-dropped`. DHCP requests (`UDP 68→67`, `SB_PKT_F_DHCP`) are checked in `sb_xdp_entry` against `local_in_cfg.dhcp_active`.
 
 ## 7. Classifier mechanics
 
@@ -218,7 +227,7 @@ __u16 rule_idx = first_set_bit(match)        // de Bruijn on each word, first no
 - **first_set_bit**: for each of the 16 words (unrolled), if non-zero return `64*word + debruijn64(word & -word)`; the de Bruijn table is a 64-entry `ARRAY`.
 - **No match** → `XDP_DROP`, `counters_drop[DEFAULT_DENY]++`, event subject to rate limiting (§9).
 
-Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ruleset) + 1 HASH(CT) + 16 ANDs ≈ 6 lookups. Verifier budget: no loops except the unrolled 16-word AND and the bounded parser loops (≤ 2 VLAN tags, ≤ 4 chained headers reserved for IPv6 in 0.2).
+Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ruleset) + 1 HASH(CT) + 16 ANDs ≈ 6 lookups. Verifier budget: no loops except the unrolled 16-word AND and the bounded parser loops (≤ 2 VLAN tags, ≤ 4 chained headers reserved for IPv6 post-1.0).
 
 ## 8. NAT (M4)
 
@@ -231,21 +240,21 @@ Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ru
 
 **Reverse SNAT**: inbound packets hit `snat_rev` before CT lookup (the `RN` stage in the pipeline); on hit, XDP tags `SB_META_F_REVSNAT` and TC ingress restores the original destination.
 
-**NAT64**: out of 0.1 scope (IPv6 arrives in 0.2); the 128-bit address representation keeps it additive.
+**NAT64**: out of 0.1 scope (IPv6 is post-1.0); the 128-bit address representation keeps it additive.
 
 ## 9. Events and rate limiting
 
-Emission points (R-026): `FLOW_NEW` on accepted new Flows (after CT insert), `FLOW_DROP` on every drop with reason, `FLOW_END` from the Go sweeper only (never from BPF — the kernel cannot know it is the last packet).
+Emission points (R-026): `FLOW_NEW` on accepted new Flows (after CT insert), `FLOW_DROP` on every drop with reason (including parse drops, anti-spoof, non-initial fragments, DHCP denied, and `no-ruleset`), `FLOW_END` on policy-change revocation from BPF (with aggregated packet/byte counters and reason `policy-change`, ADR-0004 / R-054) and on timeout expiry from the Go sweeper (reason `0` = `timeout`).
 
 Rate limiting (R-026.1): per-CPU token bucket in the 1-entry `PERCPU_ARRAY` `ev_rl` (`{__u64 tokens; __u64 last_refill_ns}`): refill `EV_TOKENS_PER_SEC` per second, burst 4×; drops and new-Flow events cost 1 token; when empty, increment `counters_misc[SB_MISC_EVENTS_LOST]` instead. `bpf_ringbuf_reserve` failure also increments `SB_MISC_EVENTS_LOST`. Established-flow packets never emit.
 
 ## 10. Drop reasons (enum, wire values stable)
 
 ```
-0  none
+0  none                 (timeout on FLOW_END)
 1  malformed            (parser)
 2  ipv6-unsupported     (0.1 interim, R-057)
-3  blocklist
+3  blocklist            (also reused by anti-spoof until wire enum is extended)
 4  no-ruleset
 5  default-deny
 6  policy-drop
@@ -273,7 +282,7 @@ Go mirrors this enum in one generated file; adding a reason is a schema-of-recor
 | M4-01 | DNAT in TC ingress + metadata handoff | S6 |
 | M4-02 | SNAT + reverse SNAT + port allocation | S6 |
 
-Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over the per-PR budget (Test Plan open item 3).
+Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 packets) runs per PR on CI-bpf (Test Plan open item 3 resolved in Test Plan 0.1.9-draft).
 
 ## 12. Open items for M2
 
@@ -296,3 +305,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz may run nightly if over 
 | 0.1.3-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md)): `dnat_mask` map and the `allowed` term of the classifier (§7); wildcard keys in `dnat_candidates`; `ct_entry.nat_addr`/`nat_port` hold the SNAT side and the DNAT target comes from `peer`, so `both` needs no layout change (§3, §8). |
 | 0.1.4-draft | 2026-12-19 | Hermes (for Agos review) | Issue #55: `__u32` keys on all `ARRAY`/`PERCPU_ARRAY` maps (`port_class_*`, `svc_bitmap`, `ruleset_meta`, `dnat_mask`, `counters_rule` via `ruleset_meta.counter_base`); `rule_idx` unified to `__u16` everywhere (`rule_names`, `dnat_candidates`, `flow_event`, §7); `MAX_EFFECTIVE_POLICIES` (65 536) and `MAX_PORT_CLASSES` (1 024) derived from ADR-0006; `L1-CFG` map-load test added to M2-01. |
 | 0.1.5-draft | 2026-12-22 | Agos (post-M2 audit) | Aligned with implemented M2 headers (`bpf/c/types.h`, `bpf/c/maps.h`): `sb_meta` and `ct_entry` field layouts, `lpm_policy_key.dir`, `gen_header` (40 B), `frag_v4_key.pad`, `MAX_TAIL_CALLS` (16), `ev_rl` (1-entry), and missing maps (`local_addrs`, `local_in_map`, `ev_rl`, `ct_timeouts`, `ct_scratch`, `port_class_icmp`, `rule_action`); removed stale `gen_maps` placeholder row. |
+| 0.1.6-draft | 2026-12-22 | Hermes (post-audit alignment) | Aligned code and doc: `FLOW_END(policy-change)` from BPF (ADR-0004, R-054) and `FlowEndEvent.Reason=0` (`timeout`) from Go sweeper using `max(last_seen_ns)`; `SB_PKT_F_NON_FIRST_FRAG` local reassembly (ADR-0005); DHCP admission via `dhcp_active`; ICMP Echo `id` in `ct_key.sport` and non-inverted embedded lookup; `FLOW_DROP` emitted on parse/anti-spoof/`no-ruleset` drops; `Five` program count, `R-056..R-058` header, missing `MAX_*` constants, closed Test Plan open item 3, and IPv6 moved to post-1.0. |

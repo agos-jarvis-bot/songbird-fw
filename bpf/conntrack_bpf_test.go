@@ -245,9 +245,9 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("established packet must not emit events, got %d", len(evs))
 		}
 
-		// RST transitions state to CLOSE.
-		rst := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50001, 443, 0x04)))
-		if ret := runCT(t, &objs, 1, 2, rst); ret != xdpPass {
+		// Server-side RST transitions BOTH entries to CLOSE.
+		rst := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCP(443, 50001, 0x04)))
+		if ret := runCT(t, &objs, 2, 1, rst); ret != xdpPass {
 			t.Fatalf("RST: got %d, want XDP_PASS", ret)
 		}
 		origKey := ctharnessCtKey{
@@ -256,7 +256,10 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 		var oe ctharnessCtEntry
 		if err := objs.CtMain.Lookup(origKey, &oe); err != nil || oe.State != CTStateClose {
-			t.Fatalf("after RST: err=%v state=%d, want CLOSE", err, oe.State)
+			t.Fatalf("after server RST (orig): err=%v state=%d, want CLOSE", err, oe.State)
+		}
+		if err := objs.CtMain.Lookup(repKey, &se); err != nil || se.State != CTStateClose {
+			t.Fatalf("after server RST (reply): err=%v state=%d, want CLOSE", err, se.State)
 		}
 
 		// Non-SYN TCP without CT entry -> dropped as ct-invalid.
@@ -355,7 +358,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("expected policy_gen=2, got err=%v gen=%d", err, oe.PolicyGen)
 		}
 
-		// Generation 3: drops TCP 443 -> next packet is dropped, both CT entries deleted, FLOW_DROP(policy-change) emitted!
+		// Generation 3: drops TCP 443 -> next packet is dropped, both CT entries deleted, FLOW_END(policy-change) emitted (ADR-0004, R-054).
 		rsDeny := []classify.RuleSet{{
 			ID: 0, InIf: 1, OutIf: 2,
 			Rules: []classify.Rule{{Name: "deny-all", Src: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, Action: classify.ActionDrop}},
@@ -375,13 +378,76 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("expected revoked flow deleted from ct_main")
 		}
 		evs := readAllRingbufEvents(t, rd)
-		if len(evs) != 1 || evs[0].Kind != EventKindFlowDrop || evs[0].Reason != uint16(songbirdDropReasonSB_DROP_POLICY_CHANGE) {
-			t.Fatalf("expected FLOW_DROP(policy-change), got %+v", evs)
+		if len(evs) != 1 || evs[0].Kind != EventKindFlowEnd || evs[0].Reason != uint16(songbirdDropReasonSB_DROP_POLICY_CHANGE) || evs[0].Packets == 0 || evs[0].Bytes == 0 {
+			t.Fatalf("expected FLOW_END(policy-change) with counters, got %+v", evs)
+		}
+
+		// Half-open TCP flow in ct_syn revoked before SYN-ACK arrives -> dropped with FLOW_END(policy-change).
+		loadCTGeneration(t, spec, &objs, 1, compAllow)
+		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 4})
+		synHO := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50201, 443, 0x02)))
+		if ret := runCT(t, &objs, 1, 2, synHO); ret != xdpPass {
+			t.Fatalf("half-open SYN under allow: got %d, want XDP_PASS", ret)
+		}
+		_ = readAllRingbufEvents(t, rd)
+		loadCTGeneration(t, spec, &objs, 0, compDeny)
+		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 5})
+		synAckHO := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCP(443, 50201, 0x12)))
+		if ret := runCT(t, &objs, 2, 1, synAckHO); ret != xdpDrop {
+			t.Fatalf("half-open SYN-ACK under deny: got %d, want XDP_DROP", ret)
+		}
+		evs = readAllRingbufEvents(t, rd)
+		if len(evs) != 1 || evs[0].Kind != EventKindFlowEnd || evs[0].Reason != uint16(songbirdDropReasonSB_DROP_POLICY_CHANGE) {
+			t.Fatalf("expected half-open FLOW_END(policy-change), got %+v", evs)
 		}
 
 		// Restore allow policy on slot 0 for subsequent subtests.
 		loadCTGeneration(t, spec, &objs, 0, compAllow)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 4})
+		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 6})
+	})
+
+	t.Run("L1-CT-004b/icmp-echo-id-distinct-and-related", func(t *testing.T) {
+		rsICMP := []classify.RuleSet{{
+			ID: 0, InIf: 1, OutIf: 2,
+			Rules: []classify.Rule{
+				{Name: "allow-icmp-echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+			},
+		}}
+		compICMP, err := classify.Compile(rsICMP)
+		if err != nil {
+			t.Fatalf("Compile rsICMP: %v", err)
+		}
+		loadCTGeneration(t, spec, &objs, 1, compICMP)
+		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 7})
+
+		echo1 := buildEth(0x0800, buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x1111)))
+		echo2 := buildEth(0x0800, buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x2222)))
+		if runCT(t, &objs, 1, 2, echo1) != xdpPass || runCT(t, &objs, 1, 2, echo2) != xdpPass {
+			t.Fatalf("expected both ICMP echo flows accepted")
+		}
+		k1 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x1111), Dport: htons(8), Proto: 1}
+		k2 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x2222), Dport: htons(8), Proto: 1}
+		var e1, e2 ctharnessCtEntry
+		if err := objs.CtMain.Lookup(k1, &e1); err != nil {
+			t.Fatalf("missing CT entry for ICMP id 0x1111: %v", err)
+		}
+		if err := objs.CtMain.Lookup(k2, &e2); err != nil {
+			t.Fatalf("missing CT entry for ICMP id 0x2222: %v", err)
+		}
+		// ICMP error referencing ICMP echo id 0x1111 matches RELATED; unknown id 0x9999 drops.
+		innerOK := buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x1111))
+		if ret := runCT(t, &objs, 2, 1, buildICMPError(rtr, cli, 3, 4, innerOK)); ret != xdpPass {
+			t.Fatalf("ICMP error referencing echo id 0x1111: got %d, want XDP_PASS", ret)
+		}
+		innerMiss := buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x9999))
+		if ret := runCT(t, &objs, 2, 1, buildICMPError(rtr, cli, 3, 4, innerMiss)); ret != xdpDrop {
+			t.Fatalf("ICMP error referencing unknown echo id 0x9999: got %d, want XDP_DROP", ret)
+		}
+
+		// Restore allow policy on slot 0 for subsequent subtests.
+		loadCTGeneration(t, spec, &objs, 0, compAllow)
+		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 8})
+		_ = readAllRingbufEvents(t, rd)
 	})
 
 	t.Run("L1-CT-005/event-rate-limiting-token-bucket", func(t *testing.T) {
@@ -416,14 +482,34 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if err := objs.CtMain.Lookup(origKey, &oe); err != nil {
 			t.Fatalf("lookup udp flow: %v", err)
 		}
-		// Backdate last_seen_ns to 1 (long expired) and run the Go sweeper.
+		// Keep reply fresh while orig is backdated: sweeper must NOT reap an active reply-heavy flow.
+		var pe ctharnessCtEntry
+		if err := objs.CtMain.Lookup(oe.Peer, &pe); err != nil {
+			t.Fatalf("lookup udp peer: %v", err)
+		}
+		nowNs := uint64(1000 * time.Second)
 		oe.LastSeenNs = 1
+		pe.LastSeenNs = nowNs - uint64(5*time.Second)
 		if err := objs.CtMain.Put(origKey, oe); err != nil {
-			t.Fatalf("backdate last_seen_ns: %v", err)
+			t.Fatalf("backdate orig last_seen_ns: %v", err)
+		}
+		if err := objs.CtMain.Put(oe.Peer, pe); err != nil {
+			t.Fatalf("refresh peer last_seen_ns: %v", err)
+		}
+		if _, err := SweepCTMain(objs.CtMain, nowNs, DefaultFlowTimeouts(), nil); err != nil {
+			t.Fatalf("SweepCTMain (fresh peer): %v", err)
+		}
+		if err := objs.CtMain.Lookup(origKey, &oe); err != nil {
+			t.Fatalf("sweeper reaped flow with fresh reply direction: %v", err)
+		}
+
+		// Now backdate both directions and run the Go sweeper.
+		pe.LastSeenNs = 1
+		if err := objs.CtMain.Put(oe.Peer, pe); err != nil {
+			t.Fatalf("backdate peer last_seen_ns: %v", err)
 		}
 
 		var ended []FlowEndEvent
-		nowNs := uint64(1000 * time.Second)
 		reaped, err := SweepCTMain(objs.CtMain, nowNs, DefaultFlowTimeouts(), func(ev FlowEndEvent) {
 			ended = append(ended, ev)
 		})
@@ -432,6 +518,9 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 		if reaped < 1 || len(ended) < 1 {
 			t.Fatalf("expected >= 1 reaped flow with FLOW_END, got reaped=%d ended=%d", reaped, len(ended))
+		}
+		if ended[0].Reason != FlowEndReasonTimeout {
+			t.Fatalf("FLOW_END reason = %d, want %d (timeout)", ended[0].Reason, FlowEndReasonTimeout)
 		}
 		if err := objs.CtMain.Lookup(origKey, &oe); err == nil {
 			t.Fatalf("expected swept entry deleted from ct_main")
