@@ -7,7 +7,7 @@
 - **An argument against a decision.** The [decision records](adr/README.md) say what was chosen and why. If you have run into the case we missed, [say so](https://github.com/songbird-fw/songbird-fw/issues/new?template=3-decision.yml).
 - **A document that is wrong or unclear.** Most of the project is still documents, so this is a real bug. [Report it](https://github.com/songbird-fw/songbird-fw/issues/new?template=4-bug.yml) or fix it in a pull request.
 
-Do not report security problems in an issue. Write to [contact@songbird-fw.com](mailto:contact@songbird-fw.com).
+Do not report security problems in an issue. Write to [contact@songbird-fw.org](mailto:contact@songbird-fw.org).
 
 ## Before you write code
 
