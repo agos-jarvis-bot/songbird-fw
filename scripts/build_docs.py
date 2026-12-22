@@ -10,7 +10,8 @@ Staging:
   - every file under docs/, adr/, schema/ is copied to its site path (see
     DIR_MAP / FILE_MAP below); README.md becomes index.md, LICENSE is copied;
   - Markdown links are rewritten to the site paths, so a link to a document
-    keeps working after it is renamed for the site;
+    keeps working after it is renamed for the site; a link to something the
+    site does not contain (code, CONTRIBUTING.md) goes to GitHub;
   - the first heading of every document is set to "Songbird - <title>", so
     all document titles share the same form; the menu uses the title without
     the prefix (see clean_title);
@@ -67,6 +68,7 @@ FILE_MAP = {
     "docs/legacy/high-lvl-architecture.md": "08-legacy/01-high-lvl-architecture.md",
 }
 TOP_LEVEL = ["docs", "adr", "schema"]
+REPO_URL = "https://github.com/songbird-fw/songbird-fw"
 
 # Titles that cannot be derived from the heading by removing "Songbird".
 TITLE_OVERRIDES = {
@@ -138,6 +140,10 @@ def rewrite_links(src_rel, text):
             return m.group(0)
         is_dir = path.endswith("/")
         repo_target = posixpath.normpath(posixpath.join(src_repo_dir, path))
+        if repo_target not in FILE_MAP and repo_target.split("/")[0] not in TOP_LEVEL:
+            # Not staged, so not on the site: link to the file on GitHub.
+            kind = "tree" if os.path.isdir(os.path.join(ROOT, repo_target)) else "blob"
+            return f"{m.group(1)}{REPO_URL}/{kind}/main/{repo_target}{sep}{frag}{m.group(3)}"
         new = posixpath.relpath(site_path(repo_target), src_site_dir)
         if is_dir and not new.endswith("/"):
             new += "/"

@@ -17,6 +17,10 @@ Canonical logo and wordmark assets for Songbird, shared with [`songbird-site`](h
 | `songbird-wordmark-mono-dark.svg` | Single-color dark wordmark only (`#151628`). |
 | `icon-32.png`, `icon-192.png`, `icon-512.png` | Raster favicons / app icons rendered from `songbird-mark.svg`. |
 | `og.jpg` | Social preview card (`1200×630`). |
+| `readme-hero.svg`, `readme-hero-narrow.svg` | Header of the README and of the GitHub organisation profile (narrow: phones). |
+| `readme-datapath.svg`, `readme-datapath-narrow.svg` | The packet path, same places. A summary of the [data-plane pipeline](../../architecture/dataplane.md#4-pipeline), which is the source. |
+
+The `readme-*` files have their own background, so one file works on GitHub's light and dark themes. Their text is converted to paths.
 
 ## Construction
 
