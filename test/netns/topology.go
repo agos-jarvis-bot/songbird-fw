@@ -67,12 +67,12 @@ func NewForwardingTopology(t *testing.T, opts Options) *Topology {
 		}
 	})
 
-	runIP(t, "link", "add", "cli0", "type", "veth", "peer", "name", "fw-lan")
-	runIP(t, "link", "add", "fw-wan", "type", "veth", "peer", "name", "srv0")
-	runIP(t, "link", "set", "cli0", "netns", top.ClientNS)
-	runIP(t, "link", "set", "fw-lan", "netns", top.FWNS)
-	runIP(t, "link", "set", "fw-wan", "netns", top.FWNS)
-	runIP(t, "link", "set", "srv0", "netns", top.ServerNS)
+	// Create veth pairs inside top.FWNS so parallel or back-to-back suites never
+	// collide on fixed interface names in the root namespace during async teardown.
+	top.Exec(t, top.FWNS, "ip", "link", "add", "cli0", "type", "veth", "peer", "name", "fw-lan")
+	top.Exec(t, top.FWNS, "ip", "link", "add", "fw-wan", "type", "veth", "peer", "name", "srv0")
+	top.Exec(t, top.FWNS, "ip", "link", "set", "cli0", "netns", top.ClientNS)
+	top.Exec(t, top.FWNS, "ip", "link", "set", "srv0", "netns", top.ServerNS)
 
 	top.Exec(t, top.ClientNS, "ip", "link", "set", "lo", "up")
 	top.Exec(t, top.ClientNS, "ip", "addr", "add", ClientIP+"/24", "dev", "cli0")
