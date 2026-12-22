@@ -8,7 +8,7 @@
 | **Examples from** | `cmd/songbird/main.go`, `internal/cli/cli.go`, `.github/workflows/go.yaml` (issue #61) |
 | **Related** | [Control Plane detailed design](../detailed-design/control-plane.md) §3 (package layout), [ADR-0015](../../adr/0015-go-for-the-control-plane.md) (why Go) |
 
-This guide lives in `docs/guides/`: material that helps people work on Songbird but is not part of the requirements → plan → architecture → design → tests chain. It describes the code as it is today; later sections point at concepts that the next pull requests will introduce.
+This guide lives in `docs/guides/`: material that helps people work on Songbird but is not part of the requirements → plan → architecture → design → tests chain. *(Note: the snippets below capture the initial PR #61 skeleton; `internal/{config,diag,validate,compile/classify}`, `bpf/` and `test/` have since been added in M1/M2.)*
 
 ---
 

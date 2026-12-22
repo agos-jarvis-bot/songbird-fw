@@ -133,7 +133,7 @@ func (c *checker) report(obj v1alpha1.Object, rule, pointer, format string, args
 
 // ref resolves a reference. A missing target is a dangling-ref; a target of a
 // kind that the field does not accept is a wrong-kind, and is still returned,
-// as validate.py did, so that checks on it can follow.
+// so that checks on it can follow.
 func (c *checker) ref(obj v1alpha1.Object, namespace, target, pointer string, allowed ...string) v1alpha1.Object {
 	t := c.ns[namespace][target]
 	if t == nil {

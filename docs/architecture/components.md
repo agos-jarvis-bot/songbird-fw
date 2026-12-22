@@ -7,7 +7,7 @@
 | Scope | Components, responsibilities, interfaces, dependency rules, requirement traceability |
 | Not covered here | Deployment on Hadron (separate `deployment.md`), internal design of the eBPF Data Plane (`dataplane.md`) |
 
-This view is **deployment-agnostic**: it does not depend on how the product is distributed (Hadron image upgraded in place, or a custom ISO using Hadron as a base with separate configuration). The only component sensitive to that choice is the the Updater (see the Components table), which hides it behind the `UpdateBackend` interface.
+This view is **deployment-agnostic**: it does not depend on how the product is distributed (Hadron image upgraded in place, or a custom ISO using Hadron as a base with separate configuration). The only component sensitive to that choice is the Updater (see the Components table), which hides it behind the `UpdateBackend` interface.
 
 ## Design principles
 
@@ -82,31 +82,32 @@ flowchart LR
 
 ## Components
 
-"Phase" is indicative and will be fixed by the Project Plan: **0.1** = needed for the first usable release, **later** = afterwards.
+"Phase" follows [Project Plan §2](../project-plan.md#2-release-roadmap) (authoritative source): **0.1** = CLI-only MVP, **0.2** = Web UI + DHCP/DNS/NTP, **0.3** = Auth/Audit/TLS/GitOps/Alerting/Updater.
 
 | Component | Responsibility (one sentence) | Does **not** | Offers | Uses | Phase |
 |---|---|---|---|---|---|
-| **Web UI** | Lets an administrator view and edit configuration and status in a browser. | Hold state or talk to anything but the API. | — (browser UI) | REST API | 0.1 |
+| **Web UI** | Lets an administrator view and edit configuration and status in a browser. | Hold state or talk to anything but the API. | — (browser UI) | REST API | 0.2 |
 | **CLI** | Provides command-line access, including `songbird validate <dir>`. | Write the repository or drive the subsystems itself: `apply` asks the daemon (ADR-0020). | `songbird` commands | Local API on a Unix socket in 0.1 (ADR-0020), the same routes as the REST API; Validator (for `validate`) | 0.1 |
-| **API Server** | Exposes the HTTPS API, authenticates requests and turns edits into commits. | Call drivers or the Data Plane; hold configuration. | REST API | Auth, Config Manager, Validator (pre-check), Observer, Updater | 0.1 |
-| **Auth** | Owns Users, Roles, sessions, TOTP and login lockout. | Decide what a Role may do on a given resource (the API does, from the Role's permissions). | `Authenticate`, `Authorize`, session tokens | Config Manager (Users/Roles are configuration), Audit Log | 0.1 |
-| **Config Manager** | Reads and writes the desired state in the local Git repository (one commit per saved change), creates the factory-default configuration on first boot, and encrypts secrets at rest. | Validate semantics, apply anything, talk to the remote. | `ConfigStore` | Git repository, Audit Log | 0.1 |
+| **API Server** | Exposes the HTTPS API, authenticates requests and turns edits into commits. | Call drivers or the Data Plane; hold configuration. | REST API | Auth, Config Manager, Validator (pre-check), Observer, Updater | 0.1 (local socket) / 0.2 (HTTPS) |
+| **Auth** | Owns Users, Roles, sessions, TOTP and login lockout. | Decide what a Role may do on a given resource (the API does, from the Role's permissions). | `Authenticate`, `Authorize`, session tokens | Config Manager (Users/Roles are configuration), Audit Log | 0.3 |
+| **Config Manager** | Reads and writes the desired state in the local Git repository (one commit per saved change), creates the factory-default configuration on first boot, and encrypts secrets at rest. | Validate semantics, apply anything, talk to the remote. | `ConfigStore` | Git repository, Audit Log | 0.1 (secrets 0.3) |
 | **Validator** | Checks a configuration tree against the schema and the domain-model constraints (`DM-xx`). | Perform I/O or change anything. | `Validator` | Domain-model types | 0.1 |
 | **Compiler** | Turns a validated configuration into a desired-state plan per subsystem. | Perform I/O or change anything. | `Compiler` | Domain-model types; runtime facts passed in (e.g. current interface addresses) | 0.1 |
 | **Reconciler** | Decides **when** to apply (new commit, boot, retry) and tracks desired vs applied state. | Know how a subsystem is configured; apply anything itself. | `ReconcilerStatus`, `Trigger` | Config Manager, Validator, Compiler, Applier | 0.1 |
 | **Applier** | Executes **one** apply as a transaction across all drivers: all commit, or all roll back. | Decide when to apply; know subsystem details. | `Applier` | `Driver` implementations | 0.1 |
 | **Dataplane Driver** | Loads the eBPF programs, fills the maps with the compiled plan and swaps generations atomically. | Process packets; classify traffic. | `Driver` | Data Plane (maps, programs) | 0.1 |
 | **Network Driver** | Applies interfaces, VLANs, addresses and static routes to the kernel. | Forward packets; run DHCP or DNS. | `Driver` | Kernel (netlink) | 0.1 |
-| **DHCP Service** | Serves DHCPv4 leases and reservations per Interface. | Choose its own configuration. | `Driver`, `StatusProvider` | DHCP engine (in-process or external, [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md)) | 0.1 |
-| **DNS Service** | Resolves, forwards and caches DNS on the Interfaces in its `listenOn`; fails over between upstreams; resolves FQDN Addresses for the Compiler (R-012.2). | Choose its own configuration. | `Driver`, `StatusProvider` | DNS engine (in-process or external, [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md)) | 0.1 |
+| **DHCP Service** | Serves DHCPv4 leases and reservations per Interface. | Choose its own configuration. | `Driver`, `StatusProvider` | DHCP engine (in-process or external, [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md)) | 0.2 |
+| **DNS Service** | Resolves, forwards and caches DNS on the Interfaces in its `listenOn`; fails over between upstreams; resolves FQDN Addresses for the Compiler (R-012.2). | Choose its own configuration. | `Driver`, `StatusProvider` | DNS engine (in-process or external, [ADR-0014](../../adr/0014-dhcp-and-dns-engines.md)) | 0.2 |
+| **NTP Service** | Synchronises the appliance clock and serves NTP on the Interfaces in its `listenOn` (R-059). | Choose its own configuration. | `Driver`, `StatusProvider` | NTP engine | 0.2 |
 | **Data Plane (eBPF)** | Filters, tracks Flows, translates addresses and forwards packets in the kernel. | Know about YAML, Git or users. | Maps and programs; ring-buffer events | — | 0.1 |
-| **Event Collector** | Reads Flow Events from the ring buffer, masks addresses and persists them with rotation. | Decide whether traffic is allowed. | `EventSource` consumers; log files; event stream for the UI | Data Plane ring buffer, Config Manager (masking policy) | 0.1 |
-| **Observer** | Computes and exposes health, status and metrics of every subsystem. | Change state. | `/health`, `/metrics`, `StatusProvider` aggregate | Reconciler, drivers, services, Event Collector | 0.1 |
-| **Audit Log** | Records administrative actions in an append-only, hash-chained log. | Decide what is audited (sources call it). | `AuditSink`, verification | Persistent storage | 0.1 |
-| **GitOps Sync** | Pushes and pulls the local repository to and from the remote and surfaces conflicts. | Edit configuration directly; merge silently. | Push/pull/diff operations | Local repository, remote repository, Alerting | later |
-| **Alerting** | Delivers notifications for alert conditions, independently of the UI. | Detect conditions (sources raise them). | `Alerting.Raise` | SMTP, webhook, Telegram | later |
-| **Certificate Manager** | Obtains and renews TLS certificates via ACME. | Serve HTTPS. | Current certificate for the API Server | ACME server, Alerting | later |
-| **Updater** | Triggers an OS and application update with rollback on failure. | Know how the update is delivered. | `Updater` (via API) | `UpdateBackend` | later |
+| **Event Collector** | Reads Flow Events from the ring buffer, masks addresses and persists them with rotation. | Decide whether traffic is allowed. | `EventSource` consumers; log files; event stream for the UI | Data Plane ring buffer, Config Manager (masking policy) | 0.1 (JSONL) / 0.2+ (UI stream, masking) |
+| **Observer** | Computes and exposes health, status and metrics of every subsystem. | Change state. | `/health`, `/metrics`, `StatusProvider` aggregate | Reconciler, drivers, services, Event Collector | 0.1 (status) / 0.2 (`/health`, `/metrics`) |
+| **Audit Log** | Records administrative actions in an append-only, hash-chained log. | Decide what is audited (sources call it). | `AuditSink`, verification | Persistent storage | 0.3 |
+| **GitOps Sync** | Pushes and pulls the local repository to and from the remote and surfaces conflicts. | Edit configuration directly; merge silently. | Push/pull/diff operations | Local repository, remote repository, Alerting | 0.3 |
+| **Alerting** | Delivers notifications for alert conditions, independently of the UI. | Detect conditions (sources raise them). | `Alerting.Raise` | SMTP, webhook, Telegram | 0.3 |
+| **Certificate Manager** | Obtains and renews TLS certificates via ACME. | Serve HTTPS. | Current certificate for the API Server | ACME server, Alerting | 0.3 |
+| **Updater** | Triggers an OS and application update with rollback on failure. | Know how the update is delivered. | `Updater` (via API) | `UpdateBackend` | 0.3 |
 
 ### Future components (placeholders, not designed yet)
 
@@ -202,7 +203,8 @@ Every requirement has exactly one **responsible** component, which carries the v
 
 | Requirement | Responsible | Contributes |
 |---|---|---|
-| R-017, R-017.1, R-017.2, R-017.3 | DHCP Service | Compiler |
+| R-017, R-017.1, R-017.2, R-017.3, R-017.5 | DHCP Service | Compiler |
+| R-017.6 | Validator | DHCP Service, DNS Service, NTP Service |
 | R-017.4 *(deferred)* | DHCP Service | — |
 | R-018, R-018.1–R-018.5 | DNS Service | Compiler |
 | R-018.6 *(deferred)* | DNS Service | — |
@@ -214,7 +216,7 @@ Every requirement has exactly one **responsible** component, which carries the v
 | Requirement | Responsible | Contributes |
 |---|---|---|
 | R-019 | Updater | Reconciler (config after update) |
-| R-020, R-020.1 | Config Manager | Validator |
+| R-020, R-020.1, R-020.7 | Config Manager | Validator |
 | R-021.5 | Config Manager (optimistic locking) | API Server |
 | R-020.2, R-020.3, R-020.4 | Validator | Web UI (shows errors) |
 | R-020.5 | Config Manager | — |
@@ -268,7 +270,7 @@ Every requirement has exactly one **responsible** component, which carries the v
 | R-035, R-035.1 | Audit Log | Config Manager |
 | R-044, R-044.1 | Web UI | — |
 
-### Proposed requirements (RA §7)
+### Requirements accepted in RA 2.0.6 (formerly §7 proposals)
 
 | Requirement | Responsible | Contributes |
 |---|---|---|
@@ -278,7 +280,7 @@ Every requirement has exactly one **responsible** component, which carries the v
 | R-054 | Data Plane | Applier (generation swap) |
 | R-055 | Web UI | Validator |
 | R-055.1, R-055.2 | Validator | Web UI |
-| R-059 | NTP Service (to be added to the components) | Compiler, Data Plane (local-in) |
+| R-059 | NTP Service | Compiler, Data Plane (local-in) |
 
 ### Constraints
 

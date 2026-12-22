@@ -29,7 +29,7 @@ import (
 // binary, so a failure to compile them is a build defect, not a user error.
 var compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	c := jsonschema.NewCompiler()
-	c.AssertFormat() // uuid, ipv4, ipv6, hostname, email, uri are checked, as validate.py does
+	c.AssertFormat() // uuid, ipv4, ipv6, hostname, email, uri are checked
 	files, err := fs.Glob(schema.FS, "*.schema.json")
 	if err != nil {
 		return nil, err

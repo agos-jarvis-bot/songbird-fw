@@ -36,7 +36,7 @@ One package: `songbird_<version>_amd64.deb` (a plain tarball with the same layou
 | `/run/songbird/api.sock` | Local API for the CLI (ADR-0020); created by the service in its `RuntimeDirectory` | songbird:songbird-admin 0660 |
 | `/etc/songbird/songbird.env` | Optional service overrides (listen address, data dir) — not configuration: configuration is the Git repo | root:songbird 0640 |
 | `/sys/fs/bpf/songbird/` | Pinned maps and links (bpffs) | created by `prestart` |
-| `/usr/lib/sysctl.d/60-songbird.conf` | `net.ipv4.ip_forward=1`, `net.ipv6.conf.all.forwarding=1` (from 0.2) | root:root 0644 |
+| `/usr/lib/sysctl.d/60-songbird.conf` | `net.ipv4.ip_forward=1` (`net.ipv6.conf.all.forwarding=1` post-1.0) | root:root 0644 |
 | `/usr/lib/tmpfiles.d/songbird.conf` | Creates the `/var/lib/songbird` tree on install/boot | root:root 0644 |
 | `/usr/lib/systemd/system/songbird.service` | The unit (§4) | root:root 0644 |
 
@@ -46,7 +46,7 @@ Upgrade in 0.1: `apt install ./songbird_<new>.deb` → the unit restarts, the ne
 
 1. `systemd` runs `prestart` as root: mounts bpffs if needed, creates `/sys/fs/bpf/songbird`, hands it to the service user, loads the sysctl file.
 2. `songbird` starts; **preflight** (`test/env` rules, Test Plan §5): kernel ≥ 6.6, bpffs writable, CAP set present, `ip_forward` on. Failure → exit non-zero with the missing piece named; systemd logs it.
-3. Config Manager opens `/var/lib/songbird/config`. If the repository is missing or has no valid commit: in **0.1** the behaviour is decided in issue #41 (first configuration without locking SSH out). **From 0.3**, **Initial Setup** (R-031): factory defaults are written (LAN `192.168.1.1/24` on the first non-WAN Interface with `allowAccess: ["https"]`), and the wizard is served **only on Interfaces with HTTPS management enabled** (R-031.1, R-056) until the first commit exists.
+3. Config Manager opens `/var/lib/songbird/config`. If the repository is missing or has no valid commit: in **0.1**, `allowAccess: ["ssh"]` (issue #41, resolved in Project Plan 0.2.11-draft / PR #119) avoids locking SSH out on first boot. **From 0.3**, **Initial Setup** (R-031): factory defaults are written (LAN `192.168.1.1/24` on the first non-WAN Interface with `allowAccess: ["https"]`), and the wizard is served **only on Interfaces with HTTPS management enabled** (R-031.1, R-056) until the first commit exists.
 4. Reconciler: read HEAD → validate (schema + semantic rules; a corrupt tree never applies, R-020.3) → compile → apply atomically (R-020.6) → status. On restart after a crash it re-attaches to the pinned maps instead of reloading (R-033.1).
 5. **From 0.2/0.3** (none of this exists in 0.1, which is CLI-only): API/UI listens on the configured HTTPS port (R-038; default 443 in production, the example configuration shows 8443) with HTTP→HTTPS redirect (R-038.1). Authentication is required for everything except `/health` and the login form (R-043).
 
@@ -103,7 +103,7 @@ Notes:
 
 Songbird manages **only the Interfaces named in its configuration**: addresses, VLAN sub-interfaces, static routes (R-001.5), sysctls on those Interfaces, `rxvlan` offload (ADR-0013). Everything else on the host is left untouched. Two practical consequences for the stock VM:
 
-- Do **not** let netplan/networkd configure the Interfaces Songbird owns: the install docs ship a netplan snippet that marks them `unmanaged`. (The full "who owns the network configuration" decision is a candidate ADR in `docs/architecture/README.md`; 0.1's answer is: Songbird owns what its YAML names.)
+- Do **not** let netplan/networkd configure the Interfaces Songbird owns: the install docs ship a netplan snippet that marks them `unmanaged`. (0.1's ownership rule is: Songbird owns what its YAML names.)
 - Out-of-band access: keep the hypervisor console reachable. A bad first Apply can lock SSH out of the managed Interfaces; console access is the 0.1 recovery path (the R-031 wizard arrives in 0.3).
 
 ## 6. Hypervisor notes (Proxmox reference lab)
@@ -133,7 +133,7 @@ songbird apply ./config            # commit + atomic apply, R-020.6
 songbird status
 ```
 
-How the first configuration reaches the VM without locking SSH out (nothing is enabled by default, R-056) is decided in issue #41; until then, keep the hypervisor console reachable (§5).
+SSH management access in 0.1 (`allowAccess: ["ssh"]`) was resolved in issue #41 (Project Plan 0.2.11-draft, PR #119); keep the hypervisor console reachable as recovery path (§5).
 
 ## 8. Explicitly not part of 0.1 deployment
 

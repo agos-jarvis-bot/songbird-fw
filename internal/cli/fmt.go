@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/songbird-fw/songbird-fw/internal/config"
 	"github.com/songbird-fw/songbird-fw/internal/diag"
@@ -132,7 +133,7 @@ func checkCanonical(fsys fs.FS, want map[string][]byte, stdout io.Writer) int {
 			}
 			return nil
 		}
-		if ext := filepath.Ext(p); ext == ".yaml" || ext == ".yml" {
+		if ext := strings.ToLower(filepath.Ext(p)); ext == ".yaml" || ext == ".yml" {
 			if b, rerr := fs.ReadFile(fsys, p); rerr == nil {
 				have[p] = b
 			}

@@ -47,7 +47,7 @@ Rejected for 1.0: it adds a mandatory external service to an appliance meant to 
 
 Two layers, combined (B + D, with A as a recommended addition):
 
-1. **Application-level AEAD for every secret value.** In the YAML each secret is stored as an opaque string with a version and a key identifier (for example `enc:v1:<keyid>:<nonce+ciphertext>`). The algorithm is an AEAD (AES-256-GCM or XChaCha20-Poly1305, to be fixed in the Detailed Design), with the object path as associated data so that a ciphertext cannot be moved to another field. Plaintext never appears in the repository, in exports, in pushes or in the Audit Log.
+1. **Application-level AEAD for every secret value.** In the YAML each secret is stored in the `ENC[...]` envelope enforced by `schema/system.schema.json` (for example `ENC[v1:<keyid>:<nonce+ciphertext>]`, or an `age` envelope such as `ENC[age:...]`). The algorithm is an AEAD (AES-256-GCM or XChaCha20-Poly1305, to be fixed in the Detailed Design), with the object path as associated data so that a ciphertext cannot be moved to another field. Plaintext never appears in the repository, in exports, in pushes or in the Audit Log.
 2. **A single master key, never in the repository.** It is generated at first boot with a cryptographically secure generator and stored **outside the Git working tree and outside any exported path**, in a root-only location under the persistent area (exact path in the deployment view). Subkeys for secrets and for the Audit Log are derived from it (HKDF), so one key serves both R-020.5 and R-035.1.
 3. **Hardware protection when available.** If a TPM 2.0 is present, the master key is stored **sealed** to it, so the disk alone does not reveal it. Without a TPM the key is a protected file and the appliance reports a visible *degraded protection* status (Observer and UI). This is an explicit, documented trade-off, not a hidden one.
 4. **Disk encryption is recommended, not required.** Where TPM and Secure Boot exist, encrypting `COS_PERSISTENT` (Kairos kcrypt) is a complementary layer and is documented as such. Songbird does not depend on it.
@@ -97,4 +97,4 @@ I read "key not stored alongside data" as: *the key is never in the repository o
 - **RA**: clarify R-020.5 (see above); possible new requirement for the recovery bundle and for a visible protection status.
 - **components.md**: Config Manager owns encryption and key handling; Observer exposes the protection status.
 - **deployment.md**: key location, TPM sealing, interaction with the distribution mechanism.
-- **ADR-0008**: the ciphertext format is versioned (`enc:v1`), so its changes are schema changes handled by migration.
+- **ADR-0008**: the ciphertext envelope (`ENC[...]`, matching `schema/system.schema.json`) is versioned inside the payload, so its changes are schema changes handled by migration.

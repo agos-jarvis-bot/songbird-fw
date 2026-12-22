@@ -31,8 +31,8 @@ Out of scope for the first releases (see §8 – Excluded requirements): VPN ter
 Project team (design, development, test), external reviewers, early adopters evaluating the product roadmap.
 
 ### 1.4 References
-- `docs/architecture/` – architectural design: `domain-model.md` (configuration objects and constraints `DM-NN`), `components.md` (components and the requirement → component matrix), `reconciliation.md`, `dataplane.md` (eBPF Data Plane), `adr/` (Architecture Decision Records).
-- `schema/` – configuration schema (`v1alpha1`) and validator prototype.
+- `docs/architecture/` – architectural design: `domain-model.md` (configuration objects and constraints `DM-NN`), `components.md` (components and the requirement → component matrix), `reconciliation.md`, `dataplane.md` (eBPF Data Plane), `deployment.md`; `adr/` (Architecture Decision Records, at the repository root).
+- `schema/` – configuration schema (`v1alpha1`) and negative test corpus (suite S1, validated by `internal/validate`).
 - `songbird-prototypes/` – proof-of-concept code (XDP firewall, Hadron OS image, Go feasibility study, Web UI with a Control Plane slice).
 - RFC 2131 (DHCP), RFC 8415 (DHCPv6), RFC 4861 (NDP), RFC 4862 (SLAAC), RFC 6146 (NAT64), RFC 6147 (DNS64), RFC 6238 (TOTP), RFC 8555 (ACME), RFC 5798 (VRRP), RFC 4035 (DNSSEC).
 
@@ -420,7 +420,7 @@ Listed to make the scope boundary explicit. Each may be reconsidered in a future
 |---|---|---|
 | RGFM1 – RGFM1.4 | R-001 – R-001.4 | Text clarified ("according to a statically configured routing table"). |
 | RGFM2 | R-002 | – |
-| RGFM3 | R-003 | References Virtual IP (Glossary). |
+| RGFM3 | R-003 | Formerly referenced Virtual IP (removed from Glossary in 2.0.2; DNAT moved to Policy `nat:` in ADR-0021). |
 | RGFM4 | R-004 | **Disambiguated**: v1 said "SLAAC on all configured interfaces", which conflates client (WAN) and router (LAN) roles. Now: Router Advertisement on RA-mode Interfaces. |
 | RGFM5 | R-005 | Added "never dropped by Policies" (needed for consistency with R-033). |
 | RGFM6, RGFM7, RGFM8 | R-006, R-006.1, R-006.2 | Merged. |
@@ -515,8 +515,9 @@ Every reviewed version is kept as a Git tag. Versions up to 2.0.2 are tagged in 
 | 1.0 | `ra-v1.0` | `577c62f` |
 | 2.0.0-draft | `ra-v2.0.0` | `dc2b532` |
 | 2.0.1-draft | `ra-v2.0.1` | `1a85095` |
-| 2.0.2-draft | `ra-v2.0.2` (to be created) | `47fa3fe` |
+| 2.0.2-draft | `ra-v2.0.2` (not tagged in archived repo) | `47fa3fe` |
 
+*(Note: `songbird-fw` does not yet carry `ra-v2.0.3`…`ra-v2.0.7` Git tags; tags are only created at reviewed baselines.)*
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
@@ -524,8 +525,8 @@ Every reviewed version is kept as a Git tag. Versions up to 2.0.2 are tagged in 
 | 2.0.0-draft | 2026-10-17 | Hermes (for Agos review) | Stable identifiers; glossary, stakeholders, constraints, verification column, exclusions, traceability table; 4 duplicate/inconsistent IDs fixed; 3 parent/child priority violations fixed; 10 proposed additions; 5 open issues. |
 | 2.0.1-draft | 2026-10-17 | Hermes (for Agos review) | Added R-055/.1/.2 (Colour palette with meaning) and the *Colour* glossary entry, traced from the `Color` kind decision in `songbird-yaml-schema`. |
 | 2.0.2-draft | 2026-10-18 | Claude (for team review) | Aligned with the architecture (domain model v0.6, ADR-0001…0010) and with the schema on colors, NAT and names. Glossary: *RuleSet* added, *Zone*, *Policy*, *Default Deny*, *SNAT*, *DNAT* updated, *Virtual IP* removed, *Colour* renamed *Color*. R-003, R-014, R-020.4, R-033 reworded. New: R-001.5 (static routes with distance and priority), R-009.2 (disable a Policy), R-014.5 (RuleSet), R-021.5 (concurrent edits), R-056 (management access per Interface), R-057 (interim IPv6 drop), W-007 (intra-interface Policies, hairpin NAT). R-046 (+ R-046.1, R-046.2) and R-055 family accepted. IPv6 requirements lowered from M to S (to be confirmed). Open issues 3–5 resolved; 6–12 added. |
-| 2.0.7-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md), supersedes ADR-0010): glossary *DNAT*, R-003 (translated destination and service, SNAT and DNAT combinable) and R-012.5 (original destination on the incoming side) reworded. |
-| 2.0.6-draft | 2026-10-21 | Claude (for team review) | §7 proposals decided (open issues 2 and 14 resolved). Accepted and moved to §6: R-045, R-045.1, R-045.2, R-053, R-054 (§6.2), R-059 (§6.3), R-052 promoted S → M (§6.4), R-050, R-051 (§6.7). R-047…R-049 deferred until the benchmark (open issue 1). R-058 no longer conditional on R-059. Open issue 13 moved to *Resolved*. |
-| 2.0.5-draft | 2026-10-19 | Hermes (for team review) | Schema open questions closed by the team: DHCP in `systemServices.dhcp` (R-017 reworded, new R-017.6 coherence rule, open issue 13 resolved); one object per file on export, any layout on import (new R-020.7); palette of 16 Colours (R-055.1); empty RuleSet allowed; no source port on Services. |
-| 2.0.4-draft | 2026-10-19 | Hermes (for team review) | Follow-up of the 2026-10-19 decisions. Glossary: *Interface* (no role), *System Service* (`systemServices` / `listenOn`), *Management Service* (closed list incl. SSH). R-056 and R-058 reworded; new R-017.5 (DHCP on any Interface). Open issue 13 extended with the DHCP→DNS/NTP coherence rule. Schema aligned in the same change: `allowAccess` enum, `role` removed, `systemServices.listenOn`, flat groups, `any`/`any6`/Service `any` as predefined objects, `all` no longer reserved. |
 | 2.0.3-draft | 2026-10-19 | Claude (for team review) | Team decisions of 2026-10-19. Glossary: *Zone*, *RuleSet*, *Address*, *Address Group*, *Service*, *Service Group*, *Default Deny* updated; *System Service* and *Management Service* added. R-010, R-011, R-012, R-013 rewritten, R-010.1 added (flat groups, multi-protocol Service, FQDN and MAC, /32 for hosts); R-014.5, R-046.1, R-046.2, R-017.4, R-031, R-031.1, R-056 reworded. New: R-002.1, R-002.2 (SNAT pool), R-012.1–R-012.5, R-046.3 (RuleSet evaluation order shown to the user), R-058 (listening Interfaces of System Services); proposed R-059 (NTP). Open issues 6–10 and 12 resolved; 11 kept open; 13 and 14 added. Moved to the `songbird-fw` monorepo. |
+| 2.0.4-draft | 2026-10-19 | Hermes (for team review) | Follow-up of the 2026-10-19 decisions. Glossary: *Interface* (no role), *System Service* (`systemServices` / `listenOn`), *Management Service* (closed list incl. SSH). R-056 and R-058 reworded; new R-017.5 (DHCP on any Interface). Open issue 13 extended with the DHCP→DNS/NTP coherence rule. Schema aligned in the same change: `allowAccess` enum, `role` removed, `systemServices.listenOn`, flat groups, `any`/`any6`/Service `any` as predefined objects, `all` no longer reserved. |
+| 2.0.5-draft | 2026-10-19 | Hermes (for team review) | Schema open questions closed by the team: DHCP in `systemServices.dhcp` (R-017 reworded, new R-017.6 coherence rule, open issue 13 resolved); one object per file on export, any layout on import (new R-020.7); palette of 16 Colours (R-055.1); empty RuleSet allowed; no source port on Services. |
+| 2.0.6-draft | 2026-10-21 | Claude (for team review) | §7 proposals decided (open issues 2 and 14 resolved). Accepted and moved to §6: R-045, R-045.1, R-045.2, R-053, R-054 (§6.2), R-059 (§6.3), R-052 promoted S → M (§6.4), R-050, R-051 (§6.7). R-047…R-049 deferred until the benchmark (open issue 1). R-058 no longer conditional on R-059. Open issue 13 moved to *Resolved*. |
+| 2.0.7-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md), supersedes ADR-0010): glossary *DNAT*, R-003 (translated destination and service, SNAT and DNAT combinable) and R-012.5 (original destination on the incoming side) reworded. |

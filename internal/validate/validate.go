@@ -6,7 +6,7 @@ import (
 )
 
 // Documents runs both layers over loaded documents. The semantic layer sees
-// only the documents that passed the schema, as in validate.py, so a reference
+// only the documents that passed the schema, so a reference
 // to a document that failed the schema is reported as dangling. The tree holds
 // those documents, typed, with the shipped objects added.
 func Documents(docs []*config.Document) (*config.Tree, []diag.Issue, error) {

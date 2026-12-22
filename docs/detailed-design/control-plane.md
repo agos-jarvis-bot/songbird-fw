@@ -112,7 +112,7 @@ Generated code (`bpf2go` output) is never edited by hand; CI fails when it is ou
 
 The Go types of every kind live in `internal/config/v1alpha1` (issue #62). The rest of the Control Plane uses them directly; there is no second domain model on top of them.
 
-**They are written by hand and checked against the schema**, not generated. The generator named in `schema/README.md` (`go-jsonschema`) was tried on the real schemas: it turns the `anyOf` types (IP address, CIDR, port or range, name or address) and the `const` fields (`apiVersion`, `kind`) into `interface{}`, and it emits optional booleans as plain `bool` with `omitempty`, so `enabled: false` (schema default `true`) disappears on the way back to YAML. Both defects break the round trip that R-020.1 needs. The schema stays normative because `types_test.go` walks `schema/*.schema.json` and fails on any difference in properties, required/optional status, JSON type or enum values, and because every object of `schema/examples/valid/` must decode and encode again unchanged. Conventions (also in the package comment): optional scalars and objects are pointers, optional lists and maps use `omitzero`, enums are string types with one constant per value, value types such as addresses and names are string types that keep the text as written. `v1alpha1.Decode` picks the type from `kind`, requires `apiVersion: config.songbird-fw.com/v1alpha1` (`ErrUnsupportedAPIVersion` otherwise; the ADR-0008 migration runs before it) and rejects unknown fields. Derived concepts (effective Policy lists, `InterfaceAddresses`) are computed by the Compiler, not stored in the tree.
+**They are written by hand and checked against the schema**, not generated. `go-jsonschema` (discussed in `schema/README.md`) was tried on the real schemas: it turns the `anyOf` types (IP address, CIDR, port or range, name or address) and the `const` fields (`apiVersion`, `kind`) into `interface{}`, and it emits optional booleans as plain `bool` with `omitempty`, so `enabled: false` (schema default `true`) disappears on the way back to YAML. Both defects break the round trip that R-020.1 needs. The schema stays normative because `types_test.go` walks `schema/*.schema.json` and fails on any difference in properties, required/optional status, JSON type or enum values, and because every object of `schema/examples/valid/` must decode and encode again unchanged. Conventions (also in the package comment): optional scalars and objects are pointers, optional lists and maps use `omitzero`, enums are string types with one constant per value, value types such as addresses and names are string types that keep the text as written. `v1alpha1.Decode` picks the type from `kind`, requires `apiVersion: config.songbird-fw.com/v1alpha1` (`ErrUnsupportedAPIVersion` otherwise; the ADR-0008 migration runs before it) and rejects unknown fields. Derived concepts (effective Policy lists, `InterfaceAddresses`) are computed by the Compiler, not stored in the tree.
 
 ```go
 package config
@@ -171,7 +171,7 @@ type Issue struct {
 }
 ```
 
-Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R-012.1) are **stored in the repository** like any other object, with `predefined: true`, as in `schema/examples/valid/`. The factory-default commit of the Config Manager writes them, `export` writes them, and the Validator rejects any change to them (`predefined-immutable`, `predefined-hex`). When a tree lacks one, `Load` injects it (`schema/README.md` design decision 1), so every consumer sees the complete set; the next export writes it out.
+Predefined objects (`any`, `any6`, Service `any`, the palette Colors, R-010.1, R-012.1) are **stored in the repository** like any other object, with `predefined: true`, as in `schema/examples/valid/`. The factory-default commit of the Config Manager writes them, `export` writes them, and the Validator rejects any change to them (`predefined-immutable`, `predefined-hex`). When a tree lacks one, `BuildTree` injects it (`schema/README.md` design decision 1; palette Colors are validated without injection), so every consumer sees the complete set; the next export writes it out.
 
 ### 4.2 Loading
 
@@ -193,7 +193,7 @@ Loading is two steps because a document must be checked against the schema *befo
 
 `Load` takes an `fs.FS`, so the same code reads a directory (CLI `validate`), a Git revision (Config Manager) or an in-memory request body (local API).
 
-**YAML library**: `go.yaml.in/yaml/v3`, the maintained continuation of `gopkg.in/yaml.v3` (decided in issue #63). It exposes line and column of every node (for `Origin`) and lets the formatter set the quoting style of each scalar (`yaml.Node.Style`, ADR-0012 point 1). It was compared with `github.com/goccy/go-yaml` on the valid corpus (57 objects): both give positions; `yaml.v3` parses the corpus in about 3 ms with 11 k allocations, `goccy` in about 5 ms with 34 k allocations, and `yaml.v3` builds the node tree that `Format` will edit. Unquoted dates are read as text, because the schema describes text (YAML 1.1 would make them timestamps).
+**YAML library**: `go.yaml.in/yaml/v3`, the maintained continuation of `gopkg.in/yaml.v3` (decided in issue #63). It exposes line and column of every node (for `Origin`) and lets the formatter set the quoting style of each scalar (`yaml.Node.Style`, ADR-0012 point 1). It was compared with `github.com/goccy/go-yaml` on the valid corpus (57 objects at the time; 60 after subsequent additions): both give positions; `yaml.v3` parses the corpus in about 3 ms with 11 k allocations, `goccy` in about 5 ms with 34 k allocations, and `yaml.v3` builds the node tree that `Format` will edit. Unquoted dates are read as text, because the schema describes text (YAML 1.1 would make them timestamps).
 
 ### 4.3 Canonical output
 
@@ -621,7 +621,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 2 | ~~Type generator, generated code committed or rebuilt~~ Resolved in #62: hand-written types, conformance test (§4.1) | — | #62 |
 | 3 | Import linter | M1 CI | #61 |
 | 4 | Default `wait` of apply | M3 API | #27 |
-| 5 | Behaviour with no configuration at first start (SSH lockout) | M3 serve | #41 |
+| 5 | ~~Behaviour with no configuration at first start (SSH lockout)~~ Resolved in #41 (Project Plan 0.2.11-draft, PR #119) | — | #41 |
 | 6 | Syntax of `InterfaceAddresses` references | M3 Compiler | #14 |
 | 7 | Resync interval and drift alert threshold | M3 Reconciler | #25 |
 | 8 | Netlink operations that are not reversible | M3 Network Driver | #30 |
