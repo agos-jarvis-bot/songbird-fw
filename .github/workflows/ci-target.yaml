@@ -52,7 +52,11 @@ jobs:
 
       - name: Build static privileged test binaries
         run: |
+          # Compatibility check with the runner's newer clang. It overwrites the
+          # generated files, so restore the committed objects before building:
+          # the test binaries must embed what is in Git, not the fresh output.
           go generate ./bpf/...
+          git checkout -- bpf
           mkdir -p "$RUNNER_TEMP/tests"
           CGO_ENABLED=0 go test -tags bpf -c -o "$RUNNER_TEMP/tests/env.test" ./test/env
           CGO_ENABLED=0 go test -tags bpf -c -o "$RUNNER_TEMP/tests/bpf.test" ./bpf
