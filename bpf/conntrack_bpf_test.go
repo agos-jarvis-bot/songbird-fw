@@ -354,6 +354,76 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		_ = readAllRingbufEvents(t, rd)
 	})
 
+	// An ICMP error belongs to a Flow only if it is addressed to the host that sent
+	// the embedded packet (same check as Linux conntrack; CVE-2019-5598 in pf).
+	t.Run("L1-CT-007/icmp-related-only-to-the-sender-of-the-embedded-packet", func(t *testing.T) {
+		other := [4]byte{10, 0, 1, 99}
+		udpReq := buildEth(0x0800, buildIPv4(cli, srv, 17, 5, 0, buildUDP(53200, 53, []byte("q"))))
+		if ret := runCT(t, &objs, 1, 2, udpReq); ret != xdpPass {
+			t.Fatalf("UDP req: got %d, want XDP_PASS", ret)
+		}
+		origKey := ctharnessCtKey{
+			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+			Sport: htons(53200), Dport: htons(53), Proto: 17,
+		}
+		replyKey := ctharnessCtKey{
+			Saddr: mappedIPv4(192, 0, 2, 50), Daddr: mappedIPv4(10, 0, 1, 10),
+			Sport: htons(53), Dport: htons(53200), Proto: 17,
+		}
+		lookup := func(k ctharnessCtKey) ctharnessCtEntry {
+			t.Helper()
+			var e ctharnessCtEntry
+			if err := objs.CtMain.Lookup(k, &e); err != nil {
+				t.Fatalf("lookup %+v: %v", k, err)
+			}
+			return e
+		}
+		sent := buildIPv4(cli, srv, 17, 5, 0, buildUDP(53200, 53, []byte("big")))
+		answered := buildIPv4(srv, cli, 17, 5, 0, buildUDP(53, 53200, []byte("big")))
+		_ = readAllRingbufEvents(t, rd)
+
+		// The embedded packet is from an active Flow, but the error goes to another host.
+		for _, typ := range []uint8{3, 11, 12} {
+			before := lookup(origKey)
+			if ret := runCT(t, &objs, 2, 1, buildICMPError(rtr, other, typ, 0, sent)); ret != xdpDrop {
+				t.Fatalf("ICMP type %d to a host outside the Flow: got %d, want XDP_DROP", typ, ret)
+			}
+			if after := lookup(origKey); after != before {
+				t.Fatalf("ICMP type %d to a host outside the Flow changed its entry: %+v -> %+v", typ, before, after)
+			}
+			evs := readAllRingbufEvents(t, rd)
+			if len(evs) != 1 || evs[0].Kind != EventKindFlowDrop {
+				t.Fatalf("ICMP type %d to a host outside the Flow: want one FLOW_DROP, got %+v", typ, evs)
+			}
+		}
+
+		// Genuine errors pass in both directions. They are counted on the Flow but do
+		// not keep it alive: only its own packets do.
+		for _, c := range []struct {
+			name        string
+			in, out     uint16
+			outerDst    [4]byte
+			inner       []byte
+			embeddedKey ctharnessCtKey
+		}{
+			{"about a packet of the client", 2, 1, cli, sent, origKey},
+			{"about a packet of the server", 1, 2, srv, answered, replyKey},
+		} {
+			before := lookup(c.embeddedKey)
+			if ret := runCT(t, &objs, c.in, c.out, buildICMPError(rtr, c.outerDst, 3, 4, c.inner)); ret != xdpPass {
+				t.Fatalf("ICMP error %s: got %d, want XDP_PASS", c.name, ret)
+			}
+			after := lookup(c.embeddedKey)
+			if after.Packets != before.Packets+1 {
+				t.Fatalf("ICMP error %s: packets %d -> %d, want +1", c.name, before.Packets, after.Packets)
+			}
+			if after.LastSeenNs != before.LastSeenNs {
+				t.Fatalf("ICMP error %s refreshed last_seen_ns", c.name)
+			}
+		}
+		_ = readAllRingbufEvents(t, rd)
+	})
+
 	t.Run("L1-CT-004/policy-change-on-active-flow", func(t *testing.T) {
 		// Establish TCP flow under gen_seq=1.
 		syn := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50200, 443, 0x02)))

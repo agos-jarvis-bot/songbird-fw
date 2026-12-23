@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.6-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.7-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
@@ -199,7 +199,7 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 | RST, or FIN+FIN/ACK | any | `CLOSE` | entry stays until `tmo_tcp_close_ns`, then sweep emits `FLOW_END` |
 | UDP first packet accepted | — | `ESTABLISHED` | `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns` |
 | ICMP echo request accepted | — | `ESTABLISHED` | `tmo_icmp_ns` |
-| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main` (`ct_main` stores both directions); match → treat as RELATED (pass, count on that Flow); no match → normal policy path |
+| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main` (`ct_main` stores both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
 
 Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` every 10 s, checks expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions, deletes expired pairs, and emits `FLOW_END` with reason `0` (`timeout`).
 
@@ -306,3 +306,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.4-draft | 2026-12-19 | Hermes (for Agos review) | Issue #55: `__u32` keys on all `ARRAY`/`PERCPU_ARRAY` maps (`port_class_*`, `svc_bitmap`, `ruleset_meta`, `dnat_mask`, `counters_rule` via `ruleset_meta.counter_base`); `rule_idx` unified to `__u16` everywhere (`rule_names`, `dnat_candidates`, `flow_event`, §7); `MAX_EFFECTIVE_POLICIES` (65 536) and `MAX_PORT_CLASSES` (1 024) derived from ADR-0006; `L1-CFG` map-load test added to M2-01. |
 | 0.1.5-draft | 2026-12-22 | Agos (post-M2 audit) | Aligned with implemented M2 headers (`bpf/c/types.h`, `bpf/c/maps.h`): `sb_meta` and `ct_entry` field layouts, `lpm_policy_key.dir`, `gen_header` (40 B), `frag_v4_key.pad`, `MAX_TAIL_CALLS` (16), `ev_rl` (1-entry), and missing maps (`local_addrs`, `local_in_map`, `ev_rl`, `ct_timeouts`, `ct_scratch`, `port_class_icmp`, `rule_action`); removed stale `gen_maps` placeholder row. |
 | 0.1.6-draft | 2026-12-22 | Hermes (post-audit alignment) | Aligned code and doc: `FLOW_END(policy-change)` from BPF (ADR-0004, R-054) and `FlowEndEvent.Reason=0` (`timeout`) from Go sweeper using `max(last_seen_ns)`; `SB_PKT_F_NON_FIRST_FRAG` local reassembly (ADR-0005); DHCP admission via `dhcp_active`; ICMP Echo `id` in `ct_key.sport` and non-inverted embedded lookup; `FLOW_DROP` emitted on parse/anti-spoof/`no-ruleset` drops; `Five` program count, `R-056..R-058` header, missing `MAX_*` constants, closed Test Plan open item 3, and IPv6 moved to post-1.0. |
+| 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | RELATED (§6): the outer destination of an ICMP error must be the source of the embedded packet; an ICMP error no longer refreshes `last_seen_ns`. |
