@@ -45,10 +45,10 @@ struct {
 
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, MAX_CT_SYN);
+    __uint(max_entries, MAX_CT_PENDING);
     __type(key, struct ct_key);
-    __type(value, struct ct_entry);
-} ct_syn SEC(".maps");
+    __type(value, struct ct_pending_entry);
+} ct_pending SEC(".maps");
 
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
@@ -101,7 +101,7 @@ struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
     __uint(max_entries, 1);
     __type(key, __u32);
-    __type(value, struct ct_entry);
+    __type(value, struct ct_pending_entry);
 } ct_scratch SEC(".maps");
 
 struct {

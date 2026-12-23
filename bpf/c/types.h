@@ -15,7 +15,7 @@
 #define MAX_EFFECTIVE_POLICIES  65536
 #define MAX_PORT_CLASSES        1024
 #define MAX_CT                  1048576
-#define MAX_CT_SYN              65536
+#define MAX_CT_PENDING          131072  // two entries per Flow: 65 536 Flows
 #define MAX_DNAT                16384
 #define MAX_SNAT_REV            524288
 #define MAX_BLOCKLIST           262144
@@ -144,6 +144,13 @@ struct ct_entry {
     __u16         dnat_id;      // 52
     __u8          pad[2];       // 54
     struct ct_key peer;         // 56
+};
+
+// Entry of ct_pending (104 B): a Flow its originator has not confirmed yet (ADR-0022).
+struct ct_pending_entry {
+    struct ct_entry e;          //  0  same layout and meaning as in ct_main
+    __u32           srv_isn;    // 96  TCP, state SYN_RECV: sequence number of the SYN-ACK (host order)
+    __u32           pad;        // 100
 };
 
 // Ring-buffer flow event record (80 B, R-026, no implicit padding).
@@ -282,6 +289,8 @@ _Static_assert(offsetof(struct ct_entry, policy_gen) == 24, "ct_entry.policy_gen
 _Static_assert(offsetof(struct ct_entry, rule_idx) == 28, "ct_entry.rule_idx offset");
 _Static_assert(offsetof(struct ct_entry, nat_addr) == 32, "ct_entry.nat_addr offset");
 _Static_assert(offsetof(struct ct_entry, peer) == 56, "ct_entry.peer offset");
+_Static_assert(sizeof(struct ct_pending_entry) == 104, "ct_pending_entry must be 104 B");
+_Static_assert(offsetof(struct ct_pending_entry, srv_isn) == 96, "ct_pending_entry.srv_isn offset");
 
 _Static_assert(sizeof(struct flow_event) == 80, "flow_event must be 80 B");
 _Static_assert(offsetof(struct flow_event, policy_gen) == 8, "flow_event.policy_gen offset");

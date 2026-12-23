@@ -45,6 +45,13 @@ type classharnessCtKey struct {
 	Pad   [3]uint8
 }
 
+type classharnessCtPendingEntry struct {
+	_      structs.HostLayout
+	E      classharnessCtEntry
+	SrvIsn uint32
+	Pad    uint32
+}
+
 type classharnessCtTimeoutsVal struct {
 	_          structs.HostLayout
 	TcpEstNs   uint64
@@ -155,8 +162,8 @@ const (
 	classharnessMapCountersDrop         = "counters_drop"
 	classharnessMapCountersMisc         = "counters_misc"
 	classharnessMapCtMain               = "ct_main"
+	classharnessMapCtPending            = "ct_pending"
 	classharnessMapCtScratch            = "ct_scratch"
-	classharnessMapCtSyn                = "ct_syn"
 	classharnessMapCtTimeouts           = "ct_timeouts"
 	classharnessMapEvRl                 = "ev_rl"
 	classharnessMapEvents               = "events"
@@ -261,8 +268,8 @@ type classharnessMapSpecs struct {
 	CountersDrop      *ebpf.MapSpec `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.MapSpec `ebpf:"counters_misc"`
 	CtMain            *ebpf.MapSpec `ebpf:"ct_main"`
+	CtPending         *ebpf.MapSpec `ebpf:"ct_pending"`
 	CtScratch         *ebpf.MapSpec `ebpf:"ct_scratch"`
-	CtSyn             *ebpf.MapSpec `ebpf:"ct_syn"`
 	CtTimeouts        *ebpf.MapSpec `ebpf:"ct_timeouts"`
 	EvRl              *ebpf.MapSpec `ebpf:"ev_rl"`
 	Events            *ebpf.MapSpec `ebpf:"events"`
@@ -343,8 +350,8 @@ type classharnessMaps struct {
 	CountersDrop      *ebpf.Map `ebpf:"counters_drop"`
 	CountersMisc      *ebpf.Map `ebpf:"counters_misc"`
 	CtMain            *ebpf.Map `ebpf:"ct_main"`
+	CtPending         *ebpf.Map `ebpf:"ct_pending"`
 	CtScratch         *ebpf.Map `ebpf:"ct_scratch"`
-	CtSyn             *ebpf.Map `ebpf:"ct_syn"`
 	CtTimeouts        *ebpf.Map `ebpf:"ct_timeouts"`
 	EvRl              *ebpf.Map `ebpf:"ev_rl"`
 	Events            *ebpf.Map `ebpf:"events"`
@@ -379,8 +386,8 @@ func (m *classharnessMaps) Close() error {
 		m.CountersDrop,
 		m.CountersMisc,
 		m.CtMain,
+		m.CtPending,
 		m.CtScratch,
-		m.CtSyn,
 		m.CtTimeouts,
 		m.EvRl,
 		m.Events,

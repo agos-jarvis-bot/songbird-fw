@@ -2,10 +2,12 @@
 // Songbird own BPF conntrack state machine (M2-04, ADR-0003, ADR-0004, DD §6).
 //
 // Features:
-//   - TCP FSM (SYN_SENT in ct_syn -> ESTABLISHED in ct_main on SYN-ACK -> FIN_WAIT/CLOSE)
-//   - Separate ct_syn LRU map isolating ct_main under SYN flood
+//   - Every new Flow starts in ct_pending and moves to ct_main only when its
+//     originator answers the other side (ADR-0022), so a flood of spoofed
+//     packets cannot evict established Flows
+//   - TCP FSM (SYN_SENT, SYN_RECV in ct_pending -> ESTABLISHED in ct_main -> FIN_WAIT/CLOSE)
 //   - UDP unidirectional (60s) -> bidirectional (180s on SEEN_REPLY)
-//   - ICMP echo + ICMP error RELATED lookup (embedded inner header -> ct_main, R-045.1)
+//   - ICMP echo + ICMP error RELATED lookup (embedded inner header, R-045.1)
 //   - Lazy timeouts (configurable via ct_timeouts map, R-045.2)
 //   - Policy-change re-classification on active Flows via policy_gen (ADR-0004, R-054)
 
@@ -58,6 +60,47 @@ static __always_inline int sb_ct_expired(const struct ct_entry *e, __u64 now, __
     return (now - e->last_seen_ns) > sb_ct_tmo_ns(e->state, proto, e->flags);
 }
 
+// Entry of key in ct_pending (pending != 0) or in ct_main.
+static __always_inline struct ct_entry *sb_ct_lookup(const struct ct_key *key, __u32 pending) {
+    if (pending) {
+        struct ct_pending_entry *p = bpf_map_lookup_elem(&ct_pending, key);
+        return p ? &p->e : 0;
+    }
+    return bpf_map_lookup_elem(&ct_main, key);
+}
+
+static __always_inline __u8 sb_ct_closing(__u8 a, __u8 b) {
+    if (a == SB_CT_CLOSE || b == SB_CT_CLOSE) {
+        return SB_CT_CLOSE;
+    }
+    if (a == SB_CT_FIN_WAIT || b == SB_CT_FIN_WAIT) {
+        return SB_CT_FIN_WAIT;
+    }
+    return a;
+}
+
+// Slow path of sb_ct_alive: the entry of this direction has expired, but packets
+// of the other direction keep the Flow alive too. Same rule as the Go sweeper:
+// newest last_seen_ns, most advanced closing state, flags of both directions.
+static __noinline int sb_ct_peer_alive(const struct ct_entry *e, __u64 now, __u8 proto, __u32 pending) {
+    if (!e) {
+        return 0;
+    }
+    const struct ct_entry *pe = sb_ct_lookup(&e->peer, pending);
+    if (!pe) {
+        return 0;
+    }
+    __u64 last = pe->last_seen_ns > e->last_seen_ns ? pe->last_seen_ns : e->last_seen_ns;
+    if (now <= last) {
+        return 1;
+    }
+    return (now - last) <= sb_ct_tmo_ns(sb_ct_closing(e->state, pe->state), proto, e->flags | pe->flags);
+}
+
+static __always_inline int sb_ct_alive(const struct ct_entry *e, __u64 now, __u8 proto, __u32 pending) {
+    return !sb_ct_expired(e, now, proto) || sb_ct_peer_alive(e, now, proto, pending);
+}
+
 static __always_inline void sb_ct_build_key(const struct sb_parsed_pkt *pkt, struct ct_key *k) {
     __builtin_memset(k, 0, sizeof(*k));
     __builtin_memcpy(k->saddr, pkt->saddr, 16);
@@ -82,8 +125,17 @@ static __always_inline void sb_ct_build_reply(const struct ct_key *orig, struct 
     }
 }
 
+// Offset of the L4 header: Eth(14) + VLANs(4*n) + PPPoE(8 if set) + IP(ihl*4).
+static __always_inline __u32 sb_l4_off(const struct sb_parsed_pkt *pkt) {
+    __u32 off = 14 + (__u32)pkt->vlan_count * 4;
+    if (pkt->flags & SB_PKT_F_PPPOE) {
+        off += 8;
+    }
+    return off + (__u32)pkt->ihl * 4;
+}
+
 // Parse an ICMP error (types 3, 11, 12) embedded IPv4+L4 header and check
-// whether the referenced Flow is active in ct_main (R-045.1 RELATED).
+// whether the referenced Flow is active (R-045.1 RELATED).
 static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
                                                const struct sb_parsed_pkt *pkt,
                                                __u64 now,
@@ -101,12 +153,8 @@ static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
     void *data = (void *)(long)ctx->data;
     void *data_end = (void *)(long)ctx->data_end;
 
-    // Locate embedded IPv4 header: Eth(14) + VLANs(4*n) + PPPoE(8 if set) + outer IP(ihl*4) + outer ICMP(8).
-    __u32 off = 14 + (__u32)pkt->vlan_count * 4;
-    if (pkt->flags & SB_PKT_F_PPPOE) {
-        off += 8;
-    }
-    off += (__u32)pkt->ihl * 4 + 8;
+    // The embedded IPv4 header follows the outer ICMP header (8 B).
+    __u32 off = sb_l4_off(pkt) + 8;
     if (off > 128) {
         return 0;
     }
@@ -155,9 +203,13 @@ static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
         }
     }
 
-    struct ct_entry *e = bpf_map_lookup_elem(&ct_main, &ikey);
+    struct ct_entry *e = sb_ct_lookup(&ikey, 0);
     if (!e || sb_ct_expired(e, now, ikey.proto)) {
-        return 0;
+        // Not confirmed yet, e.g. "host unreachable" about a SYN.
+        e = sb_ct_lookup(&ikey, 1);
+        if (!e || sb_ct_expired(e, now, ikey.proto)) {
+            return 0;
+        }
     }
     // Counted on the Flow, but last_seen_ns stays: only packets of the Flow itself
     // keep it alive.
@@ -171,6 +223,7 @@ struct sb_reclass_ctx {
     __u32 gen_seq;
     __u16 in_if;
     __u16 out_if;
+    __u32 pending;  // 1: the Flow is in ct_pending, 0: in ct_main
 };
 
 // Re-classify an active Flow after a Policy generation change (ADR-0004, R-054).
@@ -201,7 +254,7 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
         cur_entry->policy_gen = rc->gen_seq;
         cur_entry->ruleset_id = cres.ruleset_id;
         cur_entry->rule_idx = cres.rule_idx;
-        struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &cur_entry->peer);
+        struct ct_entry *pe = sb_ct_lookup(&cur_entry->peer, rc->pending);
         if (pe) {
             pe->policy_gen = rc->gen_seq;
             pe->ruleset_id = cres.ruleset_id;
@@ -214,7 +267,7 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
     // counters and delete both entries (ADR-0004, R-054, dataplane.md §9).
     __u64 total_pkts = cur_entry->packets;
     __u64 total_bytes = cur_entry->bytes;
-    struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &cur_entry->peer);
+    struct ct_entry *pe = sb_ct_lookup(&cur_entry->peer, rc->pending);
     if (pe) {
         total_pkts += pe->packets;
         total_bytes += pe->bytes;
@@ -223,41 +276,208 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
     sb_emit_flow_end(rc->gen_seq, cres.ruleset_id, cres.rule_idx,
                      rc->in_if, SB_DROP_POLICY_CHANGE, cur_key,
                      total_pkts, total_bytes);
-    bpf_map_delete_elem(&ct_main, &cur_entry->peer);
-    bpf_map_delete_elem(&ct_main, cur_key);
+    if (rc->pending) {
+        bpf_map_delete_elem(&ct_pending, &cur_entry->peer);
+        bpf_map_delete_elem(&ct_pending, cur_key);
+    } else {
+        bpf_map_delete_elem(&ct_main, &cur_entry->peer);
+        bpf_map_delete_elem(&ct_main, cur_key);
+    }
     return 0;
+}
+
+// Copy both directions of a confirmed Flow to ct_main, then drop them from
+// ct_pending. p is the entry of key, q the entry of the other direction.
+static __always_inline void sb_ct_promote(struct ct_pending_entry *p,
+                                          struct ct_pending_entry *q,
+                                          const struct ct_key *key,
+                                          __u8 state) {
+    __u32 zero = 0;
+    struct ct_pending_entry *tmp = bpf_map_lookup_elem(&ct_scratch, &zero);
+    if (!tmp) {
+        return;
+    }
+    __builtin_memcpy(&tmp->e, &p->e, sizeof(tmp->e));
+    tmp->e.state = state;
+    if (bpf_map_update_elem(&ct_main, key, &tmp->e, BPF_ANY)) {
+        return;  // stays pending; the next packet tries again
+    }
+    __builtin_memcpy(&tmp->e, &q->e, sizeof(tmp->e));
+    tmp->e.state = SB_CT_ESTABLISHED;
+    if (bpf_map_update_elem(&ct_main, &p->e.peer, &tmp->e, BPF_ANY)) {
+        bpf_map_delete_elem(&ct_main, key);
+        return;
+    }
+    bpf_map_delete_elem(&ct_pending, &p->e.peer);
+    bpf_map_delete_elem(&ct_pending, key);
+}
+
+// The largest amount of data a server may send before the first ACK of the
+// client (TCP Fast Open). A blind ACK is accepted with probability 2^-16.
+#define SB_TCP_ACK_WINDOW 65535
+
+// TCP handshake of a pending Flow. The client confirms it with an ACK that
+// carries the sequence number of the server, which a spoofed source never sees.
+static __always_inline void sb_ct_pending_tcp(struct xdp_md *ctx,
+                                              const struct sb_parsed_pkt *pkt,
+                                              const struct ct_key *key,
+                                              struct ct_pending_entry *p,
+                                              struct ct_pending_entry *q) {
+    __u8 f = pkt->tcp_flags;
+    if (f & SB_TCP_RST) {
+        p->e.state = SB_CT_CLOSE;
+        q->e.state = SB_CT_CLOSE;
+        return;
+    }
+
+    void *data = (void *)(long)ctx->data;
+    void *data_end = (void *)(long)ctx->data_end;
+    __u32 off = sb_l4_off(pkt);
+    if (off > 128) {
+        return;
+    }
+    struct tcphdr *th = data + off;
+    if ((void *)(th + 1) > data_end) {
+        return;
+    }
+
+    if (p->e.flags & SB_CT_F_REPLY) {
+        if ((f & (SB_TCP_SYN | SB_TCP_ACK)) == (SB_TCP_SYN | SB_TCP_ACK)) {
+            __u32 isn = bpf_ntohl(th->seq);
+            p->srv_isn = isn;
+            q->srv_isn = isn;
+            p->e.state = SB_CT_SYN_RECV;
+            q->e.state = SB_CT_SYN_RECV;
+            p->e.flags |= SB_CT_F_SEEN_REPLY;
+            q->e.flags |= SB_CT_F_SEEN_REPLY;
+        }
+        return;
+    }
+
+    if (f & SB_TCP_SYN) {
+        if (p->e.state == SB_CT_CLOSE) {
+            // New attempt on the same ports after a refusal.
+            p->e.state = SB_CT_SYN_SENT;
+            q->e.state = SB_CT_SYN_SENT;
+        }
+        return;
+    }
+    if (p->e.state != SB_CT_SYN_RECV || !(f & SB_TCP_ACK)) {
+        return;
+    }
+    if (bpf_ntohl(th->ack_seq) - (p->srv_isn + 1) > SB_TCP_ACK_WINDOW) {
+        return;
+    }
+    sb_ct_promote(p, q, key, (f & SB_TCP_FIN) ? SB_CT_FIN_WAIT : SB_CT_ESTABLISHED);
+}
+
+// Packet of a Flow in ct_pending: update p, the entry of key, and move the Flow
+// to ct_main if this packet confirms it. The packet itself always passes, because
+// a Policy accepted the Flow (R-045); only its table differs.
+static __noinline int sb_ct_pending(struct xdp_md *ctx,
+                                    const struct sb_parsed_pkt *pkt,
+                                    const struct ct_key *key,
+                                    struct ct_pending_entry *p,
+                                    __u64 now) {
+    if (!ctx || !pkt || !key || !p) {
+        return 0;
+    }
+    p->e.last_seen_ns = now;
+    p->e.packets++;
+    p->e.bytes += (__u64)((long)ctx->data_end - (long)ctx->data);
+
+    struct ct_pending_entry *q = bpf_map_lookup_elem(&ct_pending, &p->e.peer);
+    if (!q) {
+        // The LRU evicts entries one by one: restore the other direction.
+        __u32 zero = 0;
+        struct ct_pending_entry *tmp = bpf_map_lookup_elem(&ct_scratch, &zero);
+        if (!tmp) {
+            return 0;
+        }
+        __builtin_memcpy(tmp, p, sizeof(*tmp));
+        tmp->e.packets = 0;
+        tmp->e.bytes = 0;
+        tmp->e.flags ^= SB_CT_F_REPLY;
+        tmp->e.peer = *key;
+        bpf_map_update_elem(&ct_pending, &p->e.peer, tmp, BPF_ANY);
+        q = bpf_map_lookup_elem(&ct_pending, &p->e.peer);
+        if (!q) {
+            return 0;
+        }
+    }
+
+    if (key->proto == IPPROTO_TCP) {
+        sb_ct_pending_tcp(ctx, pkt, key, p, q);
+    } else if (p->e.flags & SB_CT_F_REPLY) {
+        p->e.flags |= SB_CT_F_SEEN_REPLY;
+        q->e.flags |= SB_CT_F_SEEN_REPLY;
+    } else if (p->e.flags & SB_CT_F_SEEN_REPLY) {
+        // UDP, ICMP echo: the originator sends again after a reply.
+        sb_ct_promote(p, q, key, SB_CT_ESTABLISHED);
+    }
+    return 0;
+}
+
+// First packet of a Flow: ask the Policies and, if one accepts it, start the Flow
+// in ct_pending. Own function, so that its variables are not on the BPF stack
+// (512 B for the whole call chain) of the other paths.
+static __noinline int sb_ct_new(const struct sb_parsed_pkt *pkt,
+                                const struct ct_key *key,
+                                const struct sb_reclass_ctx *rc,
+                                __u64 now,
+                                __u64 pkt_len) {
+    if (!pkt || !key || !rc) {
+        return XDP_DROP;
+    }
+    struct sb_class_input cin = {};
+    __builtin_memcpy(cin.saddr, pkt->saddr, 16);
+    __builtin_memcpy(cin.daddr, pkt->daddr, 16);
+    cin.in_if = rc->in_if;
+    cin.out_if = rc->out_if;
+    cin.proto = pkt->proto;
+    cin.dport = bpf_ntohs(pkt->dport);
+
+    struct sb_class_result cres;
+    sb_classify_tuple(rc->slot, &cin, &cres);
+
+    if (cres.action != SB_ACTION_ACCEPT) {
+        sb_inc_drop(cres.drop_reason);
+        sb_emit_event(SB_EVENT_FLOW_DROP, rc->gen_seq, cres.ruleset_id, cres.rule_idx,
+                      rc->in_if, cres.drop_reason, key);
+        return XDP_DROP;
+    }
+
+    struct ct_key reply_key;
+    sb_ct_build_reply(key, &reply_key);
+
+    __u32 zero = 0;
+    struct ct_pending_entry *tmp = bpf_map_lookup_elem(&ct_scratch, &zero);
+    if (!tmp) {
+        return XDP_DROP;
+    }
+    __builtin_memset(tmp, 0, sizeof(*tmp));
+    tmp->e.last_seen_ns = now;
+    tmp->e.packets = 1;
+    tmp->e.bytes = pkt_len;
+    tmp->e.policy_gen = rc->gen_seq;
+    tmp->e.rule_idx = cres.rule_idx;
+    tmp->e.ruleset_id = cres.ruleset_id;
+    tmp->e.state = key->proto == IPPROTO_TCP ? SB_CT_SYN_SENT : SB_CT_ESTABLISHED;
+    tmp->e.peer = reply_key;
+    bpf_map_update_elem(&ct_pending, key, tmp, BPF_ANY);
+
+    tmp->e.packets = 0;
+    tmp->e.bytes = 0;
+    tmp->e.flags = SB_CT_F_REPLY;
+    tmp->e.peer = *key;
+    bpf_map_update_elem(&ct_pending, &reply_key, tmp, BPF_ANY);
+
+    sb_emit_event(SB_EVENT_FLOW_NEW, rc->gen_seq, cres.ruleset_id, cres.rule_idx,
+                  rc->in_if, SB_DROP_NONE, key);
+    return XDP_PASS;
 }
 
 // Main conntrack + classifier + event pipeline for parsed IPv4 packets.
-static __noinline int sb_ct_reclassify_syn(const struct sb_reclass_ctx *rc,
-                                          const struct ct_key *rep_key,
-                                          struct ct_entry *se,
-                                          struct sb_class_result *out_res) {
-    if (!rc || !rep_key || !se || !out_res) {
-        return 0;
-    }
-    struct sb_class_input scin = {};
-    __builtin_memcpy(scin.saddr, se->peer.saddr, 16);
-    __builtin_memcpy(scin.daddr, se->peer.daddr, 16);
-    // rc->in_if is the SYN-ACK ingress (server side); swap for ORIG SYN direction.
-    scin.in_if = rc->out_if;
-    scin.out_if = rc->in_if;
-    scin.proto = se->peer.proto;
-    scin.dport = bpf_ntohs(se->peer.dport);
-    sb_classify_tuple(rc->slot, &scin, out_res);
-    if (out_res->action == SB_ACTION_ACCEPT) {
-        return 1;
-    }
-    __u64 total_pkts = se->packets;
-    __u64 total_bytes = se->bytes;
-    sb_inc_drop(SB_DROP_POLICY_CHANGE);
-    sb_emit_flow_end(rc->gen_seq, out_res->ruleset_id, out_res->rule_idx,
-                     rc->in_if, SB_DROP_POLICY_CHANGE, rep_key,
-                     total_pkts, total_bytes);
-    bpf_map_delete_elem(&ct_syn, rep_key);
-    return 0;
-}
-
 static __always_inline int sb_ct_process(struct xdp_md *ctx,
                                          const struct sb_parsed_pkt *pkt,
                                          __u16 in_if,
@@ -277,19 +497,34 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
     struct ct_key key;
     sb_ct_build_key(pkt, &key);
 
-    // 1. Existing Flow in ct_main.
+    struct sb_reclass_ctx rc = {
+        .slot = slot,
+        .gen_seq = gen_seq,
+        .in_if = in_if,
+        .out_if = out_if,
+        .pending = 0,
+    };
+
+    // 1. Existing Flow: in ct_main, or in ct_pending if not confirmed yet.
+    struct ct_pending_entry *p = 0;
     struct ct_entry *e = bpf_map_lookup_elem(&ct_main, &key);
-    if (e && !sb_ct_expired(e, now, key.proto)) {
-        if (e->policy_gen != gen_seq) {
-            struct sb_reclass_ctx rc = {
-                .slot = slot,
-                .gen_seq = gen_seq,
-                .in_if = in_if,
-                .out_if = out_if,
-            };
-            if (!sb_ct_reclassify(&rc, &key, e)) {
-                return XDP_DROP;
-            }
+    if (e && !sb_ct_alive(e, now, key.proto, 0)) {
+        e = 0;
+    }
+    if (!e) {
+        p = bpf_map_lookup_elem(&ct_pending, &key);
+        if (p && sb_ct_alive(&p->e, now, key.proto, 1)) {
+            e = &p->e;
+            rc.pending = 1;
+        }
+    }
+    if (e) {
+        if (e->policy_gen != gen_seq && !sb_ct_reclassify(&rc, &key, e)) {
+            return XDP_DROP;
+        }
+        if (rc.pending) {
+            sb_ct_pending(ctx, pkt, &key, p, now);
+            return XDP_PASS;
         }
         e->last_seen_ns = now;
         e->packets++;
@@ -315,137 +550,24 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
                     }
                 }
             }
-        } else if (key.proto == IPPROTO_UDP && (e->flags & SB_CT_F_REPLY)) {
-            if (!(e->flags & SB_CT_F_SEEN_REPLY)) {
-                e->flags |= SB_CT_F_SEEN_REPLY;
-                struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &e->peer);
-                if (pe) {
-                    pe->flags |= SB_CT_F_SEEN_REPLY;
-                }
-            }
         }
         return XDP_PASS;
     }
 
-    // Per-CPU scratch entry (avoids putting a 96-byte struct ct_entry on the 512-byte BPF stack).
-    struct ct_entry *tmp_e = bpf_map_lookup_elem(&ct_scratch, &zero);
-    if (!tmp_e) {
-        return XDP_DROP;
-    }
-
-    // 2. Half-open TCP Flow in ct_syn: SYN-ACK reply promotes to ct_main.
-    if (key.proto == IPPROTO_TCP) {
-        struct ct_entry *se = bpf_map_lookup_elem(&ct_syn, &key);
-        if (se && !sb_ct_expired(se, now, IPPROTO_TCP) &&
-            (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) == (SB_TCP_SYN | SB_TCP_ACK)) {
-            __u32 eff_gen = se->policy_gen;
-            __u16 eff_rs = se->ruleset_id;
-            __u16 eff_idx = se->rule_idx;
-            if (eff_gen != gen_seq) {
-                // Policy changed while half-open: re-classify the ORIG SYN tuple (ADR-0004, R-054).
-                struct sb_reclass_ctx rc = {
-                    .slot = slot,
-                    .gen_seq = gen_seq,
-                    .in_if = in_if,
-                    .out_if = out_if,
-                };
-                struct sb_class_result scres;
-                if (!sb_ct_reclassify_syn(&rc, &key, se, &scres)) {
-                    return XDP_DROP;
-                }
-                eff_gen = gen_seq;
-                eff_rs = scres.ruleset_id;
-                eff_idx = scres.rule_idx;
-            }
-            struct ct_key orig_key = se->peer;
-            __builtin_memset(tmp_e, 0, sizeof(*tmp_e));
-            tmp_e->last_seen_ns = now;
-            tmp_e->packets = se->packets;
-            tmp_e->bytes = se->bytes;
-            tmp_e->policy_gen = eff_gen;
-            tmp_e->rule_idx = eff_idx;
-            tmp_e->ruleset_id = eff_rs;
-            tmp_e->state = SB_CT_ESTABLISHED;
-            tmp_e->flags = SB_CT_F_SEEN_REPLY;
-            tmp_e->peer = key;
-            bpf_map_update_elem(&ct_main, &orig_key, tmp_e, BPF_ANY);
-
-            tmp_e->packets = 1;
-            tmp_e->bytes = pkt_len;
-            tmp_e->flags = SB_CT_F_REPLY | SB_CT_F_SEEN_REPLY;
-            tmp_e->peer = orig_key;
-            bpf_map_update_elem(&ct_main, &key, tmp_e, BPF_ANY);
-
-            bpf_map_delete_elem(&ct_syn, &key);
-            return XDP_PASS;
-        }
-    }
-
-    // 3. ICMP error RELATED lookup (R-045.1, PMTUD).
+    // 2. ICMP error RELATED lookup (R-045.1, PMTUD).
     if (sb_ct_check_icmp_related(ctx, pkt, now, pkt_len)) {
         return XDP_PASS;
     }
 
-    // 4. Non-SYN TCP packet without a CT entry is invalid (DD §6).
+    // 3. Non-SYN TCP packet without a CT entry is invalid (DD §6).
     if (key.proto == IPPROTO_TCP && (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) != SB_TCP_SYN) {
         sb_inc_drop(SB_DROP_CT_INVALID);
         sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, SB_DROP_CT_INVALID, &key);
         return XDP_DROP;
     }
 
-    // 5. New Flow: classify against active generation.
-    struct sb_class_input cin = {};
-    __builtin_memcpy(cin.saddr, pkt->saddr, 16);
-    __builtin_memcpy(cin.daddr, pkt->daddr, 16);
-    cin.in_if = in_if;
-    cin.out_if = out_if;
-    cin.proto = pkt->proto;
-    cin.dport = bpf_ntohs(pkt->dport);
-
-    struct sb_class_result cres;
-    sb_classify_tuple(slot, &cin, &cres);
-
-    if (cres.action != SB_ACTION_ACCEPT) {
-        sb_inc_drop(cres.drop_reason);
-        sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, cres.ruleset_id, cres.rule_idx,
-                      in_if, cres.drop_reason, &key);
-        return XDP_DROP;
-    }
-
-    struct ct_key reply_key;
-    sb_ct_build_reply(&key, &reply_key);
-
-    __builtin_memset(tmp_e, 0, sizeof(*tmp_e));
-    tmp_e->last_seen_ns = now;
-    tmp_e->packets = 1;
-    tmp_e->bytes = pkt_len;
-    tmp_e->policy_gen = gen_seq;
-    tmp_e->rule_idx = cres.rule_idx;
-    tmp_e->ruleset_id = cres.ruleset_id;
-
-    if (key.proto == IPPROTO_TCP) {
-        // TCP SYN: insert into ct_syn ONLY (keyed by expected SYN-ACK reply tuple).
-        tmp_e->state = SB_CT_SYN_SENT;
-        tmp_e->flags = SB_CT_F_REPLY;
-        tmp_e->peer = key;
-        bpf_map_update_elem(&ct_syn, &reply_key, tmp_e, BPF_ANY);
-    } else {
-        // UDP / ICMP: insert both directions into ct_main.
-        tmp_e->state = SB_CT_ESTABLISHED;
-        tmp_e->flags = 0;
-        tmp_e->peer = reply_key;
-        bpf_map_update_elem(&ct_main, &key, tmp_e, BPF_ANY);
-
-        tmp_e->packets = 0;
-        tmp_e->bytes = 0;
-        tmp_e->flags = SB_CT_F_REPLY;
-        tmp_e->peer = key;
-        bpf_map_update_elem(&ct_main, &reply_key, tmp_e, BPF_ANY);
-    }
-
-    sb_emit_event(SB_EVENT_FLOW_NEW, gen_seq, cres.ruleset_id, cres.rule_idx,
-                  in_if, SB_DROP_NONE, &key);
-    return XDP_PASS;
+    // 4. New Flow.
+    return sb_ct_new(pkt, &key, &rc, now, pkt_len);
 }
 
 #endif // SONGBIRD_CONNTRACK_H

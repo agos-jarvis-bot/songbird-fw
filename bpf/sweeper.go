@@ -119,6 +119,19 @@ func closingState(a, b uint8) uint8 {
 // is never reaped early and a peer RST/FIN shortens the timeout on both sides.
 // Returns the number of expired Flows reaped.
 func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
+	return sweepCT(ctMain, func(v *songbirdCtEntry) *songbirdCtEntry { return v }, nowNs, timeouts, emit)
+}
+
+// SweepCTPending does the same for the Flows that their originator has not
+// confirmed (ADR-0022): refused or abandoned connections, one-way UDP, single
+// requests. Each had a FLOW_NEW event and must get its FLOW_END.
+func SweepCTPending(ctPending *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
+	return sweepCT(ctPending, func(v *songbirdCtPendingEntry) *songbirdCtEntry { return &v.E }, nowNs, timeouts, emit)
+}
+
+// sweepCT sweeps a conntrack map with values of type V; entry returns the
+// ct_entry inside a value.
+func sweepCT[V any](m *ebpf.Map, entry func(*V) *songbirdCtEntry, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
 	type expiredItem struct {
 		key   songbirdCtKey
 		entry songbirdCtEntry
@@ -128,9 +141,10 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 
 	var expired []expiredItem
 	var k songbirdCtKey
-	var v songbirdCtEntry
-	iter := ctMain.Iterate()
-	for iter.Next(&k, &v) {
+	var raw V
+	iter := m.Iterate()
+	for iter.Next(&k, &raw) {
+		v := *entry(&raw)
 		// Emit FLOW_END once per Flow (from the ORIG direction entry).
 		if v.Flags&CTFlagReply != 0 {
 			continue
@@ -140,8 +154,9 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 		state := v.State
 		pkts := v.Packets
 		bytes := v.Bytes
-		var peerVal songbirdCtEntry
-		if err := ctMain.Lookup(v.Peer, &peerVal); err == nil {
+		var peerRaw V
+		if err := m.Lookup(v.Peer, &peerRaw); err == nil {
+			peerVal := entry(&peerRaw)
 			if peerVal.LastSeenNs > lastSeen {
 				lastSeen = peerVal.LastSeenNs
 			}
@@ -160,8 +175,8 @@ func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit fun
 
 	reaped := 0
 	for _, item := range expired {
-		_ = ctMain.Delete(item.key)
-		_ = ctMain.Delete(item.entry.Peer)
+		_ = m.Delete(item.key)
+		_ = m.Delete(item.entry.Peer)
 		if emit != nil {
 			emit(FlowEndEvent{
 				TimestampNs: nowNs,

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.7-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.8-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
-| **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
+| **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
 | **Requirements** | R-001.1, R-001.2, R-002, R-003, R-010…R-014.5, R-026, R-026.1, R-033, R-045, R-045.1, R-045.2, R-046.1…R-046.3, R-053, R-054, R-056, R-057, R-058; C-001 |
 | **Tested by** | Test Plan suites S2 (PARSE), S3 (CLASS), S4 (CT), S5 (FWD), S6 (NAT), S8 (PERF smoke) |
 | **Built in** | M2 (this document), M4 (§8 NAT) |
@@ -62,8 +62,8 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
 | `rule_names` | HASH | `{__u16 ruleset_id; __u16 rule_idx}` (4 B) | `{char ruleset[64]; char policy[64]}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
-| `ct_syn` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 65 536 | no |
-| `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_entry` (96 B; avoids allocating on BPF stack) | 1 | no |
+| `ct_pending` | LRU_HASH | `struct ct_key` | `struct ct_pending_entry` (104 B: `ct_entry` + `srv_isn`) | 131 072 | no |
+| `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_pending_entry` (104 B; avoids allocating on BPF stack) | 1 | no |
 | `ct_timeouts` | ARRAY | `__u32 0` | `struct ct_timeouts_val` (48 B; `0` = default) | 1 | no |
 | `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto; __u8 pad}` (36 B) | `__u8 verdict` | 65 536 | no |
 | `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id, rule_idx; __be16 new_port; __u8 new_addr[16]}` (24 B, no padding) | 16 384 (ADR-0006) | GEN |
@@ -150,7 +150,7 @@ From ADR-0006 and `System.session` defaults (RA R-045.2). Values the user can ch
 #define MAX_BLOCKLIST           262144
 #define MAX_FRAG_V4             65536
 #define MAX_CT                  1048576
-#define MAX_CT_SYN              65536
+#define MAX_CT_PENDING          131072  // two entries per Flow (ADR-0022)
 #define MAX_SNAT_REV            524288
 #define MAX_DNAT                16384
 #define MAX_COUNTERS_DROP       32
@@ -194,18 +194,20 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 
 | Event | From | To | Side effects |
 |---|---|---|---|
-| TCP SYN, policy accept | — | `SYN_SENT` | entry in `ct_syn` only |
-| SYN-ACK seen (reply direction) | `SYN_SENT` | `ESTABLISHED` | move entry `ct_syn → ct_main` (both directions) |
+| TCP SYN, policy accept | — | `SYN_SENT` | both directions in `ct_pending` |
+| SYN-ACK seen (reply direction) | `SYN_SENT` | `SYN_RECV` | `srv_isn` = its sequence number; stays in `ct_pending` |
+| ACK of the originator with `ack_seq - (srv_isn + 1)` ≤ 65 535 | `SYN_RECV` | `ESTABLISHED` (`FIN_WAIT` if it carries FIN) | move both directions `ct_pending → ct_main` |
+| Any other packet of a pending Flow | `SYN_SENT`, `SYN_RECV` | unchanged | passes; a repeated SYN is not a new Flow |
 | RST, or FIN+FIN/ACK | any | `CLOSE` | entry stays until `tmo_tcp_close_ns`, then sweep emits `FLOW_END` |
-| UDP first packet accepted | — | `ESTABLISHED` | `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns` |
-| ICMP echo request accepted | — | `ESTABLISHED` | `tmo_icmp_ns` |
-| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main` (`ct_main` stores both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
+| UDP first packet accepted | — | `ESTABLISHED` | in `ct_pending`, `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns`; next packet of the originator moves it to `ct_main` |
+| ICMP echo request accepted | — | `ESTABLISHED` | as UDP, with `tmo_icmp_ns` |
+| ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main`, then in `ct_pending` (both store both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
 
-Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` every 10 s, checks expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions, deletes expired pairs, and emits `FLOW_END` with reason `0` (`timeout`).
+Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` and `ct_pending` every 10 s. Both check expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions; the BPF code reads the other direction only when its own has expired. The sweeper deletes expired pairs and emits `FLOW_END` with reason `0` (`timeout`).
 
-SYN-flood protection (dataplane.md §9): `ct_syn` is small (65 536) and LRU; a flood evicts only half-open entries. Promotion happens on the first SYN-ACK reply (re-classifying the ORIG SYN tuple if `policy_gen != gen_seq`), not on the SYN.
+Flood protection ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): `ct_pending` is small and LRU, so a flood evicts only Flows that are not confirmed. The LRU evicts single entries: if one direction of a pending Flow is missing, the next packet of the other one restores it.
 
-Policy change (ADR-0004, R-054): a packet of a Flow with `policy_gen != gen_seq` has its ORIG tuple re-classified against the active generation. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`) and forward. Not accepted → emit `FLOW_END` with reason `policy-change` (`13`) and aggregated packet/byte counters, delete both entries (via `peer`), and drop the packet. Half-open Flows in `ct_syn` follow the same rule on SYN-ACK promotion. Non-initial IPv4 fragments (`SB_PKT_F_NON_FIRST_FRAG`) addressed to an IP owned by the ingress Interface are passed to the kernel for reassembly (ADR-0005); forwarded or cross-interface fragments are dropped with `fragment-dropped`. DHCP requests (`UDP 68→67`, `SB_PKT_F_DHCP`) are checked in `sb_xdp_entry` against `local_in_cfg.dhcp_active`.
+Policy change (ADR-0004, R-054): a packet of a Flow with `policy_gen != gen_seq` has its ORIG tuple re-classified against the active generation. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`) and forward. Not accepted → emit `FLOW_END` with reason `policy-change` (`13`) and aggregated packet/byte counters, delete both entries (via `peer`), and drop the packet. Flows in `ct_pending` follow the same rule. Non-initial IPv4 fragments (`SB_PKT_F_NON_FIRST_FRAG`) addressed to an IP owned by the ingress Interface are passed to the kernel for reassembly (ADR-0005); forwarded or cross-interface fragments are dropped with `fragment-dropped`. DHCP requests (`UDP 68→67`, `SB_PKT_F_DHCP`) are checked in `sb_xdp_entry` against `local_in_cfg.dhcp_active`.
 
 ## 7. Classifier mechanics
 
@@ -307,3 +309,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.5-draft | 2026-12-22 | Agos (post-M2 audit) | Aligned with implemented M2 headers (`bpf/c/types.h`, `bpf/c/maps.h`): `sb_meta` and `ct_entry` field layouts, `lpm_policy_key.dir`, `gen_header` (40 B), `frag_v4_key.pad`, `MAX_TAIL_CALLS` (16), `ev_rl` (1-entry), and missing maps (`local_addrs`, `local_in_map`, `ev_rl`, `ct_timeouts`, `ct_scratch`, `port_class_icmp`, `rule_action`); removed stale `gen_maps` placeholder row. |
 | 0.1.6-draft | 2026-12-22 | Hermes (post-audit alignment) | Aligned code and doc: `FLOW_END(policy-change)` from BPF (ADR-0004, R-054) and `FlowEndEvent.Reason=0` (`timeout`) from Go sweeper using `max(last_seen_ns)`; `SB_PKT_F_NON_FIRST_FRAG` local reassembly (ADR-0005); DHCP admission via `dhcp_active`; ICMP Echo `id` in `ct_key.sport` and non-inverted embedded lookup; `FLOW_DROP` emitted on parse/anti-spoof/`no-ruleset` drops; `Five` program count, `R-056..R-058` header, missing `MAX_*` constants, closed Test Plan open item 3, and IPv6 moved to post-1.0. |
 | 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | RELATED (§6): the outer destination of an ICMP error must be the source of the embedded packet; an ICMP error no longer refreshes `last_seen_ns`. |
+| 0.1.8-draft | 2026-12-23 | Hermes (for Agos review) | [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md): `ct_pending` replaces `ct_syn` and holds every new Flow until its originator confirms it (§2, §4, §6); expiry in BPF looks at both directions; the sweeper covers both maps. |

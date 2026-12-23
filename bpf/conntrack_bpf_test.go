@@ -222,24 +222,35 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		t.Fatalf("put gen_ctl: %v", err)
 	}
 
-	t.Run("L1-CT-001/tcp-fsm-and-syn-map-promotion", func(t *testing.T) {
+	t.Run("L1-CT-001/tcp-fsm-and-promotion-to-ct-main", func(t *testing.T) {
 		syn := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50001, 443, 0x02)))
 		if ret := runCT(t, &objs, 1, 2, syn); ret != xdpPass {
 			t.Fatalf("SYN: got %d, want XDP_PASS", ret)
 		}
 
-		// Entry must be in ct_syn (keyed by reply tuple), NOT in ct_main.
+		// Both directions must be in ct_pending, NOT in ct_main.
 		repKey := ctharnessCtKey{
 			Saddr: mappedIPv4(192, 0, 2, 50), Daddr: mappedIPv4(10, 0, 1, 10),
 			Sport: htons(443), Dport: htons(50001), Proto: 6,
 		}
 		var se ctharnessCtEntry
-		if err := objs.CtSyn.Lookup(repKey, &se); err != nil || se.State != CTStateSynSent {
-			t.Fatalf("expected SYN_SENT in ct_syn, got err=%v state=%d", err, se.State)
+		origKey := ctharnessCtKey{
+			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+			Sport: htons(50001), Dport: htons(443), Proto: 6,
 		}
-		if err := objs.CtMain.Lookup(repKey, &se); err == nil {
-			t.Fatalf("expected NO entry in ct_main before SYN-ACK")
+		pendingState := func(want uint8) {
+			t.Helper()
+			for _, k := range []ctharnessCtKey{origKey, repKey} {
+				var pe ctharnessCtPendingEntry
+				if err := objs.CtPending.Lookup(k, &pe); err != nil || pe.E.State != want {
+					t.Fatalf("ct_pending %+v: err=%v state=%d, want state %d", k, err, pe.E.State, want)
+				}
+				if err := objs.CtMain.Lookup(k, &se); err == nil {
+					t.Fatalf("Flow in ct_main before the client confirmed it")
+				}
+			}
 		}
+		pendingState(CTStateSynSent)
 
 		// Verify FLOW_NEW event emitted on ringbuf.
 		evs := readAllRingbufEvents(t, rd)
@@ -247,20 +258,28 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("expected 1 FLOW_NEW event, got %+v", evs)
 		}
 
-		// SYN-ACK in reply direction (2 -> 1, no policy needed!) promotes ct_syn -> ct_main.
+		// SYN-ACK in reply direction (2 -> 1, no policy needed!) passes, but the Flow
+		// stays pending until the client answers it.
 		synAck := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCP(443, 50001, 0x12)))
 		if ret := runCT(t, &objs, 2, 1, synAck); ret != xdpPass {
 			t.Fatalf("SYN-ACK: got %d, want XDP_PASS", ret)
 		}
-		if err := objs.CtSyn.Lookup(repKey, &se); err == nil {
-			t.Fatalf("expected ct_syn entry deleted after promotion")
-		}
-		if err := objs.CtMain.Lookup(repKey, &se); err != nil || se.State != CTStateEstablished {
-			t.Fatalf("expected ESTABLISHED in ct_main, got err=%v state=%d", err, se.State)
-		}
+		pendingState(CTStateSynRecv)
 
-		// Established data segment passes without emitting any ringbuf event.
-		data := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50001, 443, 0x10)))
+		// The ACK of the client moves both directions to ct_main; no event.
+		data := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCPSeq(50001, 443, tcpACK, 1, 1)))
+		if ret := runCT(t, &objs, 1, 2, data); ret != xdpPass {
+			t.Fatalf("ACK: got %d, want XDP_PASS", ret)
+		}
+		for _, k := range []ctharnessCtKey{origKey, repKey} {
+			var pe ctharnessCtPendingEntry
+			if err := objs.CtPending.Lookup(k, &pe); err == nil {
+				t.Fatalf("expected ct_pending entry deleted after promotion")
+			}
+			if err := objs.CtMain.Lookup(k, &se); err != nil || se.State != CTStateEstablished {
+				t.Fatalf("expected ESTABLISHED in ct_main, got err=%v state=%d", err, se.State)
+			}
+		}
 		if ret := runCT(t, &objs, 1, 2, data); ret != xdpPass {
 			t.Fatalf("established ACK: got %d, want XDP_PASS", ret)
 		}
@@ -273,10 +292,6 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if ret := runCT(t, &objs, 2, 1, rst); ret != xdpPass {
 			t.Fatalf("RST: got %d, want XDP_PASS", ret)
 		}
-		origKey := ctharnessCtKey{
-			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
-			Sport: htons(50001), Dport: htons(443), Proto: 6,
-		}
 		var oe ctharnessCtEntry
 		if err := objs.CtMain.Lookup(origKey, &oe); err != nil || oe.State != CTStateClose {
 			t.Fatalf("after server RST (orig): err=%v state=%d, want CLOSE", err, oe.State)
@@ -286,7 +301,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 
 		// Non-SYN TCP without CT entry -> dropped as ct-invalid.
-		strayAck := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(59999, 443, 0x10)))
+		strayAck := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCPSeq(59999, 443, tcpACK, 1, 1)))
 		if ret := runCT(t, &objs, 1, 2, strayAck); ret != xdpDrop {
 			t.Fatalf("stray ACK: got %d, want XDP_DROP", ret)
 		}
@@ -304,7 +319,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("failed to establish baseline flow")
 		}
 
-		// Send 200 half-open SYNs: all land in ct_syn, never touch ct_main.
+		// Send 200 half-open SYNs: all land in ct_pending, never touch ct_main.
 		for p := uint16(40000); p < 40200; p++ {
 			f := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(p, 443, 0x02)))
 			if runCT(t, &objs, 1, 2, f) != xdpPass {
@@ -314,7 +329,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		_ = readAllRingbufEvents(t, rd)
 
 		// Baseline established flow in ct_main still passes untouched.
-		data := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50100, 443, 0x10)))
+		data := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCPSeq(50100, 443, tcpACK, 1, 1)))
 		if ret := runCT(t, &objs, 1, 2, data); ret != xdpPass {
 			t.Fatalf("baseline flow disrupted by SYN flood: ret=%d", ret)
 		}
@@ -328,6 +343,10 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		udpRep := buildEth(0x0800, buildIPv4(srv, cli, 17, 5, 0, buildUDP(53, 53100, []byte("a"))))
 		if ret := runCT(t, &objs, 2, 1, udpRep); ret != xdpPass {
 			t.Fatalf("UDP rep: got %d", ret)
+		}
+		// The second request confirms the Flow (ADR-0022).
+		if ret := runCT(t, &objs, 1, 2, udpReq); ret != xdpPass {
+			t.Fatalf("second UDP req: got %d", ret)
 		}
 		origKey := ctharnessCtKey{
 			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
@@ -361,6 +380,10 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		udpReq := buildEth(0x0800, buildIPv4(cli, srv, 17, 5, 0, buildUDP(53200, 53, []byte("q"))))
 		if ret := runCT(t, &objs, 1, 2, udpReq); ret != xdpPass {
 			t.Fatalf("UDP req: got %d, want XDP_PASS", ret)
+		}
+		udpRep := buildEth(0x0800, buildIPv4(srv, cli, 17, 5, 0, buildUDP(53, 53200, []byte("a"))))
+		if runCT(t, &objs, 2, 1, udpRep) != xdpPass || runCT(t, &objs, 1, 2, udpReq) != xdpPass {
+			t.Fatalf("could not confirm the UDP Flow")
 		}
 		origKey := ctharnessCtKey{
 			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
@@ -438,7 +461,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if err := objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 2}); err != nil {
 			t.Fatalf("swap to gen 2: %v", err)
 		}
-		ack := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50200, 443, 0x10)))
+		ack := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCPSeq(50200, 443, tcpACK, 1, 1)))
 		if ret := runCT(t, &objs, 1, 2, ack); ret != xdpPass {
 			t.Fatalf("gen 2 still-allowed flow: got %d, want XDP_PASS", ret)
 		}
@@ -475,7 +498,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("expected FLOW_END(policy-change) with counters, got %+v", evs)
 		}
 
-		// Half-open TCP flow in ct_syn revoked before SYN-ACK arrives -> dropped with FLOW_END(policy-change).
+		// Half-open TCP flow in ct_pending revoked before SYN-ACK arrives -> dropped with FLOW_END(policy-change).
 		loadCTGeneration(t, spec, &objs, 1, compAllow)
 		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 4})
 		synHO := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50201, 443, 0x02)))
@@ -520,11 +543,11 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 		k1 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x1111), Dport: htons(8), Proto: 1}
 		k2 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x2222), Dport: htons(8), Proto: 1}
-		var e1, e2 ctharnessCtEntry
-		if err := objs.CtMain.Lookup(k1, &e1); err != nil {
+		var e1, e2 ctharnessCtPendingEntry
+		if err := objs.CtPending.Lookup(k1, &e1); err != nil {
 			t.Fatalf("missing CT entry for ICMP id 0x1111: %v", err)
 		}
-		if err := objs.CtMain.Lookup(k2, &e2); err != nil {
+		if err := objs.CtPending.Lookup(k2, &e2); err != nil {
 			t.Fatalf("missing CT entry for ICMP id 0x2222: %v", err)
 		}
 		// ICMP error referencing ICMP echo id 0x1111 matches RELATED; unknown id 0x9999 drops.
@@ -588,6 +611,10 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		udpReq := buildEth(0x0800, buildIPv4(cli, srv, 17, 5, 0, buildUDP(53200, 53, []byte("sweep"))))
 		if ret := runCT(t, &objs, 1, 2, udpReq); ret != xdpPass {
 			t.Fatalf("UDP req: got %d", ret)
+		}
+		udpRep := buildEth(0x0800, buildIPv4(srv, cli, 17, 5, 0, buildUDP(53, 53200, []byte("a"))))
+		if runCT(t, &objs, 2, 1, udpRep) != xdpPass || runCT(t, &objs, 1, 2, udpReq) != xdpPass {
+			t.Fatalf("could not confirm the UDP Flow")
 		}
 
 		origKey := ctharnessCtKey{

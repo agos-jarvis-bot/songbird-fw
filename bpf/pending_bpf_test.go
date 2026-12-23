@@ -1,0 +1,361 @@
+//go:build bpf
+
+package bpf
+
+import (
+	"encoding/binary"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/ringbuf"
+	"github.com/cilium/ebpf/rlimit"
+
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
+)
+
+const (
+	tcpFIN uint8 = 0x01
+	tcpSYN uint8 = 0x02
+	tcpRST uint8 = 0x04
+	tcpACK uint8 = 0x10
+
+	// Small tables, so that a flood of a few thousand Flows really overflows them.
+	testCTEntries = 4096
+	testFloodSize = 2 * testCTEntries
+)
+
+func buildTCPSeq(sport, dport uint16, flags uint8, seq, ack uint32) []byte {
+	b := buildTCP(sport, dport, flags)
+	binary.BigEndian.PutUint32(b[4:8], seq)
+	binary.BigEndian.PutUint32(b[8:12], ack)
+	return b
+}
+
+// ctBench is one conntrack harness with small tables and the policy
+// "TCP 443, UDP 53 and ICMP echo from interface 1 to interface 2".
+type ctBench struct {
+	t    *testing.T
+	spec *ebpf.CollectionSpec
+	objs ctharnessObjects
+	rd   *ringbuf.Reader
+}
+
+var (
+	benchClient = [4]byte{10, 0, 1, 10}
+	benchServer = [4]byte{192, 0, 2, 50}
+	benchRouter = [4]byte{198, 51, 100, 1}
+)
+
+func newCTBench(t *testing.T) *ctBench {
+	t.Helper()
+	if err := rlimit.RemoveMemlock(); err != nil {
+		t.Fatalf("remove memlock: %v", err)
+	}
+	spec, err := loadCtharness()
+	if err != nil {
+		t.Fatalf("loadCtharness: %v", err)
+	}
+	for _, name := range []string{"ct_main", "ct_pending"} {
+		spec.Maps[name].MaxEntries = testCTEntries
+	}
+	b := &ctBench{t: t, spec: spec}
+	if err := spec.LoadAndAssign(&b.objs, nil); err != nil {
+		t.Fatalf("load ctharness: %v", err)
+	}
+	t.Cleanup(func() { _ = b.objs.Close() })
+	b.rd, err = ringbuf.NewReader(b.objs.Events)
+	if err != nil {
+		t.Fatalf("ringbuf.NewReader: %v", err)
+	}
+	t.Cleanup(func() { _ = b.rd.Close() })
+
+	comp, err := classify.Compile([]classify.RuleSet{{
+		ID: 0, InIf: 1, OutIf: 2,
+		Rules: []classify.Rule{
+			{Name: "https", Services: []classify.ServiceEntry{{Proto: classify.ProtoTCP, Ports: []classify.PortRange{{Min: 443, Max: 443}}}}, Action: classify.ActionAccept},
+			{Name: "dns", Services: []classify.ServiceEntry{{Proto: classify.ProtoUDP, Ports: []classify.PortRange{{Min: 53, Max: 53}}}}, Action: classify.ActionAccept},
+			{Name: "echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	loadCTGeneration(t, spec, &b.objs, 0, comp)
+	if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 1}); err != nil {
+		t.Fatalf("put gen_ctl: %v", err)
+	}
+	return b
+}
+
+// out and in send one packet from the client side and from the server side.
+func (b *ctBench) out(src [4]byte, proto uint8, l4 []byte) uint32 {
+	b.t.Helper()
+	return runCT(b.t, &b.objs, 1, 2, buildEth(0x0800, buildIPv4(src, benchServer, proto, 5, 0, l4)))
+}
+
+func (b *ctBench) in(dst [4]byte, proto uint8, l4 []byte) uint32 {
+	b.t.Helper()
+	return runCT(b.t, &b.objs, 2, 1, buildEth(0x0800, buildIPv4(benchServer, dst, proto, 5, 0, l4)))
+}
+
+func (b *ctBench) want(what string, got, want uint32) {
+	b.t.Helper()
+	if got != want {
+		b.t.Fatalf("%s: got %d, want %d (1 = drop, 2 = pass)", what, got, want)
+	}
+}
+
+func (b *ctBench) mainEntries() int {
+	b.t.Helper()
+	return b.count(b.objs.CtMain)
+}
+
+func (b *ctBench) count(m *ebpf.Map) int {
+	b.t.Helper()
+	var k ctharnessCtKey
+	var v []byte
+	n := 0
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		n++
+	}
+	if err := it.Err(); err != nil {
+		b.t.Fatalf("iterate %s: %v", m, err)
+	}
+	return n
+}
+
+// establish completes a TCP handshake from benchClient.
+func (b *ctBench) establish(sport uint16) {
+	b.t.Helper()
+	b.want("SYN", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpSYN, 100, 0)), xdpPass)
+	b.want("SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 7000, 101)), xdpPass)
+	b.want("ACK", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 101, 7001)), xdpPass)
+}
+
+func (b *ctBench) data(sport uint16) uint32 {
+	b.t.Helper()
+	return b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 101, 7001))
+}
+
+func spoofed(i int) ([4]byte, uint16) {
+	return [4]byte{10, 9, byte(i >> 8), byte(i)}, uint16(1024 + i%60000) // #nosec G115 -- small test index
+}
+
+// TestSuiteS4PendingFlows checks which Flows may enter the main conntrack
+// table, and that a flood of the others cannot evict them (ADR-0022).
+// Verifies-part: R-045, R-045.1, R-045.2, R-026
+func TestSuiteS4PendingFlows(t *testing.T) {
+	floods := []struct {
+		name string
+		send func(b *ctBench, src [4]byte, sport uint16)
+	}{
+		{"L1-CT-010/flood-of-answered-syns", func(b *ctBench, src [4]byte, sport uint16) {
+			b.want("SYN", b.out(src, 6, buildTCPSeq(sport, 443, tcpSYN, 1, 0)), xdpPass)
+			b.want("SYN-ACK", b.in(src, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 0xdeadbeef, 2)), xdpPass)
+		}},
+		{"L1-CT-011/flood-of-syns-with-a-blind-ack", func(b *ctBench, src [4]byte, sport uint16) {
+			b.want("SYN", b.out(src, 6, buildTCPSeq(sport, 443, tcpSYN, 1, 0)), xdpPass)
+			b.want("SYN-ACK", b.in(src, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 0xdeadbeef, 2)), xdpPass)
+			b.out(src, 6, buildTCPSeq(sport, 443, tcpACK, 2, 0x01020304))
+		}},
+		{"L1-CT-012/flood-of-unanswered-udp", func(b *ctBench, src [4]byte, sport uint16) {
+			b.want("UDP", b.out(src, 17, buildUDP(sport, 53, []byte("q"))), xdpPass)
+		}},
+		{"L1-CT-013/flood-of-answered-udp", func(b *ctBench, src [4]byte, sport uint16) {
+			b.want("query", b.out(src, 17, buildUDP(sport, 53, []byte("q"))), xdpPass)
+			b.want("answer", b.in(src, 17, buildUDP(53, sport, []byte("a"))), xdpPass)
+		}},
+	}
+	for _, f := range floods {
+		t.Run(f.name, func(t *testing.T) {
+			b := newCTBench(t)
+			b.establish(50000)
+			for i := range testFloodSize {
+				src, sport := spoofed(i)
+				f.send(b, src, sport)
+			}
+			b.want("data of the established connection after the flood", b.data(50000), xdpPass)
+			if n := b.mainEntries(); n != 2 {
+				t.Fatalf("ct_main holds %d entries after the flood, want the 2 of the established connection", n)
+			}
+		})
+	}
+
+	t.Run("L1-CT-014/connection-refused-reaches-the-client", func(t *testing.T) {
+		b := newCTBench(t)
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50001, 443, tcpSYN, 100, 0)), xdpPass)
+		b.want("RST of the server", b.in(benchClient, 6, buildTCPSeq(443, 50001, tcpRST|tcpACK, 0, 101)), xdpPass)
+		// The same ports can be used again at once.
+		b.establish(50001)
+		b.want("data", b.data(50001), xdpPass)
+	})
+
+	t.Run("L1-CT-015/challenge-ack-reaches-the-client", func(t *testing.T) {
+		// A server that still holds an old connection answers a SYN with a plain ACK.
+		b := newCTBench(t)
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50002, 443, tcpSYN, 100, 0)), xdpPass)
+		b.want("challenge ACK", b.in(benchClient, 6, buildTCPSeq(443, 50002, tcpACK, 9000, 55)), xdpPass)
+		b.want("RST of the client", b.out(benchClient, 6, buildTCPSeq(50002, 443, tcpRST, 55, 0)), xdpPass)
+		b.establish(50002)
+	})
+
+	t.Run("L1-CT-016/icmp-error-about-a-half-open-connection", func(t *testing.T) {
+		b := newCTBench(t)
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50003, 443, tcpSYN, 100, 0)), xdpPass)
+		inner := buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(50003, 443, tcpSYN, 100, 0))
+		b.want("host unreachable", runCT(t, &b.objs, 2, 1, buildICMPError(benchRouter, benchClient, 3, 1, inner)), xdpPass)
+		other := [4]byte{10, 0, 1, 99}
+		b.want("the same error to another host", runCT(t, &b.objs, 2, 1, buildICMPError(benchRouter, other, 3, 1, inner)), xdpDrop)
+	})
+
+	t.Run("L1-CT-017/a-repeated-syn-is-one-flow", func(t *testing.T) {
+		b := newCTBench(t)
+		for range 3 {
+			b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50004, 443, tcpSYN, 100, 0)), xdpPass)
+		}
+		evs := readAllRingbufEvents(t, b.rd)
+		if len(evs) != 1 || evs[0].Kind != EventKindFlowNew {
+			t.Fatalf("want one FLOW_NEW for a SYN sent three times, got %+v", evs)
+		}
+	})
+
+	t.Run("L1-CT-018/one-side-keeps-the-flow-alive", func(t *testing.T) {
+		// WireGuard and SIP clients send keepalives so that the server can reach
+		// them later: packets of one side keep both directions open.
+		b := newCTBench(t)
+		tmo := 80 * time.Millisecond
+		if err := b.objs.CtTimeouts.Put(uint32(0), ctharnessCtTimeoutsVal{
+			UdpNs: uint64(tmo.Nanoseconds()), UdpBiNs: uint64(tmo.Nanoseconds()), // #nosec G115 -- positive constant
+		}); err != nil {
+			t.Fatalf("put ct_timeouts: %v", err)
+		}
+		q, a := buildUDP(50005, 53, []byte("q")), buildUDP(53, 50005, []byte("a"))
+		b.want("request", b.out(benchClient, 17, q), xdpPass)
+		b.want("reply", b.in(benchClient, 17, a), xdpPass)
+		b.want("second request", b.out(benchClient, 17, q), xdpPass)
+		for range 6 {
+			time.Sleep(tmo / 4)
+			b.want("keepalive", b.out(benchClient, 17, q), xdpPass)
+		}
+		b.want("late packet of the server", b.in(benchClient, 17, a), xdpPass)
+		// When both sides are silent the Flow does expire.
+		time.Sleep(2 * tmo)
+		b.want("packet of the server after the timeout", b.in(benchClient, 17, a), xdpDrop)
+	})
+
+	t.Run("L1-CT-021/handshakes-that-must-be-confirmed", func(t *testing.T) {
+		// If the ACK were misread, the connection would still pass but stay in the
+		// small table, so look at ct_main and not only at the verdict.
+		plain := func(ip []byte) []byte { return buildEth(0x0800, ip) }
+		cases := []struct {
+			name     string
+			frame    func(ip []byte) []byte
+			ihl      uint8
+			isn, ack uint32
+			flags    uint8
+			state    uint8
+		}{
+			{"plain", plain, 5, 7000, 7001, tcpACK, CTStateEstablished},
+			{"one VLAN tag", func(ip []byte) []byte { return buildVLAN(0x8100, 100, 0x0800, ip) }, 5, 7000, 7001, tcpACK, CTStateEstablished},
+			{"two VLAN tags", func(ip []byte) []byte { return wrapVLAN(0x88a8, 200, buildVLAN(0x8100, 100, 0x0800, ip)) }, 5, 7000, 7001, tcpACK, CTStateEstablished},
+			{"PPPoE", func(ip []byte) []byte { return buildPPPoESession(1, 0x0021, ip) }, 5, 7000, 7001, tcpACK, CTStateEstablished},
+			{"IP options", plain, 8, 7000, 7001, tcpACK, CTStateEstablished},
+			{"sequence number wraps", plain, 5, 0xffffffff, 0, tcpACK, CTStateEstablished},
+			{"Fast Open data already acknowledged", plain, 5, 7000, 7001 + 14600, tcpACK, CTStateEstablished},
+			{"client closes with the ACK", plain, 5, 7000, 7001, tcpACK | tcpFIN, CTStateFinWait},
+		}
+		for i, c := range cases {
+			b := newCTBench(t)
+			sport := uint16(51000 + i) // #nosec G115 -- small test index
+			send := func(in, out uint16, src, dst [4]byte, l4 []byte) {
+				t.Helper()
+				b.want(c.name, runCT(t, &b.objs, in, out, c.frame(buildIPv4(src, dst, 6, c.ihl, 0, l4))), xdpPass)
+			}
+			send(1, 2, benchClient, benchServer, buildTCPSeq(sport, 443, tcpSYN, 100, 0))
+			send(2, 1, benchServer, benchClient, buildTCPSeq(443, sport, tcpSYN|tcpACK, c.isn, 101))
+			send(1, 2, benchClient, benchServer, buildTCPSeq(sport, 443, c.flags, 101, c.ack))
+			var e ctharnessCtEntry
+			k := ctharnessCtKey{
+				Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+				Sport: htons(sport), Dport: htons(443), Proto: 6,
+			}
+			if err := b.objs.CtMain.Lookup(k, &e); err != nil || e.State != c.state {
+				t.Errorf("%s: err=%v state=%d, want state %d in ct_main", c.name, err, e.State, c.state)
+			}
+		}
+	})
+
+	t.Run("L1-CT-019/one-evicted-direction-is-restored", func(t *testing.T) {
+		// The LRU evicts single entries, so a pending Flow can lose one direction.
+		b := newCTBench(t)
+		client := ctharnessCtKey{
+			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+			Sport: htons(50006), Dport: htons(443), Proto: 6,
+		}
+		server := ctharnessCtKey{
+			Saddr: mappedIPv4(192, 0, 2, 50), Daddr: mappedIPv4(10, 0, 1, 10),
+			Sport: htons(443), Dport: htons(50006), Proto: 6,
+		}
+		evict := func(k ctharnessCtKey) {
+			t.Helper()
+			if err := b.objs.CtPending.Delete(k); err != nil {
+				t.Fatalf("delete %+v: %v", k, err)
+			}
+		}
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50006, 443, tcpSYN, 100, 0)), xdpPass)
+		evict(client)
+		b.want("SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, 50006, tcpSYN|tcpACK, 7000, 101)), xdpPass)
+		evict(server)
+		b.want("ACK", b.out(benchClient, 6, buildTCPSeq(50006, 443, tcpACK, 101, 7001)), xdpPass)
+		b.want("data of the server", b.in(benchClient, 6, buildTCPSeq(443, 50006, tcpACK, 7001, 101)), xdpPass)
+		if n := b.mainEntries(); n != 2 {
+			t.Fatalf("ct_main holds %d entries, want both directions", n)
+		}
+		var ce, se ctharnessCtEntry
+		if err := b.objs.CtMain.Lookup(client, &ce); err != nil || ce.Flags&CTFlagReply != 0 || ce.Peer != server {
+			t.Fatalf("client direction: err=%v flags=%#x peer=%+v", err, ce.Flags, ce.Peer)
+		}
+		if err := b.objs.CtMain.Lookup(server, &se); err != nil || se.Flags&CTFlagReply == 0 || se.Peer != client {
+			t.Fatalf("server direction: err=%v flags=%#x peer=%+v", err, se.Flags, se.Peer)
+		}
+	})
+
+	t.Run("L1-CT-020/pending-flows-end-with-an-event", func(t *testing.T) {
+		b := newCTBench(t)
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50007, 443, tcpSYN, 100, 0)), xdpPass)
+		b.want("query", b.out(benchClient, 17, buildUDP(50008, 53, []byte("q"))), xdpPass)
+		b.want("answer", b.in(benchClient, 17, buildUDP(53, 50008, []byte("a"))), xdpPass)
+
+		var ts unix.Timespec
+		if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+			t.Fatalf("clock_gettime: %v", err)
+		}
+		now := time.Duration(ts.Nano())
+		sweep := func(after time.Duration) []FlowEndEvent {
+			t.Helper()
+			var ended []FlowEndEvent
+			if _, err := SweepCTPending(b.objs.CtPending, uint64(now+after), DefaultFlowTimeouts(), func(e FlowEndEvent) { // #nosec G115 -- positive
+				ended = append(ended, e)
+			}); err != nil {
+				t.Fatalf("SweepCTPending: %v", err)
+			}
+			return ended
+		}
+		if ended := sweep(20 * time.Second); len(ended) != 0 {
+			t.Fatalf("nothing has expired after 20 s, got %+v", ended)
+		}
+		if ended := sweep(40 * time.Second); len(ended) != 1 || ended[0].Proto != 6 || ended[0].Packets != 1 {
+			t.Fatalf("after 40 s only the unanswered SYN ends, got %+v", ended)
+		}
+		if ended := sweep(200 * time.Second); len(ended) != 1 || ended[0].Proto != 17 || ended[0].Packets != 2 {
+			t.Fatalf("after 200 s the DNS query ends with its 2 packets, got %+v", ended)
+		}
+		if n := b.count(b.objs.CtPending); n != 0 {
+			t.Fatalf("ct_pending holds %d entries after the sweep, want 0", n)
+		}
+	})
+}
