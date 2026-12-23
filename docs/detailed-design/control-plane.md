@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.6-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.7-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -90,7 +90,7 @@ test/
   integration/           L2 suites
 ```
 
-**Import rules** (from `components.md` "Dependency rules", enforced in CI by an import linter chosen in issue #61):
+**Import rules** (from `components.md` "Dependency rules", enforced in CI by `depguard` in `.golangci.yml`):
 
 | Package | May import (inside `internal/`) | Must not import |
 |---|---|---|
@@ -634,6 +634,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
+| 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | Issue #61: import rules enforced by `depguard` in `.golangci.yml` (§3). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
