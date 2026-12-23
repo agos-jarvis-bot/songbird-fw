@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Test-only BPF harness for suite S4 (L1-CT): parses a packet with sb_parse_xdp
-// and runs the full sb_ct_process pipeline (conntrack FSM, ct_syn, RELATED,
+// and runs the full sb_ct_process pipeline (conntrack FSM, ct_pending, RELATED,
 // policy_gen re-classification, ringbuf events + rate limiting) using logical
 // (in_if, out_if) supplied via a 1-entry test_ifs map.
 
@@ -20,6 +20,7 @@ const struct lpm_policy_key   *_unused_lpm_policy_key   __attribute__((unused));
 const struct gen_ctl_val      *_unused_gen_ctl_val      __attribute__((unused));
 const struct ct_key           *_unused_ct_key           __attribute__((unused));
 const struct ct_entry         *_unused_ct_entry         __attribute__((unused));
+const struct ct_pending_entry *_unused_ct_pending_entry __attribute__((unused));
 const struct flow_event       *_unused_flow_event       __attribute__((unused));
 const struct ev_rl_val        *_unused_ev_rl_val        __attribute__((unused));
 const struct ct_timeouts_val  *_unused_ct_timeouts_val  __attribute__((unused));

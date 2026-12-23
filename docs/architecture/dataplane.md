@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Version | 3.8-draft |
+| Version | 3.9-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
-| Decisions | [ADR-0002](../../adr/0002-forwarding-model.md) … [ADR-0007](../../adr/0007-reference-platform.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md) |
+| Decisions | [ADR-0002](../../adr/0002-forwarding-model.md) … [ADR-0007](../../adr/0007-reference-platform.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
 
 This document describes the internal design of the **Data Plane**: the eBPF programs and maps that parse, filter, track, translate and forward packets. The Control Plane side (compiling the configuration into maps, applying it, collecting events) is described in `components.md`; the objects being enforced are defined in `domain-model.md`; how and when maps are applied is in `reconciliation.md`.
 
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.9**: every new Flow starts in `ct_pending` and moves to `ct_main` when its originator confirms it ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md), §9); a Flow lives as long as either side sends.
 - **3.8**: RELATED (§9): an ICMP error must be addressed to the sender of the embedded packet, and does not refresh the Flow.
 - **3.7**: post-audit alignment with `bpf/c/*.h` and DD-DP 0.1.6-draft: synced `gen_header` (40 B, §8), `lpm_policy` key (§7.2), `flow_event` (§11), `ssh_port` (§6.1), `snat-exhausted` and SNAT pool status (§10); removed phantom `LOCAL_OUT` flag (§6.2) and `nat.mode = interface` (§10); noted `local-in` does not yet create CT / `FLOW_NEW` (§6.1), anti-spoof reuses `blocklist` (§6.2, §11), and ICMP RELATED looks up the embedded (non-inverted) tuple (§9).
 - **3.6**: post-M2 audit alignment with `bpf/c/types.h` and `bpf/c/maps.h`: `local_in_cfg` widened with `https_port`/`ssh_port`/`pad[2]` (12 B, §6.1), note that `local_in_map` is currently non-generational in M2 (§8), `ct_entry` field order aligned with DD §3 (§9), and drop-reason names aligned with DD §10 (§11).
@@ -304,10 +305,10 @@ struct ct_entry {             // 96 bytes, matches bpf/c/types.h and DD §3
 - `LRU_HASH` with **two entries per Flow** (ORIG and REPLY): a reply is found with a direct lookup, without normalising the tuple. `peer` allows re-classification and deletion of both entries from either direction.
 - **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies.
-- **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
+- **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main`, then in `ct_pending` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
-- **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow) plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.
-- **SYN flood protection**: entries in `SYN_SENT` live in a **separate, smaller map**; the Flow moves to the main map at the first reply. A SYN proxy in XDP can be added later.
+- **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.
+- **Flood protection** ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): a new Flow lives in a **separate, smaller map**, `ct_pending`, and moves to `ct_main` when its originator answers the other side (for TCP, with the right acknowledgement number). A flood of spoofed packets evicts only Flows that are not confirmed. A SYN proxy in XDP can be added later.
 - **Policy change** ([ADR-0004](../../adr/0004-active-flows-on-policy-change.md), R-054): at the next packet of a Flow whose `policy_gen` differs from the active generation, the ORIG tuple is re-classified. If it is still accepted, `policy_gen` and `rule_idx` are updated; otherwise the packet is dropped, both entries are deleted and `FLOW_END` is emitted with reason `policy-change`. Local-in Flows are re-checked against the new local-in configuration the same way.
 
 ## 10. NAT (TC)

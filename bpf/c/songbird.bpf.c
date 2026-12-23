@@ -22,6 +22,7 @@ const struct sb_meta          *_unused_sb_meta          __attribute__((unused));
 const struct bitmap           *_unused_bitmap           __attribute__((unused));
 const struct ct_key           *_unused_ct_key           __attribute__((unused));
 const struct ct_entry         *_unused_ct_entry         __attribute__((unused));
+const struct ct_pending_entry *_unused_ct_pending_entry __attribute__((unused));
 const struct flow_event       *_unused_flow_event       __attribute__((unused));
 const struct if_logical_key   *_unused_if_logical_key   __attribute__((unused));
 const struct local_addr_key   *_unused_local_addr_key   __attribute__((unused));
