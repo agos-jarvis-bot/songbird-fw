@@ -112,10 +112,6 @@ func buildICMPEcho(typ, code uint8, id uint16) []byte {
 	return b
 }
 
-func buildICMP(typ, code uint8) []byte {
-	return buildICMPEcho(typ, code, 0)
-}
-
 func buildIPv6() []byte {
 	b := make([]byte, 40)
 	b[0] = 6 << 4
