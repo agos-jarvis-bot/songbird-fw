@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.9-draft (v0, updated through milestone M2) |
+| **Version** | 0.1.10-draft (v0, updated through milestone M2) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -118,7 +118,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 |---|---|---|---|---|---|
 | S1 | **Validator corpus** | L1-VALID | every valid object of `schema/examples/valid/` accepted; every case of `schema/examples/invalid/` rejected with the findings of its `expected` file, rule ID included (corpus and format described in [`schema/README.md`](../schema/README.md)); round-trip export→import→export (R-020.1; `config.Format`, tested on the valid tree) | M1 | 1 |
 | S2 | **Parser** | L1-PARSE | Well-formed and malformed packets: IHL>5, fragments, VLAN single/double tag, extension headers (0.2 prep), ARP/NDP exceptions | M2 | 2 |
-| S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets (R-014.4) | M2 | 2, 6 |
+| S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets, plus RuleSets of up to 1,024 rules across all 16 bitmap words (R-014.4) | M2 | 2, 6 |
 | S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
 | S5 | **Forwarding & filtering** | L2 | Stateful TCP/UDP/ICMP across two Interfaces + VLAN; unsolicited inbound dropped and logged; PMTUD (R-045.x, R-033, R-026) | M2 | 2 |
 | S6 | **NAT** | L2-NAT | Masquerade, SNAT pool, DNAT with/without port translation (single port and port range), DNAT and SNAT on one Flow (`both`), traffic sent directly to the internal address not matched by the `dnat` Policy, reply translation, checksum with offloads on/off | M4 | 3 |
@@ -194,3 +194,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.7-draft | 2026-12-14 | Hermes (for Agos review) | Matrix state `partial` and annotation `Verifies-part:` (§4). |
 | 0.1.8-draft | 2026-12-15 | Hermes (for Agos review) | S6 covers DNAT port ranges, `both` and the post-translation match of [ADR-0021](../adr/0021-dnat-matched-after-translation.md). |
 | 0.1.9-draft | 2026-12-22 | Agos (post-M2 audit) | Closed open item #3: full 1 024 000-packet fuzz equivalence (`L1-CLASS-005`) runs per PR on `CI-bpf`. |
+| 0.1.10-draft | 2026-12-23 | Hermes (for Agos review) | S3 fuzz equivalence also covers RuleSets of up to 1,024 rules and all 16 bitmap words (`L1-CLASS-006`). |

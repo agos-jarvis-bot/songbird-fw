@@ -3,8 +3,10 @@
 package bpf
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/cilium/ebpf"
@@ -357,6 +359,284 @@ func TestSuiteS3Classifier(t *testing.T) {
 		}
 		t.Logf("verified %d eBPF classifications against Go reference classifier with 0 mismatches", total)
 	})
+
+	t.Run("L1-CLASS-006/fuzz-equivalence-1024-rules", func(t *testing.T) {
+		// Rule counts crossing the 64-bit word boundaries of the 1,024-bit
+		// rule bitmap, including full 1,024-rule RuleSets (R-014.4, S3).
+		const (
+			seedA            = 20261223
+			seedB            = 606
+			batchesPerConfig = 32 // 8 * 32 * 1024 = 262,144 packets (>= 200,000)
+		)
+		ruleCounts := []int{63, 64, 65, 127, 128, 129, 1023, 1024}
+		rng := rand.New(rand.NewPCG(seedA, seedB)) // #nosec G404 -- deterministic PRNG for fuzz equivalence test
+		batch := make([]classify.Packet, classBatchMax)
+		wordHits := make([]int, classify.BitmapWords)
+		var total int
+
+		for cfg, nRules := range ruleCounts {
+			rs, comp, err := fuzzCompileNarrowRuleSets(rng, nRules)
+			if err != nil {
+				t.Fatalf("compile config %d rules=%d: %v", cfg, nRules, err)
+			}
+			slot := uint32(cfg & 1) // #nosec G115 -- 0 or 1
+			loadGeneration(t, spec, &objs, slot, comp)
+			setActiveGen(t, &objs, slot, uint32(200+cfg)) // #nosec G115 -- small loop index
+
+			for b := range batchesPerConfig {
+				for i := range classBatchMax {
+					batch[i] = fuzzNarrowPacket(rng, rs[0])
+				}
+				runClassifyBatch(t, &objs, batch, dummyFrame, keys, inBuf, outBuf)
+				for i := range classBatchMax {
+					got := bpfResultToVerdict(outBuf[i])
+					want := classify.ReferenceClassify(rs, batch[i])
+					if got != want {
+						t.Fatalf("mismatch seed=(%d,%d) cfg=%d rules=%d batch=%d idx=%d pkt=%+v: bpf=%+v ref=%+v",
+							seedA, seedB, cfg, nRules, b, i, batch[i], got, want)
+					}
+					if nRules == classify.MaxRulesPerRuleset && got.Matched {
+						word := int(got.RuleIdx) / 64
+						if word < len(wordHits) {
+							wordHits[word]++
+						}
+					}
+				}
+				total += classBatchMax
+			}
+
+			if nRules == classify.MaxRulesPerRuleset {
+				for w, c := range wordHits {
+					if c == 0 {
+						t.Errorf("word %d (rules %d..%d) never won in the 1,024-rule configuration", w, w*64, w*64+63)
+					}
+				}
+				t.Logf("seed=(%d,%d) rules=%d word histogram: %v", seedA, seedB, nRules, wordHits)
+			}
+		}
+		t.Logf("verified %d eBPF classifications across rule counts %v with 0 mismatches", total, ruleCounts)
+	})
+}
+
+// fuzzCompileNarrowRuleSets generates one RuleSet with nRules rules and
+// compiles it, halving the number of distinct ports if the compiler rejects
+// the port equivalence class table as full (MaxPortClasses).
+func fuzzCompileNarrowRuleSets(rng *rand.Rand, nRules int) ([]classify.RuleSet, *classify.Compiled, error) {
+	for portPool := 200; portPool >= 8; portPool /= 2 {
+		rs := fuzzNarrowRuleSets(rng, nRules, portPool)
+		comp, err := classify.Compile(rs)
+		if err == nil {
+			return rs, comp, nil
+		}
+		if !strings.Contains(err.Error(), "port equivalence classes") {
+			return nil, nil, err
+		}
+	}
+	return nil, nil, fmt.Errorf("port equivalence class table full for every pool size")
+}
+
+func fuzzNarrowRuleSets(rng *rand.Rand, nRules, portPool int) []classify.RuleSet {
+	tcpPorts := fuzzRandomPortRanges(rng, portPool, 0, 65535)
+	udpPorts := fuzzRandomPortRanges(rng, portPool, 0, 65535)
+	icmpPorts := fuzzRandomPortRanges(rng, portPool, 0, 255)
+	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP}
+	broadStart := max(0, nRules-4)
+
+	rules := make([]classify.Rule, nRules)
+	for i := range nRules {
+		if i >= broadStart {
+			rules[i] = fuzzBroadRule(rng)
+			continue
+		}
+		var svcs []classify.ServiceEntry
+		if rng.IntN(10) != 0 {
+			proto := protos[rng.IntN(len(protos))]
+			var ports []classify.PortRange
+			switch proto {
+			case classify.ProtoTCP:
+				ports = []classify.PortRange{tcpPorts[rng.IntN(len(tcpPorts))]}
+			case classify.ProtoUDP:
+				ports = []classify.PortRange{udpPorts[rng.IntN(len(udpPorts))]}
+			default:
+				ports = []classify.PortRange{icmpPorts[rng.IntN(len(icmpPorts))]}
+			}
+			svcs = []classify.ServiceEntry{{Proto: proto, Ports: ports}}
+		}
+		act := classify.ActionDrop
+		if rng.IntN(2) == 0 {
+			act = classify.ActionAccept
+		}
+		rules[i] = classify.Rule{
+			Src:      []netip.Prefix{fuzzRandomNarrowPrefix(rng)},
+			Dst:      []netip.Prefix{fuzzRandomNarrowPrefix(rng)},
+			Services: svcs,
+			Action:   act,
+			IsDNAT:   rng.IntN(8) == 0,
+		}
+	}
+	return []classify.RuleSet{{ID: 0, InIf: 1, OutIf: 2, Rules: rules}}
+}
+
+func fuzzBroadRule(rng *rand.Rand) classify.Rule {
+	broadPrefixes := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+	}
+	var src, dst []netip.Prefix
+	if rng.IntN(4) != 0 {
+		src = []netip.Prefix{broadPrefixes[rng.IntN(len(broadPrefixes))]}
+	}
+	if rng.IntN(4) != 0 {
+		dst = []netip.Prefix{broadPrefixes[rng.IntN(len(broadPrefixes))]}
+	}
+	var svcs []classify.ServiceEntry
+	if rng.IntN(3) == 0 {
+		protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP}
+		svcs = []classify.ServiceEntry{{Proto: protos[rng.IntN(len(protos))]}}
+	}
+	act := classify.ActionDrop
+	if rng.IntN(2) == 0 {
+		act = classify.ActionAccept
+	}
+	return classify.Rule{
+		Src:      src,
+		Dst:      dst,
+		Services: svcs,
+		Action:   act,
+		IsDNAT:   rng.IntN(8) == 0,
+	}
+}
+
+func fuzzRandomPortRanges(rng *rand.Rand, n, minPort, maxPort int) []classify.PortRange {
+	out := make([]classify.PortRange, n)
+	for i := range n {
+		lo := minPort + rng.IntN(maxPort-minPort+1)
+		width := 0
+		if rng.IntN(5) < 2 {
+			width = rng.IntN(16)
+			if lo+width > maxPort {
+				width = maxPort - lo
+			}
+		}
+		out[i] = classify.PortRange{
+			Min: uint16(lo),         // #nosec G115 -- <= 65535
+			Max: uint16(lo + width), // #nosec G115 -- <= 65535
+		}
+	}
+	return out
+}
+
+func fuzzRandomNarrowPrefix(rng *rand.Rand) netip.Prefix {
+	v := rng.Uint32()
+	a4 := [4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)} // #nosec G115 -- explicit byte extraction
+	bits := 24 + rng.IntN(9)                                           // /24 .. /32
+	return netip.PrefixFrom(netip.AddrFrom4(a4), bits).Masked()
+}
+
+func fuzzRandomAddr(rng *rand.Rand) [16]byte {
+	v := rng.Uint32()
+	return classify.IPv4Mapped(
+		byte(v>>24), // #nosec G115 -- explicit byte extraction
+		byte(v>>16), // #nosec G115 -- explicit byte extraction
+		byte(v>>8),  // #nosec G115 -- explicit byte extraction
+		byte(v),     // #nosec G115 -- explicit byte extraction
+	)
+}
+
+func fuzzAddrInPrefix(rng *rand.Rand, p netip.Prefix) [16]byte {
+	p = p.Masked()
+	a4 := p.Addr().As4()
+	v := uint32(a4[0])<<24 | uint32(a4[1])<<16 | uint32(a4[2])<<8 | uint32(a4[3])
+	hostBits := 32 - p.Bits()
+	switch {
+	case hostBits >= 32:
+		v = rng.Uint32()
+	case hostBits > 0:
+		v |= rng.Uint32() & ((uint32(1) << uint(hostBits)) - 1) // #nosec G115 -- hostBits <= 31
+	}
+	return classify.IPv4Mapped(
+		byte(v>>24), // #nosec G115 -- explicit byte extraction
+		byte(v>>16), // #nosec G115 -- explicit byte extraction
+		byte(v>>8),  // #nosec G115 -- explicit byte extraction
+		byte(v),     // #nosec G115 -- explicit byte extraction
+	)
+}
+
+func fuzzRandomProto(rng *rand.Rand) uint8 {
+	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP, 47}
+	return protos[rng.IntN(len(protos))]
+}
+
+func fuzzRandomDport(rng *rand.Rand, proto uint8) uint16 {
+	if proto == classify.ProtoICMP {
+		return uint16(rng.IntN(256)) // #nosec G115 -- 0..255
+	}
+	return uint16(rng.IntN(65536)) // #nosec G115 -- 0..65535
+}
+
+// fuzzNarrowPacket derives most packets from a random rule (address inside its
+// prefix, port inside its range), plus some fully random and DNAT packets.
+func fuzzNarrowPacket(rng *rand.Rand, rs classify.RuleSet) classify.Packet {
+	if len(rs.Rules) > 0 && rng.IntN(4) != 0 {
+		i := rng.IntN(len(rs.Rules))
+		r := rs.Rules[i]
+		pkt := classify.Packet{InIf: rs.InIf, OutIf: rs.OutIf}
+		if len(r.Src) > 0 {
+			pkt.Src = fuzzAddrInPrefix(rng, r.Src[rng.IntN(len(r.Src))])
+		} else {
+			pkt.Src = fuzzRandomAddr(rng)
+		}
+		if len(r.Dst) > 0 {
+			pkt.Dst = fuzzAddrInPrefix(rng, r.Dst[rng.IntN(len(r.Dst))])
+		} else {
+			pkt.Dst = fuzzRandomAddr(rng)
+		}
+		if len(r.Services) > 0 {
+			svc := r.Services[rng.IntN(len(r.Services))]
+			pkt.Proto = svc.Proto
+			if pkt.Proto == classify.ProtoAny {
+				pkt.Proto = fuzzRandomProto(rng)
+			}
+			if len(svc.Ports) > 0 {
+				pr := svc.Ports[rng.IntN(len(svc.Ports))]
+				span := int(pr.Max) - int(pr.Min) + 1
+				pkt.Dport = pr.Min + uint16(rng.IntN(span)) // #nosec G115 -- span <= 65536
+			} else {
+				pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+			}
+		} else {
+			pkt.Proto = fuzzRandomProto(rng)
+			pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+		}
+		if r.IsDNAT {
+			if rng.IntN(8) != 0 {
+				pkt.IsDNAT = true
+				pkt.DNATRuleIdx = uint16(i) // #nosec G115 -- i < 1024
+			}
+		} else if rng.IntN(8) == 0 {
+			pkt.IsDNAT = true
+			pkt.DNATRuleIdx = uint16(rng.IntN(len(rs.Rules))) // #nosec G115 -- <= 1024
+		}
+		return pkt
+	}
+
+	pkt := classify.Packet{
+		InIf:  rs.InIf,
+		OutIf: rs.OutIf,
+		Src:   fuzzRandomAddr(rng),
+		Dst:   fuzzRandomAddr(rng),
+		Proto: fuzzRandomProto(rng),
+	}
+	if rng.IntN(10) == 0 {
+		pkt.InIf, pkt.OutIf = 99, 98
+	}
+	pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+	if len(rs.Rules) > 0 && rng.IntN(6) == 0 {
+		pkt.IsDNAT = true
+		pkt.DNATRuleIdx = uint16(rng.IntN(len(rs.Rules))) // #nosec G115 -- <= 1024
+	}
+	return pkt
 }
 
 func fuzzRandomRuleSets(rng *rand.Rand, nRulesets, maxRules int) []classify.RuleSet {
