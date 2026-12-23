@@ -34,7 +34,7 @@ go test -tags bpf -count=1 -exec sudo ./test/env
 go test -tags bpf -count=1 -exec sudo ./bpf ./test/...
 ```
 
-The compiled eBPF objects are in Git, so you need `clang`, `llvm` and `libbpf-dev` only if you change `bpf/c/`. In that case run `go generate ./bpf/...` and commit the result.
+The compiled eBPF objects are in Git and are built with the pinned toolchain in [`bpf/toolchain/Dockerfile`](bpf/toolchain/Dockerfile). If you change `bpf/c/`, run `scripts/generate-bpf.sh` (needs Docker) and commit the result. CI runs `scripts/generate-bpf.sh --check` and fails if the committed objects do not match their sources.
 
 To build the documentation site into `site/`:
 

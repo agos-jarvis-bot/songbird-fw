@@ -30,7 +30,7 @@ func sendRawIPv4Frag(t *testing.T, ns, srcIP, dstIP string, fragOff uint16) {
 	pkt := make([]byte, 20+16)
 	pkt[0] = (4 << 4) | 5
 	pkt[2] = 0
-	pkt[3] = byte(len(pkt))
+	pkt[3] = byte(len(pkt)) // #nosec G115 -- fixed 36-byte packet, fits in the IPv4 total-length byte
 	pkt[4] = 0x12
 	pkt[5] = 0x34
 	pkt[6] = byte(fragOff >> 8)

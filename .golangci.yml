@@ -9,6 +9,160 @@ linters:
     - unconvert
     - bodyclose
     - gosec
+    - depguard
+  settings:
+    depguard:
+      # One rule per row of the import-rules table in
+      # docs/detailed-design/control-plane.md §3. Rules for packages that do
+      # not exist yet are kept so the rule is in place when the code arrives.
+      rules:
+        config:
+          list-mode: lax
+          files:
+            - "**/internal/config/*.go"
+            # format_test.go is package config_test and round-trips through
+            # validate; that is the one exception to the config row.
+            - "!**/internal/config/format_test.go"
+          allow:
+            - "github.com/songbird-fw/songbird-fw/internal/config$"
+            - "github.com/songbird-fw/songbird-fw/internal/config/v1alpha1$"
+            - "github.com/songbird-fw/songbird-fw/internal/config/v1alpha1/"
+            - "github.com/songbird-fw/songbird-fw/internal/diag$"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal
+              desc: "control-plane.md §3: config imports only config/v1alpha1 and diag inside internal"
+
+        validate-compile:
+          list-mode: lax
+          files:
+            - "**/internal/validate/*.go"
+            - "!**/internal/validate/*_test.go"
+            - "**/internal/compile/*.go"
+            - "**/internal/compile/**/*.go"
+          allow:
+            - "net/netip$"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/configstore
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/driver
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/api
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+            - pkg: os$
+              desc: "control-plane.md §3: validate and compile do not do os/net I/O"
+            - pkg: os/
+              desc: "control-plane.md §3: validate and compile do not do os/net I/O"
+            - pkg: net$
+              desc: "control-plane.md §3: validate and compile do not do os/net I/O"
+            - pkg: net/
+              desc: "control-plane.md §3: validate and compile do not do os/net I/O (net/netip is allowed)"
+
+        # Exception for the validate-compile row: validate tests read the schema
+        # corpus from disk (os.Open/ReadFile/ReadDir). Only os/net are relaxed;
+        # the internal-package bans stay.
+        validate-tests:
+          list-mode: lax
+          files:
+            - "**/internal/validate/*_test.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/configstore
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/driver
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/api
+              desc: "control-plane.md §3: validate and compile do not do I/O"
+
+        driver:
+          list-mode: lax
+          files:
+            - "**/internal/driver/*.go"
+            - "**/internal/driver/**/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/config
+              desc: "control-plane.md §3: drivers do not import config or configstore"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/configstore
+              desc: "control-plane.md §3: drivers do not import config or configstore"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/validate
+              desc: "control-plane.md §3: drivers do not import validate or compile"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/compile
+              desc: "control-plane.md §3: drivers do not import validate or compile"
+            # "other drivers": the driver base package is allowed, subpackages
+            # of driver/ are other drivers. A driver's own external test that
+            # imports its own package would need a one-file exception.
+            - pkg: github.com/songbird-fw/songbird-fw/internal/driver/
+              desc: "control-plane.md §3: drivers do not import other drivers"
+
+        apply:
+          list-mode: lax
+          files:
+            - "**/internal/apply/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/config
+              desc: "control-plane.md §3: apply does not import config"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/compile
+              desc: "control-plane.md §3: apply does not import compile"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/reconcile
+              desc: "control-plane.md §3: apply does not import reconcile"
+
+        reconcile:
+          list-mode: lax
+          files:
+            - "**/internal/reconcile/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/api
+              desc: "control-plane.md §3: reconcile does not import api or cli"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/cli
+              desc: "control-plane.md §3: reconcile does not import api or cli"
+
+        api:
+          list-mode: lax
+          files:
+            - "**/internal/api/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/reconcile
+              desc: "control-plane.md §3: api does not import reconcile, apply, driver or compile"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/apply
+              desc: "control-plane.md §3: api does not import reconcile, apply, driver or compile"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/driver
+              desc: "control-plane.md §3: api does not import reconcile, apply, driver or compile"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/compile
+              desc: "control-plane.md §3: api does not import reconcile, apply, driver or compile"
+
+        observe:
+          list-mode: lax
+          files:
+            - "**/internal/observe/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/api
+              desc: "control-plane.md §3: observe does not import api or configstore"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/configstore
+              desc: "control-plane.md §3: observe does not import api or configstore"
+
+        events:
+          list-mode: lax
+          files:
+            - "**/internal/events/*.go"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal/driver
+              desc: "control-plane.md §3: events does not import driver, config or api"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/config
+              desc: "control-plane.md §3: events does not import driver, config or api"
+            - pkg: github.com/songbird-fw/songbird-fw/internal/api
+              desc: "control-plane.md §3: events does not import driver, config or api"
+
+        cli:
+          list-mode: lax
+          files:
+            - "**/internal/cli/*.go"
+          allow:
+            - "github.com/songbird-fw/songbird-fw/internal/api/client$"
+            - "github.com/songbird-fw/songbird-fw/internal/config$"
+            - "github.com/songbird-fw/songbird-fw/internal/validate$"
+            - "github.com/songbird-fw/songbird-fw/internal/diag$"
+            - "github.com/songbird-fw/songbird-fw/internal/errs$"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal
+              desc: "control-plane.md §3: cli imports only api/client, config, validate, diag and errs inside internal"
 
 formatters:
   enable:
