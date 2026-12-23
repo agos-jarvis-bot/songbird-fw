@@ -119,6 +119,14 @@ static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
     if (iip->version != 4 || iip->ihl < 5) {
         return 0;
     }
+    // The error must go to the host that sent the embedded packet. Without this
+    // check, anyone who knows one active Flow can send ICMP errors to any host
+    // behind the firewall (CVE-2019-5598 in pf).
+    __u32 outer_daddr;
+    __builtin_memcpy(&outer_daddr, &pkt->daddr[12], sizeof(outer_daddr));
+    if (iip->saddr != outer_daddr) {
+        return 0;
+    }
     __u32 ihl_bytes = (__u32)iip->ihl * 4;
     if (ihl_bytes > 60) {
         return 0;
@@ -151,7 +159,8 @@ static __noinline int sb_ct_check_icmp_related(struct xdp_md *ctx,
     if (!e || sb_ct_expired(e, now, ikey.proto)) {
         return 0;
     }
-    e->last_seen_ns = now;
+    // Counted on the Flow, but last_seen_ns stays: only packets of the Flow itself
+    // keep it alive.
     e->packets++;
     e->bytes += pkt_len;
     return 1;
