@@ -139,6 +139,21 @@ func TestSuiteS4EgressCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("L1-EGR-046/older-flow-with-the-same-ports-on-another-interface", func(t *testing.T) {
+		// XDP has accepted the new Flow 1 -> 2, which is still pending. ct_main holds
+		// an older one 1 -> 3.
+		b := newEgressBench(t)
+		b.flow(b.dp.objs.CtMain, 17, 50010, 53, 1, 3)
+		packet := eth(ipv4(17, buildUDP(50010, 53, []byte("q"))))
+		if got := b.run(7, packet); got != drop {
+			t.Errorf("before the new Flow: got %d, want drop", got)
+		}
+		b.flow(b.dp.objs.CtPending, 17, 50010, 53, 1, 2)
+		if got := b.run(7, packet); got != pass {
+			t.Errorf("got %d, want pass", got)
+		}
+	})
+
 	// XDP normally asks new Policies before the packet comes here. It does not on a
 	// card where it is missing.
 	for _, c := range []struct {
