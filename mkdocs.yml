@@ -17,6 +17,10 @@ exclude_docs: |
 extra_css:
   - assets/extra.css
 
+extra_javascript:
+  - assets/mermaid-sources.js
+  - assets/diagram-zoom.js
+
 theme:
   name: material
   logo: assets/brand/songbird-mark.svg
