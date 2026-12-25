@@ -294,8 +294,8 @@ class ThisRepository(unittest.TestCase):
         ra = (t.ROOT / t.RA).read_text(encoding="utf-8")
         order = list(t.read_requirements(ra))
         scope = t.release_scope((t.ROOT / t.PLAN).read_text(encoding="utf-8"), order)
-        self.assertEqual(len(scope), 41)
-        self.assertEqual(len([r for r in scope if t.read_requirements(ra)[r].pri == "M"]), 39)
+        self.assertEqual(len(scope), 42)
+        self.assertEqual(len([r for r in scope if t.read_requirements(ra)[r].pri == "M"]), 40)
 
 
 if __name__ == "__main__":
