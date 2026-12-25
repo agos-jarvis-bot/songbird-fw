@@ -214,7 +214,6 @@ static __noinline int sb_icmp_embedded_key(struct xdp_md *ctx,
 }
 
 struct sb_reclass_ctx {
-    __u32 slot;
     __u32 gen_seq;
     __u16 in_if;
     __u16 out_if;
@@ -284,7 +283,7 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
     cin.dport = bpf_ntohs(orig_key->dport);
 
     struct sb_class_result cres;
-    sb_classify_tuple(rc->slot, &cin, &cres);
+    sb_classify_tuple(sb_gen_slot(rc->gen_seq), &cin, &cres);
 
     if (cres.action == SB_ACTION_ACCEPT) {
         cur_entry->policy_gen = rc->gen_seq;
@@ -464,7 +463,7 @@ static __noinline int sb_ct_new(const struct sb_parsed_pkt *pkt,
     cin.dport = bpf_ntohs(pkt->dport);
 
     struct sb_class_result cres;
-    sb_classify_tuple(rc->slot, &cin, &cres);
+    sb_classify_tuple(sb_gen_slot(rc->gen_seq), &cin, &cres);
 
     if (cres.action != SB_ACTION_ACCEPT) {
         sb_inc_drop(cres.drop_reason);
@@ -514,20 +513,12 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
     __u64 now = bpf_ktime_get_ns();
     __u64 pkt_len = (__u64)((long)ctx->data_end - (long)ctx->data);
 
-    __u32 zero = 0;
-    __u32 slot = 0;
-    __u32 gen_seq = 0;
-    struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
-    if (ctl) {
-        slot = ctl->active_gen & 1;
-        gen_seq = ctl->gen_seq;
-    }
+    __u32 gen_seq = sb_gen_seq();
 
     struct ct_key key;
     sb_ct_build_key(pkt, &key);
 
     struct sb_reclass_ctx rc = {
-        .slot = slot,
         .gen_seq = gen_seq,
         .in_if = in_if,
         .out_if = out_if,

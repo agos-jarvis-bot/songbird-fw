@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.13-draft |
+| Version | 3.14-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.14**: the active generation is one number, `gen_seq`; its lowest bit selects the slot (§8).
 - **3.13**: ports used again after a close start a new Flow (§9).
 - **3.12**: source check for new Flows (R-060, §6.3); reason `spoofed-source`, which also replaces `blocklist` for the addresses of the firewall (§6.2).
 - **3.11**: XDP never passes a packet it cannot decide about: unknown Interface or VLAN, no route, broadcast and multicast are dropped (§5, §6); DHCP is exempt from Policies only when it is addressed to the firewall.
@@ -272,7 +273,7 @@ The Service dimension is evaluated on the **translated** port, as written in the
 
 ## 8. Atomic update and applied state
 
-Configuration maps are `ARRAY_OF_MAPS` / `HASH_OF_MAPS` with **two generations**; a global variable `active_gen` selects the one in use. The Dataplane Driver builds the inactive generation, verifies it, then switches `active_gen` with a single write. The program reads `active_gen` once per packet, so it always sees a coherent configuration. Rollback switches back (R-020.6).
+Configuration maps are `ARRAY_OF_MAPS` / `HASH_OF_MAPS` with **two generations**; a global number `gen_seq` names the one in use, and its lowest bit is the slot. The Dataplane Driver builds the inactive generation, verifies it, then increments `gen_seq` with a single write. The program reads `gen_seq` once per packet, so it always sees a coherent configuration. Rollback increments it again, which selects the previous slot (R-020.6).
 
 **Generational** (configuration): RuleSet selection, classifier maps, DNAT candidates, egress addresses, blocklist.
 **Not generational** (state): CT, SNAT reverse table, counters, ring buffer. *(Note: in M2 `local_in_map` is still a plain `ARRAY`; moving it into the GEN scope for atomic `allowAccess` swap is to be evaluated in M3.)*

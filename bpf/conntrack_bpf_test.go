@@ -20,8 +20,18 @@ import (
 	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
 )
 
-func loadCTGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *ctharnessObjects, slot uint32, comp *classify.Compiled) {
+// activateCT loads comp as generation seq and puts it into effect.
+func activateCT(t *testing.T, spec *ebpf.CollectionSpec, objs *ctharnessObjects, seq uint32, comp *classify.Compiled) {
 	t.Helper()
+	loadCTGeneration(t, spec, objs, seq, comp)
+	if err := objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{GenSeq: seq}); err != nil {
+		t.Fatalf("put gen_ctl: %v", err)
+	}
+}
+
+func loadCTGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *ctharnessObjects, seq uint32, comp *classify.Compiled) {
+	t.Helper()
+	slot := genSlot(seq)
 
 	install := func(name string, outer *ebpf.Map, fill func(m *ebpf.Map)) {
 		inner, err := ebpf.NewMap(spec.Maps[name].InnerMap)
@@ -217,10 +227,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compile rsAllow: %v", err)
 	}
-	loadCTGeneration(t, spec, &objs, 0, compAllow)
-	if err := objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 1}); err != nil {
-		t.Fatalf("put gen_ctl: %v", err)
-	}
+	activateCT(t, spec, &objs, 1, compAllow)
 
 	t.Run("L1-CT-001/tcp-fsm-and-promotion-to-ct-main", func(t *testing.T) {
 		syn := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50001, 443, 0x02)))
@@ -457,10 +464,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		_ = readAllRingbufEvents(t, rd)
 
 		// Generation 2: still allows TCP 443 -> next packet passes and updates policy_gen to 2.
-		loadCTGeneration(t, spec, &objs, 1, compAllow)
-		if err := objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 2}); err != nil {
-			t.Fatalf("swap to gen 2: %v", err)
-		}
+		activateCT(t, spec, &objs, 2, compAllow)
 		ack := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCPSeq(50200, 443, tcpACK, 1, 1)))
 		if ret := runCT(t, &objs, 1, 2, ack); ret != xdpPass {
 			t.Fatalf("gen 2 still-allowed flow: got %d, want XDP_PASS", ret)
@@ -483,10 +487,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile rsDeny: %v", err)
 		}
-		loadCTGeneration(t, spec, &objs, 0, compDeny)
-		if err := objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 3}); err != nil {
-			t.Fatalf("swap to gen 3: %v", err)
-		}
+		activateCT(t, spec, &objs, 3, compDeny)
 		if ret := runCT(t, &objs, 1, 2, ack); ret != xdpDrop {
 			t.Fatalf("gen 3 revoked flow: got %d, want XDP_DROP", ret)
 		}
@@ -499,15 +500,13 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 
 		// Half-open TCP flow in ct_pending revoked before SYN-ACK arrives -> dropped with FLOW_END(policy-change).
-		loadCTGeneration(t, spec, &objs, 1, compAllow)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 4})
+		activateCT(t, spec, &objs, 4, compAllow)
 		synHO := buildEth(0x0800, buildIPv4(cli, srv, 6, 5, 0, buildTCP(50201, 443, 0x02)))
 		if ret := runCT(t, &objs, 1, 2, synHO); ret != xdpPass {
 			t.Fatalf("half-open SYN under allow: got %d, want XDP_PASS", ret)
 		}
 		_ = readAllRingbufEvents(t, rd)
-		loadCTGeneration(t, spec, &objs, 0, compDeny)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 5})
+		activateCT(t, spec, &objs, 5, compDeny)
 		synAckHO := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCP(443, 50201, 0x12)))
 		if ret := runCT(t, &objs, 2, 1, synAckHO); ret != xdpDrop {
 			t.Fatalf("half-open SYN-ACK under deny: got %d, want XDP_DROP", ret)
@@ -517,9 +516,8 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("expected half-open FLOW_END(policy-change), got %+v", evs)
 		}
 
-		// Restore allow policy on slot 0 for subsequent subtests.
-		loadCTGeneration(t, spec, &objs, 0, compAllow)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 6})
+		// Restore allow policy for subsequent subtests.
+		activateCT(t, spec, &objs, 6, compAllow)
 	})
 
 	t.Run("L1-CT-004b/icmp-echo-id-distinct-and-related", func(t *testing.T) {
@@ -533,8 +531,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile rsICMP: %v", err)
 		}
-		loadCTGeneration(t, spec, &objs, 1, compICMP)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 7})
+		activateCT(t, spec, &objs, 7, compICMP)
 
 		echo1 := buildEth(0x0800, buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x1111)))
 		echo2 := buildEth(0x0800, buildIPv4(cli, srv, 1, 5, 0, buildICMPEcho(8, 0, 0x2222)))
@@ -560,9 +557,8 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 			t.Fatalf("ICMP error referencing unknown echo id 0x9999: got %d, want XDP_DROP", ret)
 		}
 
-		// Restore allow policy on slot 0 for subsequent subtests.
-		loadCTGeneration(t, spec, &objs, 0, compAllow)
-		_ = objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 8})
+		// Restore allow policy for subsequent subtests.
+		activateCT(t, spec, &objs, 8, compAllow)
 		_ = readAllRingbufEvents(t, rd)
 	})
 

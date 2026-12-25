@@ -33,7 +33,7 @@ func TestWireStructSizes(t *testing.T) {
 		{"songbirdDnatCandVal", unsafe.Sizeof(songbirdDnatCandVal{}), 24},
 		{"songbirdBlocklistKey", unsafe.Sizeof(songbirdBlocklistKey{}), 20},
 		{"songbirdCounterVal", unsafe.Sizeof(songbirdCounterVal{}), 16},
-		{"songbirdGenCtlVal", unsafe.Sizeof(songbirdGenCtlVal{}), 8},
+		{"songbirdGenCtlVal", unsafe.Sizeof(songbirdGenCtlVal{}), 4},
 		{"songbirdGenHeaderVal", unsafe.Sizeof(songbirdGenHeaderVal{}), 40},
 	}
 	for _, tc := range sizes {

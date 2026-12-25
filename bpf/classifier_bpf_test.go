@@ -17,10 +17,11 @@ import (
 
 const classBatchMax = 1024
 
-// loadGeneration populates every GEN inner map for `slot` (0 or 1) from a
+// loadGeneration populates every GEN inner map for generation seq from a
 // compiled policy table and installs them into the outer ARRAY_OF_MAPS.
-func loadGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *classharnessObjects, slot uint32, comp *classify.Compiled) {
+func loadGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *classharnessObjects, seq uint32, comp *classify.Compiled) {
 	t.Helper()
+	slot := genSlot(seq)
 
 	install := func(name string, outer *ebpf.Map, fill func(m *ebpf.Map)) {
 		inner, err := ebpf.NewMap(spec.Maps[name].InnerMap)
@@ -108,9 +109,9 @@ func loadGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *classharnessO
 	})
 }
 
-func setActiveGen(t *testing.T, objs *classharnessObjects, activeGen, genSeq uint32) {
+func setActiveGen(t *testing.T, objs *classharnessObjects, seq uint32) {
 	t.Helper()
-	ctl := classharnessGenCtlVal{ActiveGen: activeGen, GenSeq: genSeq}
+	ctl := classharnessGenCtlVal{GenSeq: seq}
 	if err := objs.GenCtl.Put(uint32(0), ctl); err != nil {
 		t.Fatalf("put gen_ctl: %v", err)
 	}
@@ -227,8 +228,8 @@ func TestSuiteS3Classifier(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile: %v", err)
 		}
-		loadGeneration(t, spec, &objs, 0, comp)
-		setActiveGen(t, &objs, 0, 1)
+		loadGeneration(t, spec, &objs, 1, comp)
+		setActiveGen(t, &objs, 1)
 
 		got := classifyOne(pkt)
 		want := classify.ReferenceClassify(rsDropFirst, pkt)
@@ -250,8 +251,8 @@ func TestSuiteS3Classifier(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile: %v", err)
 		}
-		loadGeneration(t, spec, &objs, 0, comp)
-		setActiveGen(t, &objs, 0, 2)
+		loadGeneration(t, spec, &objs, 2, comp)
+		setActiveGen(t, &objs, 2)
 
 		p443 := classify.Packet{InIf: 1, OutIf: 2, Src: classify.IPv4Mapped(10, 0, 0, 1), Dst: classify.IPv4Mapped(10, 0, 0, 2), Proto: classify.ProtoTCP, Dport: 443}
 		if got := classifyOne(p443); got.Action != classify.ActionAccept || got.RuleIdx != 0 {
@@ -279,8 +280,8 @@ func TestSuiteS3Classifier(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile: %v", err)
 		}
-		loadGeneration(t, spec, &objs, 0, comp)
-		setActiveGen(t, &objs, 0, 3)
+		loadGeneration(t, spec, &objs, 3, comp)
+		setActiveGen(t, &objs, 3)
 
 		direct := classify.Packet{InIf: 1, OutIf: 2, Src: classify.IPv4Mapped(198, 51, 100, 1), Dst: classify.IPv4Mapped(10, 0, 1, 50), Proto: classify.ProtoTCP, Dport: 80}
 		if got := classifyOne(direct); got != classify.ReferenceClassify(rs, direct) || got.Action != classify.ActionDrop || got.RuleIdx != 1 {
@@ -301,20 +302,20 @@ func TestSuiteS3Classifier(t *testing.T) {
 		compA, _ := classify.Compile(rsA)
 		compB, _ := classify.Compile(rsB)
 
-		loadGeneration(t, spec, &objs, 0, compA)
-		setActiveGen(t, &objs, 0, 10)
+		loadGeneration(t, spec, &objs, 10, compA)
+		setActiveGen(t, &objs, 10)
 		if got := classifyOne(pkt); got.Action != classify.ActionAccept {
 			t.Fatalf("before swap: got %+v, want accept", got)
 		}
 
 		// Populate inactive slot 1 while slot 0 remains active.
-		loadGeneration(t, spec, &objs, 1, compB)
+		loadGeneration(t, spec, &objs, 11, compB)
 		if got := classifyOne(pkt); got.Action != classify.ActionAccept {
 			t.Fatalf("while slot 1 staged: got %+v, want still accept", got)
 		}
 
 		// Atomic flip to slot 1.
-		setActiveGen(t, &objs, 1, 11)
+		setActiveGen(t, &objs, 11)
 		if got := classifyOne(pkt); got.Action != classify.ActionDrop || got.DropReason != classify.DropPolicyDrop {
 			t.Fatalf("after swap: got %+v, want drop", got)
 		}
@@ -337,9 +338,9 @@ func TestSuiteS3Classifier(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Compile cfg %d: %v", cfg, err)
 			}
-			slot := uint32(cfg & 1) // #nosec G115 -- 0 or 1
-			loadGeneration(t, spec, &objs, slot, comp)
-			setActiveGen(t, &objs, slot, uint32(100+cfg)) // #nosec G115 -- small loop index
+			seq := uint32(100 + cfg) // #nosec G115 -- small loop index
+			loadGeneration(t, spec, &objs, seq, comp)
+			setActiveGen(t, &objs, seq)
 
 			for b := range batchesPerConfig {
 				for i := range classBatchMax {
@@ -379,9 +380,9 @@ func TestSuiteS3Classifier(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile config %d rules=%d: %v", cfg, nRules, err)
 			}
-			slot := uint32(cfg & 1) // #nosec G115 -- 0 or 1
-			loadGeneration(t, spec, &objs, slot, comp)
-			setActiveGen(t, &objs, slot, uint32(200+cfg)) // #nosec G115 -- small loop index
+			seq := uint32(200 + cfg) // #nosec G115 -- small loop index
+			loadGeneration(t, spec, &objs, seq, comp)
+			setActiveGen(t, &objs, seq)
 
 			for b := range batchesPerConfig {
 				for i := range classBatchMax {

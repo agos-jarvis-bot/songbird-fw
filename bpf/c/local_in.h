@@ -39,12 +39,7 @@ static __noinline int sb_check_local_in(__u16 in_if,
         return XDP_PASS;
     }
 
-    __u32 zero = 0;
-    __u32 gen_seq = 0;
-    struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
-    if (ctl) {
-        gen_seq = ctl->gen_seq;
-    }
+    __u32 gen_seq = sb_gen_seq();
 
     // 2. Strict owner rule (#19): packet must arrive on the Interface that owns daddr.
     if (owner_if != in_if) {

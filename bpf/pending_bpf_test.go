@@ -40,6 +40,7 @@ type ctBench struct {
 	t    *testing.T
 	spec *ebpf.CollectionSpec
 	objs ctharnessObjects
+	comp *classify.Compiled // the policy above
 	rd   *ringbuf.Reader
 }
 
@@ -83,11 +84,15 @@ func newCTBench(t *testing.T) *ctBench {
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
-	loadCTGeneration(t, spec, &b.objs, 0, comp)
-	if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 1}); err != nil {
-		t.Fatalf("put gen_ctl: %v", err)
-	}
+	b.comp = comp
+	b.activate(1, comp)
 	return b
+}
+
+// activate puts comp into effect as generation seq; the bench starts with 1.
+func (b *ctBench) activate(seq uint32, comp *classify.Compiled) {
+	b.t.Helper()
+	activateCT(b.t, b.spec, &b.objs, seq, comp)
 }
 
 // out and in send one packet from the client side and from the server side.
@@ -408,15 +413,10 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 			b := newCTBench(t)
 			c.start(b)
 			// New generation, same Policies: the error still belongs to the Flow.
-			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 2}); err != nil {
-				t.Fatalf("put gen_ctl: %v", err)
-			}
+			b.activate(2, b.comp)
 			b.want(c.name+": ICMP error, still permitted", runCT(t, &b.objs, 2, 1, icmpErr), xdpPass)
 			// The Policy is gone: the error is dropped and the Flow removed (R-054).
-			loadCTGeneration(t, b.spec, &b.objs, 1, deny)
-			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 3}); err != nil {
-				t.Fatalf("put gen_ctl: %v", err)
-			}
+			b.activate(3, deny)
 			b.want(c.name+": ICMP error, no longer permitted", runCT(t, &b.objs, 2, 1, icmpErr), xdpDrop)
 			if n := b.mainEntries() + b.count(b.objs.CtPending); n != 0 {
 				t.Errorf("%s: %d entries left after the Policy was removed", c.name, n)
@@ -546,10 +546,7 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 			b := newCTBench(t)
 			b.establish(50090)
 			_ = readAllRingbufEvents(t, b.rd)
-			loadCTGeneration(t, b.spec, &b.objs, 1, deny)
-			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 2}); err != nil {
-				t.Fatalf("put gen_ctl: %v", err)
-			}
+			b.activate(2, deny)
 			b.want("packet of the "+c.name+" after the policy change", c.send(b), xdpDrop)
 			evs := readAllRingbufEvents(t, b.rd)
 			if len(evs) != 1 || evs[0].Kind != EventKindFlowEnd {

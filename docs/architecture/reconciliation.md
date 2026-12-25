@@ -110,7 +110,7 @@ The API returns only when the reconciliation of its commit has finished (with a 
 
 | Driver | Prepare | Commit | Rollback | Atomic? |
 |---|---|---|---|---|
-| **Dataplane** | Build and verify the inactive generation | Switch `active_gen` (one write) | Switch back | **Yes**, instantaneous |
+| **Dataplane** | Build and verify the inactive generation | Increment `gen_seq` (one write) | Switch back | **Yes**, instantaneous |
 | **Network** (netlink) | Snapshot kernel state; compute the list of operations; check feasibility (parent NIC exists, no conflicts) | Execute operations in dependency order | Execute the inverse operations from the snapshot | No: a short sequence of operations |
 | **DHCP** | Render and check the configuration | Swap configuration, keep leases | Restore the previous configuration | Yes for the service, if the engine supports reload |
 | **DNS** | Render and check the configuration | Swap configuration, flush cache if needed | Restore the previous configuration | Yes for the service, if the engine supports reload |

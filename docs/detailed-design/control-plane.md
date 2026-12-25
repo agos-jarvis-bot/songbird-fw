@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.7-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.8-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
@@ -376,12 +376,12 @@ type FactSource interface {
 }
 ```
 
-The Dataplane Driver does in `Step(PhaseSwitch)` what `components.md` calls *Prepare* and *Commit*: it resolves names to ifindexes (which exist after `PhaseAdd`), fills the inactive generation, runs the self-check of `detailed-design/data-plane.md` §5, writes that slot's `gen_header` (revision and section hash) and flips `active_gen`, incrementing `gen_seq`.
+The Dataplane Driver does in `Step(PhaseSwitch)` what `components.md` calls *Prepare* and *Commit*: it resolves names to ifindexes (which exist after `PhaseAdd`), fills the inactive generation, runs the self-check of `detailed-design/data-plane.md` §5, writes that slot's `gen_header` (revision and section hash) and switches to it by incrementing `gen_seq`.
 
 Its `Undo(PhaseSwitch)`:
 
 - does nothing if the flip did not happen (failure in the self-check: `detailed-design/data-plane.md` §5 step 7);
-- flips back to the previous generation **and increments `gen_seq` again**, so that Flows accepted by the rejected generation are re-classified at their next packet (ADR-0004);
+- flips back to the previous generation by **incrementing `gen_seq` again** (never by restoring the old number), so that Flows accepted by the rejected generation are re-classified at their next packet (ADR-0004);
 - rebuilds the previous section into the inactive slot with the current ifindexes, then flips, when an Interface it references was recreated with a new ifindex.
 
 **Network steps are idempotent** ("ensure" semantics): an existing link, address or route with the requested attributes counts as success (`EEXIST` is not an error), so re-applying after a restart is safe.
@@ -635,6 +635,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | Version | Date | Author | Summary |
 |---|---|---|---|
 | 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | Issue #61: import rules enforced by `depguard` in `.golangci.yml` (§3). |
+| 0.1.8-draft | 2026-12-25 | Hermes (for Agos review) | The Dataplane Driver switches generation with `gen_seq` alone (data-plane DD §5). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |

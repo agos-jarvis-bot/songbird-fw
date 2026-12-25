@@ -47,12 +47,7 @@ static __noinline void sb_drop_pkt_event(__u16 in_if,
     if (!pkt) {
         return;
     }
-    __u32 zero = 0;
-    __u32 gen_seq = 0;
-    struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
-    if (ctl) {
-        gen_seq = ctl->gen_seq;
-    }
+    __u32 gen_seq = sb_gen_seq();
     struct ct_key key = {};
     __builtin_memcpy(key.saddr, pkt->saddr, 16);
     __builtin_memcpy(key.daddr, pkt->daddr, 16);

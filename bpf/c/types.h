@@ -265,9 +265,10 @@ struct counter_val {
     __u64 bytes;                //  8
 };
 
+// The active generation. Its slot in the GEN maps is gen_seq & 1: one number, so a
+// packet cannot combine the slot of one generation with the number of another.
 struct gen_ctl_val {
-    __u32 active_gen;           //  0
-    __u32 gen_seq;              //  4
+    __u32 gen_seq;              //  0
 };
 
 struct gen_header_val {
@@ -316,7 +317,7 @@ _Static_assert(sizeof(struct dnat_cand_key) == 22, "dnat_cand_key must be 22 B")
 _Static_assert(sizeof(struct dnat_cand_val) == 24, "dnat_cand_val must be 24 B");
 _Static_assert(sizeof(struct blocklist_key) == 20, "blocklist_key must be 20 B");
 _Static_assert(sizeof(struct counter_val) == 16, "counter_val must be 16 B");
-_Static_assert(sizeof(struct gen_ctl_val) == 8, "gen_ctl_val must be 8 B");
+_Static_assert(sizeof(struct gen_ctl_val) == 4, "gen_ctl_val must be 4 B");
 _Static_assert(sizeof(struct gen_header_val) == 40, "gen_header_val must be 40 B");
 _Static_assert(sizeof(struct ev_rl_val) == 16, "ev_rl_val must be 16 B");
 _Static_assert(sizeof(struct ct_timeouts_val) == 48, "ct_timeouts_val must be 48 B");
