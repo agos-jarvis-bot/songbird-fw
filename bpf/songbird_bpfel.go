@@ -45,6 +45,8 @@ type songbirdCtEntry struct {
 	DnatId     uint16
 	InIf       uint16
 	Peer       songbirdCtKey
+	TcpAck     uint32
+	FinAck     uint32
 }
 
 type songbirdCtKey struct {

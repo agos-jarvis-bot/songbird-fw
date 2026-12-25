@@ -68,10 +68,13 @@ struct sb_parsed_pkt {
     __u8   tcp_flags;           // 49  raw TCP flags byte
     __u8   icmp_type;           // 50
     __u8   icmp_code;           // 51
-    __u32  pad;                 // 52
+    __u32  tcp_seq;             // 52  host order
+    __u32  tcp_ack;             // 56  host order; valid with the ACK flag
+    __u16  tcp_len;             // 60  bytes of data
+    __u16  pad;                 // 62
 };
 
-_Static_assert(sizeof(struct sb_parsed_pkt) == 56, "sb_parsed_pkt must be 56 B");
+_Static_assert(sizeof(struct sb_parsed_pkt) == 64, "sb_parsed_pkt must be 64 B");
 
 struct sb_vlan_hdr {
     __be16 h_vlan_TCI;
@@ -268,6 +271,11 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->sport = th->source;
         out->dport = th->dest;
         out->tcp_flags = ((__u8 *)th)[13];
+        out->tcp_seq = bpf_ntohl(th->seq);
+        out->tcp_ack = bpf_ntohl(th->ack_seq);
+        __u32 hdrs = ip_hdr_len + tcp_hdr_len;
+        __u32 tot = bpf_ntohs(iph->tot_len);
+        out->tcp_len = tot > hdrs ? tot - hdrs : 0;
     } else if (iph->protocol == IPPROTO_UDP) {
         struct udphdr *uh = l4;
         if ((void *)(uh + 1) > data_end) {

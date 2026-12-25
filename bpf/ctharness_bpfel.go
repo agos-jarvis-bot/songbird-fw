@@ -33,6 +33,8 @@ type ctharnessCtEntry struct {
 	DnatId     uint16
 	InIf       uint16
 	Peer       ctharnessCtKey
+	TcpAck     uint32
+	FinAck     uint32
 }
 
 type ctharnessCtKey struct {

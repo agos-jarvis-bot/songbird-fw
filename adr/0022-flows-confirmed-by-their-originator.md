@@ -53,7 +53,7 @@ We do not add a SYN proxy now. It can be added in front of this table later.
 
 **Negative**
 
-- `ct_pending` takes 26 MB instead of about half of that for the old half-open table (`ct_main`: 200 MB).
+- `ct_pending` takes about 26 MB instead of about half of that for the old half-open table (`ct_main`: 200 MB).
 - Creating a Flow costs one more lookup and one more insertion. Established Flows are not affected.
 
 **What this does not solve**
