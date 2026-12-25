@@ -183,10 +183,10 @@ func TestSuiteS5FailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
-	if err := dp.LoadGeneration(0, comp); err != nil {
+	if err := dp.LoadGeneration(1, comp); err != nil {
 		t.Fatalf("LoadGeneration: %v", err)
 	}
-	if err := dp.SetActiveGen(0, 1); err != nil {
+	if err := dp.SetActiveGen(1); err != nil {
 		t.Fatalf("SetActiveGen: %v", err)
 	}
 	if err := dp.SetLocalInConfig(ifLan, bpf.LocalInConfig{DHCPActive: true}); err != nil {
@@ -304,10 +304,10 @@ func TestSuiteS5FailClosed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile: %v", err)
 		}
-		if err := dp.LoadGeneration(1, anyDst); err != nil {
+		if err := dp.LoadGeneration(2, anyDst); err != nil {
 			t.Fatalf("LoadGeneration: %v", err)
 		}
-		if err := dp.SetActiveGen(1, 2); err != nil {
+		if err := dp.SetActiveGen(2); err != nil {
 			t.Fatalf("SetActiveGen: %v", err)
 		}
 		sendUDP(t, top.ClientNS, netns.ClientIP, 0, netns.ServerIP, 9999, "any")

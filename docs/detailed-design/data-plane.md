@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.12-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.13-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -75,11 +75,11 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`SB_MISC_EVENTS_LOST=0`, `SB_MISC_SNAT_EXHAUSTED=1`, …) | no |
 | `events` | RINGBUF | — | `struct flow_event` | 8 MiB (ADR-0006) | no |
 | `ev_rl` | PERCPU_ARRAY | `__u32 0` | `struct ev_rl_val` (`{__u64 tokens; __u64 last_refill_ns}`, 16 B) | 1 | no |
-| `gen_ctl` | ARRAY | `__u32 0` | `{__u32 active_gen; __u32 gen_seq}` | 1 | no |
+| `gen_ctl` | ARRAY | `__u32 0` | `{__u32 gen_seq}`; the active slot is `gen_seq & 1` (§5) | 1 | no |
 | `gen_header` | ARRAY | `__u32 slot` (0, 1) | `{__u32 gen_seq; __u32 plan_version; __u8 hash[32]}` (40 B, `bpf/c/types.h`; read by the Control Plane after a restart, control-plane DD §5.4) | 2 | no |
 | `tail_calls` | PROG_ARRAY | `__u32 slot` | prog fd | 16 (`MAX_TAIL_CALLS`) | no |
 
-**M2-01 decision (`rulesets` scope):** `rulesets` lives **inside the GEN scope** (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`). `sb_xdp_entry` reads `active_gen` from `gen_ctl` first, so every GEN map (including `rulesets`) swaps atomically with no Apply-time race against in-flight packets. Because `BPF_MAP_TYPE_ARRAY_OF_MAPS` requires a uniform inner-map template per outer map, each GEN map has its own 2-slot `ARRAY_OF_MAPS` (`gen_<name>`).
+**M2-01 decision (`rulesets` scope):** `rulesets` lives **inside the GEN scope** (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`). `sb_xdp_entry` reads `gen_seq` from `gen_ctl` first, so every GEN map (including `rulesets`) swaps atomically with no Apply-time race against in-flight packets. Because `BPF_MAP_TYPE_ARRAY_OF_MAPS` requires a uniform inner-map template per outer map, each GEN map has its own 2-slot `ARRAY_OF_MAPS` (`gen_<name>`).
 
 All GEN maps are sized from [ADR-0006](../../adr/0006-capacity-limits.md); the Validator/Compiler (DM-36) guarantees an Apply never exceeds them:
 - Every `ARRAY`, `PERCPU_ARRAY`, `ARRAY_OF_MAPS` and `PROG_ARRAY` map uses a `__u32` key (kernel requirement).
@@ -173,18 +173,18 @@ volatile const __u64 tmo_icmp_ns      = 30ULL  * 1000000000;
 
 ## 5. Generation swap protocol (R-020.6)
 
-The applied state is the content of the GEN maps plus `gen_ctl.active_gen ∈ {0,1}`. Apply steps, all in the Go compiler/applier:
+The applied state is the content of the GEN maps plus `gen_ctl.gen_seq`, the number of the active generation. Its slot is `gen_seq & 1`. Slot and number are one value on purpose: the kernel replaces a map value while packets run, so with two fields a packet could take the slot of one generation and the number of the other, and a Flow accepted by the old Policies would look accepted by the new ones (R-054). Apply steps, all in the Go compiler/applier:
 
-1. `g_new = 1 - active_gen`. Delete and recreate the inner maps at slot `g_new` of `gen_maps` (fresh, empty — no incremental edits).
+1. The new generation is `gen_seq + 1`, its slot `g_new = (gen_seq + 1) & 1`. Delete `gen_rulesets[g_new]` first and install it last: without it every packet is dropped, so a half-written slot can never decide a packet. The kernel also waits at this point for packets that still read the slot. Delete and recreate the inner maps at slot `g_new` of `gen_maps` (fresh, empty — no incremental edits).
 2. Compile the new Configuration into the `g_new` maps (classifier bitmaps, DNAT candidates, port classes, rule names, blocklist).
 3. **Self-check**: for every RuleSet, walk the effective list and verify `rule_names` and `ruleset_meta.n_rules` agree with the compiled bitmaps (cheap, catches compiler bugs before they touch traffic).
-4. Flip `active_gen = g_new` (single `Map.Update` of 4 bytes; `gen_seq++`).
-5. Programs read `active_gen` once per packet into a local; a packet always sees one complete generation.
+4. Flip: `gen_seq++` (single `Map.Update` of 4 bytes).
+5. Programs read `gen_seq` once per packet into a local and derive the slot from it; a packet always sees one complete generation.
 6. CT entries are **not** swept. Each `ct_entry` carries `policy_gen` (the `gen_seq` that accepted it, ADR-0004). The Applier bumps `gen_seq` in step 4; the next packet in either direction of a Flow whose `policy_gen != gen_ctl.gen_seq` is re-classified (§6). `rule_idx` alone is **not** a valid staleness test: after a reorder the same index resolves to a different Policy and the Flow would silently stay permitted by the wrong rule.
-7. On any failure in steps 2–3: delete slot `g_new` content, leave `active_gen` untouched, report the error. The previous state is provably intact because nothing shared was written.
-8. After a successful flip, the old generation's maps stay allocated until the next Apply (instant rollback = flip back); the *second* next Apply recreates them.
+7. On any failure in steps 2–3: delete slot `g_new` content, leave `gen_seq` untouched, report the error. The previous state is provably intact because nothing shared was written.
+8. After a successful flip, the old generation's maps stay allocated until the next Apply (instant rollback = `gen_seq++` again, which selects the previous slot); the *second* next Apply recreates them.
 
-Crash-resilience: maps and links are pinned under `/sys/fs/bpf/songbird/`; on restart the loader re-opens them and resumes with the pinned `active_gen` (plan exit criterion 5).
+Crash-resilience: maps and links are pinned under `/sys/fs/bpf/songbird/`; on restart the loader re-opens them and resumes with the pinned `gen_seq` (plan exit criterion 5).
 
 ## 6. Conntrack state machine
 
@@ -297,7 +297,7 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 
 | # | Item | Blocks | Resolution |
 |---|---|---|---|
-| 1 | `rulesets` map inside or outside the GEN scope (§2) | M2-01 | Resolved in M2-01 (#106): inside GEN (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`), read after `gen_ctl.active_gen` |
+| 1 | `rulesets` map inside or outside the GEN scope (§2) | M2-01 | Resolved in M2-01 (#106): inside GEN (`gen_rulesets` 2-slot `ARRAY_OF_MAPS`), read after `gen_ctl` |
 | 2 | TCX vs clsact attach | — | Resolved by [ADR-0013](../../adr/0013-minimum-kernel-and-attach-method.md) (see its status); spike 7.1 confirms the kernel |
 | 3 | PPPoE / NIC drivers: does XDP metadata survive to TC on `ppp0` and VLAN? | WAN on FTTH | Resolved (#21): survives on `veth` (native/generic) & 802.1Q VLAN (parent & child); TC ingress uses automatic magic-checked fallback (`ct_main` re-lookup) when `data_meta` is absent (`ppp0` or unsupported NIC drivers) |
 | 4 | Exact `ct_entry` layout (§3 note) | M2-01 | static asserts are the contract |
@@ -321,3 +321,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `sb_xdp_entry` drops what it cannot decide about instead of passing it to the kernel; reasons `unmanaged-interface` and `not-routable` (§10). |
 | 0.1.11-draft | 2026-12-25 | Hermes (for Agos review) | Source check of new Flows (R-060) in `bpf/c/fib.h`; reason `spoofed-source` (§10). |
 | 0.1.12-draft | 2026-12-25 | Hermes (for Agos review) | A SYN of the originator on a `CLOSE` Flow starts a new Flow; a SYN of the other side is dropped (§6). |
+| 0.1.13-draft | 2026-12-25 | Hermes (for Agos review) | `gen_ctl.active_gen` removed: the slot is `gen_seq & 1`, so a packet cannot mix two generations; `gen_rulesets` is cleared first and installed last (§2, §5). |

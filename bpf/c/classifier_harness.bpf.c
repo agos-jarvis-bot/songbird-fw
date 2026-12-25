@@ -82,13 +82,7 @@ int sb_classify_batch(struct xdp_md *ctx) {
         n = SB_CLASS_BATCH_MAX;
     }
 
-    __u32 slot = 0;
-    struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
-    if (ctl) {
-        slot = ctl->active_gen & 1;
-    }
-
-    struct batch_ctx bctx = { .slot = slot };
+    struct batch_ctx bctx = { .slot = sb_gen_slot(sb_gen_seq()) };
     bpf_loop(n, sb_classify_cb, &bctx, 0);
     return XDP_PASS;
 }

@@ -234,10 +234,10 @@ func TestSuiteS5LocalIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("classify.Compile: %v", err)
 	}
-	if err := dp.LoadGeneration(0, comp); err != nil {
+	if err := dp.LoadGeneration(1, comp); err != nil {
 		t.Fatalf("LoadGeneration: %v", err)
 	}
-	if err := dp.SetActiveGen(0, 1); err != nil {
+	if err := dp.SetActiveGen(1); err != nil {
 		t.Fatalf("SetActiveGen: %v", err)
 	}
 

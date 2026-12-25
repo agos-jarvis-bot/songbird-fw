@@ -111,6 +111,19 @@ struct {
     __type(value, struct gen_ctl_val);
 } gen_ctl SEC(".maps");
 
+// Number of the active generation. Read it once per packet and take the slot from
+// that value: a Flow with policy_gen == gen_seq was then always classified by the
+// Policies of gen_seq (ADR-0004), also when they change while the packet is here.
+static __always_inline __u32 sb_gen_seq(void) {
+    __u32 zero = 0;
+    const struct gen_ctl_val *ctl = bpf_map_lookup_elem(&gen_ctl, &zero);
+    return ctl ? *(const volatile __u32 *)&ctl->gen_seq : 0;
+}
+
+static __always_inline __u32 sb_gen_slot(__u32 gen_seq) {
+    return gen_seq & 1;
+}
+
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 2);
@@ -125,7 +138,7 @@ struct {
     __type(value, __u32);
 } tail_calls SEC(".maps");
 
-// ---- GEN maps (2-slot ARRAY_OF_MAPS, swapped atomically via gen_ctl) ----
+// ---- GEN maps (2-slot ARRAY_OF_MAPS, slot = gen_seq & 1) ----
 
 struct rulesets_inner {
     __uint(type, BPF_MAP_TYPE_HASH);

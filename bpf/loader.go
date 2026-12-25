@@ -3,6 +3,7 @@ package bpf
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 
 	"github.com/cilium/ebpf"
@@ -138,9 +139,24 @@ func (d *Dataplane) RegisterLocalIPv4(ip [4]byte, ownerIf uint16) error {
 	return d.objs.LocalAddrs.Put(k, ownerIf)
 }
 
-// LoadGeneration populates every GEN inner map for `slot` (0 or 1) from comp.
-func (d *Dataplane) LoadGeneration(slot uint32, comp *classify.Compiled) error {
-	slot &= 1
+// LoadGeneration writes comp into the slot of generation seq, which must not be the
+// slot in use. SetActiveGen(seq) then puts it into effect.
+//
+// The tables are installed one by one, so the slot is unusable until the last one:
+// without gen_rulesets every packet is dropped. Deleting it also waits for packets
+// that still read the slot from the time it was active.
+func (d *Dataplane) LoadGeneration(seq uint32, comp *classify.Compiled) error {
+	slot := genSlot(seq)
+	var active songbirdGenCtlVal
+	if err := d.objs.GenCtl.Lookup(uint32(0), &active); err != nil {
+		return fmt.Errorf("read gen_ctl: %w", err)
+	}
+	if active.GenSeq != 0 && genSlot(active.GenSeq) == slot {
+		return fmt.Errorf("generation %d would overwrite the active generation %d (same slot %d)", seq, active.GenSeq, slot)
+	}
+	if err := d.objs.GenRulesets.Delete(slot); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+		return fmt.Errorf("clear gen_rulesets[%d]: %w", slot, err)
+	}
 
 	install := func(name string, outer *ebpf.Map, fill func(m *ebpf.Map) error) error {
 		inner, err := ebpf.NewMap(d.spec.Maps[name].InnerMap)
@@ -155,17 +171,6 @@ func (d *Dataplane) LoadGeneration(slot uint32, comp *classify.Compiled) error {
 			return fmt.Errorf("install %s[%d]: %w", name, slot, err)
 		}
 		return nil
-	}
-
-	if err := install("gen_rulesets", d.objs.GenRulesets, func(m *ebpf.Map) error {
-		for pair, id := range comp.RulesetByPair {
-			if err := m.Put(songbirdRulesetKey{InIf: pair[0], OutIf: pair[1]}, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
 	}
 
 	if err := install("gen_lpm_policy", d.objs.GenLpmPolicy, func(m *ebpf.Map) error {
@@ -238,9 +243,20 @@ func (d *Dataplane) LoadGeneration(slot uint32, comp *classify.Compiled) error {
 		return err
 	}
 
-	return install("gen_rule_action", d.objs.GenRuleAction, func(m *ebpf.Map) error {
+	if err := install("gen_rule_action", d.objs.GenRuleAction, func(m *ebpf.Map) error {
 		for rsID, bm := range comp.RuleAction {
 			if err := m.Put(uint32(rsID), songbirdBitmap{W: bm}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	return install("gen_rulesets", d.objs.GenRulesets, func(m *ebpf.Map) error {
+		for pair, id := range comp.RulesetByPair {
+			if err := m.Put(songbirdRulesetKey{InIf: pair[0], OutIf: pair[1]}, id); err != nil {
 				return err
 			}
 		}
@@ -248,12 +264,14 @@ func (d *Dataplane) LoadGeneration(slot uint32, comp *classify.Compiled) error {
 	})
 }
 
-// SetActiveGen atomically switches the active generation slot and sequence number.
-func (d *Dataplane) SetActiveGen(slot, seq uint32) error {
-	return d.objs.GenCtl.Put(uint32(0), songbirdGenCtlVal{
-		ActiveGen: slot & 1,
-		GenSeq:    seq,
-	})
+// genSlot is the slot of generation seq in the GEN maps, as in sb_gen_slot.
+func genSlot(seq uint32) uint32 { return seq & 1 }
+
+// SetActiveGen puts generation seq into effect. seq must never be used twice:
+// Flows are asked again only when their generation differs from the active one.
+// The next generation is seq+1; so is the one that rolls back to the other slot.
+func (d *Dataplane) SetActiveGen(seq uint32) error {
+	return d.objs.GenCtl.Put(uint32(0), songbirdGenCtlVal{GenSeq: seq})
 }
 
 // AttachXDP attaches sb_xdp_entry to ifindex using native XDP with automatic

@@ -78,9 +78,8 @@ type classharnessFragV4Key struct {
 }
 
 type classharnessGenCtlVal struct {
-	_         structs.HostLayout
-	ActiveGen uint32
-	GenSeq    uint32
+	_      structs.HostLayout
+	GenSeq uint32
 }
 
 type classharnessGenHeaderVal struct {
