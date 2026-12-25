@@ -221,6 +221,47 @@ struct sb_reclass_ctx {
     __u32 pending;  // 1: the Flow is in ct_pending, 0: in ct_main
 };
 
+// End a Flow from BPF: FLOW_END with the counters of both directions, then delete
+// both entries. key and e are one of its two directions; orig_in is the Interface
+// of the originator. The event has the tuple of the originator, like FLOW_NEW.
+static __always_inline void sb_ct_end(const struct ct_key *key,
+                                      const struct ct_entry *e,
+                                      __u32 pending,
+                                      __u32 policy_gen,
+                                      __u16 ruleset_id,
+                                      __u16 rule_idx,
+                                      __u16 orig_in,
+                                      __u16 reason) {
+    __u64 packets = e->packets;
+    __u64 bytes = e->bytes;
+    const struct ct_entry *pe = sb_ct_lookup(&e->peer, pending);
+    if (pe) {
+        packets += pe->packets;
+        bytes += pe->bytes;
+    }
+    const struct ct_key *orig_key = (e->flags & SB_CT_F_REPLY) ? &e->peer : key;
+    sb_emit_flow_end(policy_gen, ruleset_id, rule_idx, orig_in, reason, orig_key, packets, bytes);
+    if (pending) {
+        bpf_map_delete_elem(&ct_pending, &e->peer);
+        bpf_map_delete_elem(&ct_pending, key);
+    } else {
+        bpf_map_delete_elem(&ct_main, &e->peer);
+        bpf_map_delete_elem(&ct_main, key);
+    }
+}
+
+// The originator uses the ports of his closed Flow again: end the old Flow, so
+// that the new one gets its own events, counters, timeout and Policy decision.
+static __noinline int sb_ct_end_closed(const struct ct_key *key,
+                                       const struct ct_entry *e,
+                                       __u32 pending) {
+    if (!key || !e) {
+        return 0;
+    }
+    sb_ct_end(key, e, pending, e->policy_gen, e->ruleset_id, e->rule_idx, e->in_if, SB_DROP_NONE);
+    return 0;
+}
+
 // Re-classify an active Flow after a Policy generation change (ADR-0004, R-054).
 // Returns 1 if still accepted (entries updated), 0 if dropped (entries deleted).
 static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
@@ -260,24 +301,9 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
 
     // No longer permitted -> emit FLOW_END(policy-change) with aggregated
     // counters and delete both entries (ADR-0004, R-054, dataplane.md §9).
-    __u64 total_pkts = cur_entry->packets;
-    __u64 total_bytes = cur_entry->bytes;
-    struct ct_entry *pe = sb_ct_lookup(&cur_entry->peer, rc->pending);
-    if (pe) {
-        total_pkts += pe->packets;
-        total_bytes += pe->bytes;
-    }
     sb_inc_drop(SB_DROP_POLICY_CHANGE);
-    sb_emit_flow_end(rc->gen_seq, cres.ruleset_id, cres.rule_idx,
-                     rc->in_if, SB_DROP_POLICY_CHANGE, cur_key,
-                     total_pkts, total_bytes);
-    if (rc->pending) {
-        bpf_map_delete_elem(&ct_pending, &cur_entry->peer);
-        bpf_map_delete_elem(&ct_pending, cur_key);
-    } else {
-        bpf_map_delete_elem(&ct_main, &cur_entry->peer);
-        bpf_map_delete_elem(&ct_main, cur_key);
-    }
+    sb_ct_end(cur_key, cur_entry, rc->pending, rc->gen_seq, cres.ruleset_id, cres.rule_idx,
+              orig_in, SB_DROP_POLICY_CHANGE);
     return 0;
 }
 
@@ -342,7 +368,7 @@ static __always_inline void sb_ct_pending_tcp(struct xdp_md *ctx,
     }
 
     if (p->e.flags & SB_CT_F_REPLY) {
-        // After a RST only a new SYN starts again.
+        // After a RST only a new SYN starts again (sb_ct_end_closed).
         if ((f & (SB_TCP_SYN | SB_TCP_ACK)) == (SB_TCP_SYN | SB_TCP_ACK) && p->e.state != SB_CT_CLOSE) {
             // A server may answer a repeated SYN with another number (SYN
             // cookies), and we do not know which answer reached the client:
@@ -362,15 +388,7 @@ static __always_inline void sb_ct_pending_tcp(struct xdp_md *ctx,
         return;
     }
 
-    if (f & SB_TCP_SYN) {
-        if (p->e.state == SB_CT_CLOSE) {
-            // New attempt on the same ports after a refusal.
-            p->e.state = SB_CT_SYN_SENT;
-            q->e.state = SB_CT_SYN_SENT;
-        }
-        return;
-    }
-    if (p->e.state != SB_CT_SYN_RECV || !(f & SB_TCP_ACK)) {
+    if (p->e.state != SB_CT_SYN_RECV || (f & SB_TCP_SYN) || !(f & SB_TCP_ACK)) {
         return;
     }
     __u32 ack = bpf_ntohl(th->ack_seq);
@@ -527,6 +545,21 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         if (p && sb_ct_owns(&p->e, in_if, now, key.proto, 1)) {
             e = &p->e;
             rc.pending = 1;
+        }
+    }
+    if (e && key.proto == IPPROTO_TCP && e->state == SB_CT_CLOSE &&
+        (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) == SB_TCP_SYN) {
+        // Only the originator may use the ports again. The other side is often the
+        // whole Internet, where anyone can forge a RST and then a SYN (or SYN+FIN,
+        // which opens a connection on some systems).
+        if (e->flags & SB_CT_F_REPLY) {
+            sb_inc_drop(SB_DROP_CT_INVALID);
+            sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, SB_DROP_CT_INVALID, &key);
+            return XDP_DROP;
+        }
+        if (!(pkt->tcp_flags & (SB_TCP_RST | SB_TCP_FIN))) {
+            sb_ct_end_closed(&key, e, rc.pending);
+            e = 0;
         }
     }
     if (e) {
