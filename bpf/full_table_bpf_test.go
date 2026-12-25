@@ -4,10 +4,16 @@ package bpf
 
 import (
 	"errors"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/cilium/ebpf"
+
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
 )
 
 // misc returns counters_misc[idx], summed over the CPUs.
@@ -239,6 +245,21 @@ func TestSuiteS4FullTable(t *testing.T) {
 		}
 	})
 
+	t.Run("L1-CT-079/a-waiting-connection-closes-after-losing-one-half", func(t *testing.T) {
+		b := newCTBench(t)
+		b.fill()
+		b.establish(sport)
+		_, sk := benchKeys(sport)
+		if err := b.objs.CtPending.Delete(sk); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		b.want("FIN of the client", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpFIN|tcpACK, 101, 7001)), xdpPass)
+		b.want("ACK of the server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpACK, 7001, 102)), xdpPass)
+		if c, s := b.waiting(sport); c != finWait || s != est {
+			t.Errorf("client %d, server %d; want FIN_WAIT and ESTABLISHED", c, s)
+		}
+	})
+
 	t.Run("L1-CT-078/half-of-a-waiting-connection-is-restored", func(t *testing.T) {
 		// ct_pending still evicts, one entry at a time.
 		for _, evictClient := range []bool{true, false} {
@@ -262,6 +283,163 @@ func TestSuiteS4FullTable(t *testing.T) {
 			}
 			b.want("client", b.data(sport), xdpPass)
 			b.want("server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpACK, 7001, 101)), xdpPass)
+		}
+	})
+}
+
+// together runs packets at the same time, each on its own CPU. All of them arrive on
+// Interface in and leave through out.
+func (b *ctBench) together(in, out uint16, pkts ...[]byte) {
+	b.t.Helper()
+	if err := b.objs.TestIfs.Put(uint32(0), ctharnessSbTestIfs{InIf: in, OutIf: out}); err != nil {
+		b.t.Fatalf("put test_ifs: %v", err)
+	}
+	var ready, done sync.WaitGroup
+	start := make(chan struct{})
+	for cpu, pkt := range pkts {
+		ready.Add(1)
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			runtime.LockOSThread() // never unlocked: the thread ends with the goroutine
+			var set unix.CPUSet
+			set.Set(cpu % runtime.NumCPU())
+			_ = unix.SchedSetaffinity(0, &set)
+			ready.Done()
+			<-start
+			if ret, err := b.objs.SbCtHarness.Run(&ebpf.RunOptions{Data: pkt}); err != nil || ret != xdpPass {
+				b.t.Errorf("packet on CPU %d: got %d, %v; want pass", cpu, ret, err)
+			}
+		}()
+	}
+	ready.Wait()
+	close(start)
+	done.Wait()
+}
+
+// TestSuiteS4SameFlowOnTwoCPUs sends packets of one Flow on two CPUs at once.
+// Verifies-part: R-045
+func TestSuiteS4SameFlowOnTwoCPUs(t *testing.T) {
+	if runtime.NumCPU() < 2 {
+		t.Skip("needs two CPUs")
+	}
+	const flows = 1000
+
+	t.Run("L1-CT-090/room-for-one-direction-only", func(t *testing.T) {
+		b := newCTBench(t)
+		b.fill()
+		for i := range uint16(flows) {
+			b.establish(53000 + i)
+		}
+		b.makeRoom(1)
+		if err := b.objs.CtMain.Put(ctharnessCtKey{Proto: 99}, ctharnessCtEntry{}); err != nil {
+			t.Fatalf("put: %v", err)
+		}
+		for i := range uint16(flows) {
+			p := buildEth(0x0800, buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(53000+i, 443, tcpACK, 101, 7001)))
+			b.together(1, 2, p, p)
+			ck, sk := benchKeys(53000 + i)
+			var e ctharnessCtEntry
+			client, server := b.objs.CtMain.Lookup(ck, &e) == nil, b.objs.CtMain.Lookup(sk, &e) == nil
+			if client || server {
+				t.Fatalf("connection %d: ct_main has the client %v, the server %v; there is no room for both", i, client, server)
+			}
+			b.waiting(53000 + i)
+		}
+	})
+
+	t.Run("L1-CT-091/repeated-syn-ack-and-ack", func(t *testing.T) {
+		// A Policy from Interface 1 to itself, so that both directions can run at once.
+		b := newCTBench(t)
+		comp, err := classify.Compile([]classify.RuleSet{{ID: 0, InIf: 1, OutIf: 1, Rules: []classify.Rule{{Action: classify.ActionAccept}}}})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		b.fill()
+		b.activate(2, comp)
+		for i := range uint16(flows) {
+			up := func(flags uint8, seq, ack uint32) []byte {
+				return buildEth(0x0800, buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(53000+i, 443, flags, seq, ack)))
+			}
+			synAck := buildEth(0x0800, buildIPv4(benchServer, benchClient, 6, 5, 0, buildTCPSeq(443, 53000+i, tcpSYN|tcpACK, 7000, 101)))
+			b.together(1, 1, up(tcpSYN, 100, 0))
+			b.together(1, 1, synAck)
+			b.together(1, 1, synAck, up(tcpACK, 101, 7001))
+			if c, s := b.waiting(53000 + i); c != CTStateEstablished || s != CTStateEstablished {
+				t.Fatalf("connection %d: client %d, server %d; want both ESTABLISHED", i, c, s)
+			}
+		}
+	})
+}
+
+// TestSuiteS4SamePortsAgain starts a connection while ct_main still holds an older one
+// with the same addresses and ports.
+// Verifies-part: R-045, R-026
+func TestSuiteS4SamePortsAgain(t *testing.T) {
+	const sport = uint16(50600)
+	for _, c := range []struct {
+		name string
+		old  func(t *testing.T, b *ctBench) // changes the older connection
+	}{
+		{"L1-CT-092/only-the-entry-of-the-server-is-left", func(t *testing.T, b *ctBench) {
+			ck, _ := benchKeys(sport)
+			if err := b.objs.CtMain.Delete(ck); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+		}},
+		{"L1-CT-093/expired-but-not-swept", func(t *testing.T, b *ctBench) {
+			ck, sk := benchKeys(sport)
+			for _, k := range []ctharnessCtKey{ck, sk} {
+				var e ctharnessCtEntry
+				if err := b.objs.CtMain.Lookup(k, &e); err != nil {
+					t.Fatalf("lookup: %v", err)
+				}
+				e.State, e.LastSeenNs = CTStateFinWait, 1 // closing: 10 s after boot at the latest
+				if err := b.objs.CtMain.Put(k, e); err != nil {
+					t.Fatalf("put: %v", err)
+				}
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newCTBench(t)
+			b.establish(sport)
+			c.old(t, b)
+			_ = readAllRingbufEvents(t, b.rd)
+			b.want("SYN", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpSYN, 500, 0)), xdpPass)
+			if n := b.mainEntries(); n != 0 {
+				t.Errorf("ct_main holds %d entries of the older connection", n)
+			}
+			evs := readAllRingbufEvents(t, b.rd)
+			if len(evs) != 2 || evs[0].Kind != EventKindFlowEnd || evs[0].InIf != 1 || evs[0].Sport != htons(sport) || evs[1].Kind != EventKindFlowNew {
+				t.Errorf("got %+v, want FLOW_END of the older connection, then FLOW_NEW", evs)
+			}
+			b.want("SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 9000, 501)), xdpPass)
+			b.want("ACK", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 501, 9001)), xdpPass)
+			if c, s := b.states(sport); c != CTStateEstablished || s != CTStateEstablished {
+				t.Errorf("client %d, server %d, want both ESTABLISHED in ct_main", c, s)
+			}
+		})
+	}
+
+	t.Run("L1-CT-094/in-use-on-another-interface", func(t *testing.T) {
+		// Nobody may end a connection by opening one with the same addresses and ports
+		// from another Interface, not even with a Policy.
+		b := newCTBench(t)
+		comp, err := classify.Compile([]classify.RuleSet{
+			{ID: 0, InIf: 1, OutIf: 2, Rules: []classify.Rule{{Action: classify.ActionAccept}}},
+			{ID: 1, InIf: 3, OutIf: 2, Rules: []classify.Rule{{Action: classify.ActionAccept}}},
+		})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		b.activate(2, comp)
+		b.establish(sport)
+		syn := buildEth(0x0800, buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(sport, 443, tcpSYN, 500, 0)))
+		b.want("SYN from Interface 3", runCT(t, &b.objs, 3, 2, syn), xdpPass)
+		b.want("data of the first connection", b.data(sport), xdpPass)
+		if c, s := b.states(sport); c != CTStateEstablished || s != CTStateEstablished {
+			t.Errorf("client %d, server %d, want both ESTABLISHED", c, s)
 		}
 	})
 }

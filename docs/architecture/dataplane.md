@@ -212,7 +212,7 @@ XDP decides, but the kernel forwards (§3). If XDP does not see a packet, or jud
 
 - its Flow is in `ct_main` or `ct_pending`,
 - the active Policies permit the Flow: XDP has normally asked them already; if `policy_gen` is old here, they are asked now (§9), and
-- the Interfaces where the kernel received it and where it leaves are `in_if` and `out_if` of its CT entry.
+- the Interfaces where the kernel received it and where it leaves are `in_if` and `out_if` of its CT entry. Both tables can have a Flow with the same addresses and ports, on different Interfaces; the one that fits counts.
 
 Everything else is dropped with reason `egress-check`. In normal operation this hardly ever happens (only when another CPU deletes the Flow between the two programs), so repeated Events mean that something is wrong with the configuration of the host.
 
@@ -348,7 +348,7 @@ struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
 - **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.
 - **Closing** (TCP): a RST counts only with the exact number its receiver expects, a FIN only when its receiver has acknowledged it (DD §6). Other RST and FIN packets pass, but do not change the timeout.
-- **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. A SYN of the other side is dropped.
+- **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. The same happens to an expired Flow that is not swept yet. A SYN of the other side is dropped.
 - **Flood protection** ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): a new Flow lives in a **separate, smaller map**, `ct_pending`, and moves to `ct_main` when its originator answers the other side (for TCP, with the right acknowledgement number). A flood of spoofed packets evicts only Flows that wait in `ct_pending`. A SYN proxy in XDP can be added later.
 - **Full table** ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md)): `ct_main` never evicts a Flow. A confirmed Flow that finds no room stays in `ct_pending`, works like any other, and moves when there is room.
 - **Policy change** ([ADR-0004](../../adr/0004-active-flows-on-policy-change.md), R-054): at the next packet of a Flow whose `policy_gen` differs from the active generation, the ORIG tuple is re-classified. If it is still accepted, `policy_gen` and `rule_idx` are updated; otherwise the packet is dropped, both entries are deleted and `FLOW_END` is emitted with reason `policy-change`. Local-in Flows are re-checked against the new local-in configuration the same way.
