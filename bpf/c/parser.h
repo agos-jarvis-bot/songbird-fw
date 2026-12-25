@@ -255,7 +255,9 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->flags |= SB_PKT_F_FIRST_FRAG;
     }
 
-    // L4: TCP / UDP / SCTP / ICMP.
+    // L4: TCP / UDP / SCTP / ICMP. A header must fit into the IP packet, not only into
+    // the frame: Ethernet pads short frames, and the padding is not part of the packet.
+    __u32 l4_len = bpf_ntohs(iph->tot_len) - ip_hdr_len;
     if (iph->protocol == IPPROTO_TCP) {
         struct tcphdr *th = l4;
         if ((void *)(th + 1) > data_end) {
@@ -269,7 +271,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
             return SB_PARSE_DROP;
         }
         __u32 tcp_hdr_len = (__u32)th->doff * 4;
-        if (l4 + tcp_hdr_len > data_end) {
+        if (l4 + tcp_hdr_len > data_end || l4_len < tcp_hdr_len) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
@@ -284,7 +286,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->tcp_len = tot > hdrs ? tot - hdrs : 0;
     } else if (iph->protocol == IPPROTO_UDP) {
         struct udphdr *uh = l4;
-        if ((void *)(uh + 1) > data_end) {
+        if ((void *)(uh + 1) > data_end || l4_len < sizeof(*uh)) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
@@ -308,7 +310,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
     } else if (iph->protocol == IPPROTO_SCTP) {
         // Common header (RFC 9260): ports, verification tag, checksum.
         const __be16 *ports = l4;
-        if (l4 + 12 > data_end) {
+        if (l4 + 12 > data_end || l4_len < 12) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
@@ -317,7 +319,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->dport = ports[1];
     } else if (iph->protocol == IPPROTO_ICMP) {
         struct sb_icmp_hdr *ih = l4;
-        if ((void *)(ih + 1) > data_end) {
+        if ((void *)(ih + 1) > data_end || l4_len < sizeof(*ih)) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;

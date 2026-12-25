@@ -243,6 +243,38 @@ func TestSuiteS2Parser(t *testing.T) {
 		}
 	})
 
+	// Ethernet frames have at least 60 bytes. What follows the IP packet is padding: it
+	// must not complete a header that is too short.
+	t.Run("L1-PARSE-012/padding-is-not-a-header", func(t *testing.T) {
+		tcpOptions := append(buildTCP(51234, 443, 0x02), 1, 1, 1, 1)
+		tcpOptions[12] = 6 << 4 // header of 24 bytes
+		for _, c := range []struct {
+			name   string
+			proto  uint8
+			header []byte
+		}{
+			{"TCP", 6, buildTCP(51234, 443, 0x02)},
+			{"TCP with options", 6, tcpOptions},
+			{"UDP", 17, buildUDP(53000, 53, nil)},
+			{"SCTP", 132, append([]byte{0x13, 0x88, 0x13, 0xc4}, make([]byte, 8)...)},
+			{"ICMP", 1, buildICMPEcho(8, 0, 7)},
+		} {
+			for n := range len(c.header) + 1 {
+				frame := buildEth(0x0800, buildIPv4(src, dst, c.proto, 5, 0, c.header[:n]))
+				frame = append(frame, c.header[n:]...)
+				frame = append(frame, make([]byte, max(0, 60-len(frame)))...)
+				act, p := runBoth(t, &prod, &harness, frame)
+				if n == len(c.header) {
+					if act != xdpPass || p.Action != parseActionOK {
+						t.Errorf("%s, whole header: act=%d reason=%d, want accepted", c.name, act, p.DropReason)
+					}
+				} else if act != xdpDrop || p.DropReason != uint16(songbirdDropReasonSB_DROP_MALFORMED) {
+					t.Errorf("%s, %d of %d bytes: act=%d reason=%d, want malformed", c.name, n, len(c.header), act, p.DropReason)
+				}
+			}
+		}
+	})
+
 	t.Run("L1-PARSE-002/vlan-single-and-double-tag", func(t *testing.T) {
 		ipPayload := buildIPv4(src, dst, 6, 5, 0, buildTCP(12345, 80, 0x02))
 		single := buildVLAN(0x8100, 100, 0x0800, ipPayload)
