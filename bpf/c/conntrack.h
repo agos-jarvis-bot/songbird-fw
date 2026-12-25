@@ -222,14 +222,15 @@ struct sb_reclass_ctx {
 };
 
 // End a Flow from BPF: FLOW_END with the counters of both directions, then delete
-// both entries. key and e are one of its two directions.
+// both entries. key and e are one of its two directions; orig_in is the Interface
+// of the originator. The event has the tuple of the originator, like FLOW_NEW.
 static __always_inline void sb_ct_end(const struct ct_key *key,
                                       const struct ct_entry *e,
                                       __u32 pending,
                                       __u32 policy_gen,
                                       __u16 ruleset_id,
                                       __u16 rule_idx,
-                                      __u16 in_if,
+                                      __u16 orig_in,
                                       __u16 reason) {
     __u64 packets = e->packets;
     __u64 bytes = e->bytes;
@@ -238,7 +239,8 @@ static __always_inline void sb_ct_end(const struct ct_key *key,
         packets += pe->packets;
         bytes += pe->bytes;
     }
-    sb_emit_flow_end(policy_gen, ruleset_id, rule_idx, in_if, reason, key, packets, bytes);
+    const struct ct_key *orig_key = (e->flags & SB_CT_F_REPLY) ? &e->peer : key;
+    sb_emit_flow_end(policy_gen, ruleset_id, rule_idx, orig_in, reason, orig_key, packets, bytes);
     if (pending) {
         bpf_map_delete_elem(&ct_pending, &e->peer);
         bpf_map_delete_elem(&ct_pending, key);
@@ -301,7 +303,7 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
     // counters and delete both entries (ADR-0004, R-054, dataplane.md §9).
     sb_inc_drop(SB_DROP_POLICY_CHANGE);
     sb_ct_end(cur_key, cur_entry, rc->pending, rc->gen_seq, cres.ruleset_id, cres.rule_idx,
-              rc->in_if, SB_DROP_POLICY_CHANGE);
+              orig_in, SB_DROP_POLICY_CHANGE);
     return 0;
 }
 
@@ -546,16 +548,19 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         }
     }
     if (e && key.proto == IPPROTO_TCP && e->state == SB_CT_CLOSE &&
-        (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK | SB_TCP_RST | SB_TCP_FIN)) == SB_TCP_SYN) {
+        (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) == SB_TCP_SYN) {
         // Only the originator may use the ports again. The other side is often the
-        // whole Internet, where anyone can forge a RST and then a SYN.
+        // whole Internet, where anyone can forge a RST and then a SYN (or SYN+FIN,
+        // which opens a connection on some systems).
         if (e->flags & SB_CT_F_REPLY) {
             sb_inc_drop(SB_DROP_CT_INVALID);
             sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, SB_DROP_CT_INVALID, &key);
             return XDP_DROP;
         }
-        sb_ct_end_closed(&key, e, rc.pending);
-        e = 0;
+        if (!(pkt->tcp_flags & (SB_TCP_RST | SB_TCP_FIN))) {
+            sb_ct_end_closed(&key, e, rc.pending);
+            e = 0;
+        }
     }
     if (e) {
         if (e->policy_gen != gen_seq && !sb_ct_reclassify(&rc, &key, e)) {

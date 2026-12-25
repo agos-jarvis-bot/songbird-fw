@@ -509,6 +509,9 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		b.establish(50070)
 		b.want("forged RST", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpRST, 1, 0)), xdpPass)
 		b.want("SYN from the side of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpSYN, 1, 0)), xdpDrop)
+		// Some systems also open a connection for SYN+FIN.
+		b.want("SYN+FIN from the side of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpSYN|tcpFIN, 1, 0)), xdpDrop)
+		b.want("SYN+RST from the side of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpSYN|tcpRST, 1, 0)), xdpDrop)
 		b.want("data of the client", b.data(50070), xdpPass)
 		b.want("data of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpACK, 7001, 101)), xdpPass)
 	})
@@ -522,6 +525,44 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 			t.Fatalf("ct_main holds %d entries, want the open connection", n)
 		}
 		b.want("data", b.data(50080), xdpPass)
+	})
+
+	t.Run("L1-CT-035/flow-end-names-the-originator", func(t *testing.T) {
+		// FLOW_END must carry the same tuple as FLOW_NEW, whichever side sends the
+		// packet that ends the Flow. Otherwise the log cannot be matched.
+		deny, err := classify.Compile([]classify.RuleSet{{ID: 0, InIf: 1, OutIf: 2}})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		for _, c := range []struct {
+			name string
+			send func(b *ctBench) uint32
+		}{
+			{"client", func(b *ctBench) uint32 { return b.data(50090) }},
+			{"server", func(b *ctBench) uint32 {
+				return b.in(benchClient, 6, buildTCPSeq(443, 50090, tcpACK, 7001, 101))
+			}},
+		} {
+			b := newCTBench(t)
+			b.establish(50090)
+			_ = readAllRingbufEvents(t, b.rd)
+			loadCTGeneration(t, b.spec, &b.objs, 1, deny)
+			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 2}); err != nil {
+				t.Fatalf("put gen_ctl: %v", err)
+			}
+			b.want("packet of the "+c.name+" after the policy change", c.send(b), xdpDrop)
+			evs := readAllRingbufEvents(t, b.rd)
+			if len(evs) != 1 || evs[0].Kind != EventKindFlowEnd {
+				t.Fatalf("%s: want one FLOW_END, got %+v", c.name, evs)
+			}
+			if ev := evs[0]; ev.InIf != 1 || ev.Sport != htons(50090) || ev.Dport != htons(443) || ev.Packets != 3 {
+				t.Errorf("%s: in_if=%d sport=%d dport=%d packets=%d, want 1, 50090, 443, 3",
+					c.name, ev.InIf, htons(ev.Sport), htons(ev.Dport), ev.Packets)
+			}
+			if n := b.mainEntries(); n != 0 {
+				t.Errorf("%s: %d entries left in ct_main", c.name, n)
+			}
+		}
 	})
 
 	t.Run("L1-CT-020/pending-flows-end-with-an-event", func(t *testing.T) {
