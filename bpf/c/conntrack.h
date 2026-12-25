@@ -350,6 +350,13 @@ static __always_inline __u32 sb_tcp_end(const struct sb_parsed_pkt *pkt) {
     return pkt->tcp_seq + pkt->tcp_len + !!(pkt->tcp_flags & SB_TCP_SYN) + !!(pkt->tcp_flags & SB_TCP_FIN);
 }
 
+// Whether a packet carries the number that conntrack expects. 0 = not known: the
+// other side has not sent an ACK yet, or its entry was evicted and restored. Then
+// nothing matches, and the Flow ends with its timeout.
+static __always_inline int sb_tcp_expected(__u32 number, __u32 expected) {
+    return expected && number == expected;
+}
+
 // RST, FIN and the ACK of a FIN on a Flow in ct_main; e is the entry of the packet.
 // A closed connection expires after seconds of silence instead of an hour, so a
 // stranger must not be able to close it with a guessed packet:
@@ -368,7 +375,7 @@ static __noinline int sb_ct_tcp_close(const struct sb_parsed_pkt *pkt, struct ct
     }
     __u8 f = pkt->tcp_flags;
     if (f & SB_TCP_RST) {
-        if (pkt->tcp_seq == pe->tcp_ack) {
+        if (sb_tcp_expected(pkt->tcp_seq, pe->tcp_ack)) {
             e->state = SB_CT_CLOSE;
             pe->state = SB_CT_CLOSE;
         }
@@ -377,7 +384,7 @@ static __noinline int sb_ct_tcp_close(const struct sb_parsed_pkt *pkt, struct ct
     if (f & SB_TCP_FIN) {
         pe->fin_ack = sb_tcp_end(pkt);
     }
-    if ((f & SB_TCP_ACK) && e->fin_ack && pkt->tcp_ack == e->fin_ack && e->state != SB_CT_CLOSE) {
+    if ((f & SB_TCP_ACK) && sb_tcp_expected(pkt->tcp_ack, e->fin_ack) && e->state != SB_CT_CLOSE) {
         e->fin_ack = 0;
         pe->state = SB_CT_FIN_WAIT;
         if (e->state == SB_CT_FIN_WAIT) {
@@ -397,7 +404,8 @@ static __always_inline void sb_ct_pending_tcp(const struct sb_parsed_pkt *pkt,
     __u8 f = pkt->tcp_flags;
     if (f & SB_TCP_RST) {
         // A refusal has no number of its own, but acknowledges the SYN.
-        if (pkt->tcp_seq == q->e.tcp_ack || ((f & SB_TCP_ACK) && pkt->tcp_ack == q->e.tcp_ack)) {
+        if (sb_tcp_expected(pkt->tcp_seq, q->e.tcp_ack) ||
+            ((f & SB_TCP_ACK) && sb_tcp_expected(pkt->tcp_ack, q->e.tcp_ack))) {
             p->e.state = SB_CT_CLOSE;
             q->e.state = SB_CT_CLOSE;
         }
@@ -618,7 +626,7 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
 
         if (key.proto == IPPROTO_TCP) {
             __u8 f = pkt->tcp_flags;
-            if ((f & (SB_TCP_RST | SB_TCP_FIN)) || (e->fin_ack && pkt->tcp_ack == e->fin_ack)) {
+            if ((f & (SB_TCP_RST | SB_TCP_FIN)) || sb_tcp_expected(pkt->tcp_ack, e->fin_ack)) {
                 sb_ct_tcp_close(pkt, e);
             }
             if ((f & (SB_TCP_ACK | SB_TCP_RST)) == SB_TCP_ACK && e->tcp_ack != pkt->tcp_ack) {
