@@ -54,6 +54,7 @@ func TestWireStructSizes(t *testing.T) {
 		{"ct_entry.PolicyGen", unsafe.Offsetof(songbirdCtEntry{}.PolicyGen), 24},
 		{"ct_entry.RuleIdx", unsafe.Offsetof(songbirdCtEntry{}.RuleIdx), 28},
 		{"ct_entry.NatAddr", unsafe.Offsetof(songbirdCtEntry{}.NatAddr), 32},
+		{"ct_entry.InIf", unsafe.Offsetof(songbirdCtEntry{}.InIf), 54},
 		{"ct_entry.Peer", unsafe.Offsetof(songbirdCtEntry{}.Peer), 56},
 		{"ct_pending_entry.SrvIsn", unsafe.Offsetof(songbirdCtPendingEntry{}.SrvIsn), 96},
 		{"flow_event.PolicyGen", unsafe.Offsetof(songbirdFlowEvent{}.PolicyGen), 8},

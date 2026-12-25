@@ -31,7 +31,7 @@ type ctharnessCtEntry struct {
 	State      uint8
 	Flags      uint8
 	DnatId     uint16
-	Pad        [2]uint8
+	InIf       uint16
 	Peer       ctharnessCtKey
 }
 
@@ -46,10 +46,10 @@ type ctharnessCtKey struct {
 }
 
 type ctharnessCtPendingEntry struct {
-	_      structs.HostLayout
-	E      ctharnessCtEntry
-	SrvIsn uint32
-	Pad    uint32
+	_          structs.HostLayout
+	E          ctharnessCtEntry
+	SrvIsn     uint32
+	SrvIsnLast uint32
 }
 
 type ctharnessCtTimeoutsVal struct {

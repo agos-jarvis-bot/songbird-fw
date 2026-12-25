@@ -101,6 +101,13 @@ func (b *ctBench) in(dst [4]byte, proto uint8, l4 []byte) uint32 {
 	return runCT(b.t, &b.objs, 2, 1, buildEth(0x0800, buildIPv4(benchServer, dst, proto, 5, 0, l4)))
 }
 
+// wrongSide sends a packet with the address of the server that arrives on the
+// interface of the clients.
+func (b *ctBench) wrongSide(dst [4]byte, proto uint8, l4 []byte) uint32 {
+	b.t.Helper()
+	return runCT(b.t, &b.objs, 1, 1, buildEth(0x0800, buildIPv4(benchServer, dst, proto, 5, 0, l4)))
+}
+
 func (b *ctBench) want(what string, got, want uint32) {
 	b.t.Helper()
 	if got != want {
@@ -168,6 +175,18 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		{"L1-CT-013/flood-of-answered-udp", func(b *ctBench, src [4]byte, sport uint16) {
 			b.want("query", b.out(src, 17, buildUDP(sport, 53, []byte("q"))), xdpPass)
 			b.want("answer", b.in(src, 17, buildUDP(53, sport, []byte("a"))), xdpPass)
+		}},
+		{"L1-CT-022/flood-with-a-forged-server", func(b *ctBench, src [4]byte, sport uint16) {
+			// The attacker also sends the answer of the server, so he knows its
+			// sequence number. It arrives on his interface, not on the server's.
+			b.want("SYN", b.out(src, 6, buildTCPSeq(sport, 443, tcpSYN, 1, 0)), xdpPass)
+			b.wrongSide(src, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 5000, 2))
+			b.out(src, 6, buildTCPSeq(sport, 443, tcpACK, 2, 5001))
+		}},
+		{"L1-CT-023/flood-with-a-forged-udp-server", func(b *ctBench, src [4]byte, sport uint16) {
+			b.want("query", b.out(src, 17, buildUDP(sport, 53, []byte("q"))), xdpPass)
+			b.wrongSide(src, 17, buildUDP(53, sport, []byte("a")))
+			b.out(src, 17, buildUDP(sport, 53, []byte("q")))
 		}},
 	}
 	for _, f := range floods {
@@ -321,6 +340,87 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		}
 		if err := b.objs.CtMain.Lookup(server, &se); err != nil || se.Flags&CTFlagReply == 0 || se.Peer != client {
 			t.Fatalf("server direction: err=%v flags=%#x peer=%+v", err, se.Flags, se.Peer)
+		}
+	})
+
+	t.Run("L1-CT-024/packets-from-the-wrong-side-do-not-touch-a-flow", func(t *testing.T) {
+		b := newCTBench(t)
+		b.establish(50010)
+		b.want("RST from the wrong side", b.wrongSide(benchClient, 6, buildTCPSeq(443, 50010, tcpRST, 7001, 0)), xdpDrop)
+		var e ctharnessCtEntry
+		k := ctharnessCtKey{
+			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+			Sport: htons(50010), Dport: htons(443), Proto: 6,
+		}
+		if err := b.objs.CtMain.Lookup(k, &e); err != nil || e.State != CTStateEstablished {
+			t.Fatalf("err=%v state=%d, want the connection still ESTABLISHED", err, e.State)
+		}
+		b.want("data of the server", b.in(benchClient, 6, buildTCPSeq(443, 50010, tcpACK, 7001, 101)), xdpPass)
+	})
+
+	t.Run("L1-CT-025/either-syn-ack-can-be-confirmed", func(t *testing.T) {
+		// With SYN cookies a server may answer a repeated SYN with a new number.
+		// The client may have received the first answer or only the second.
+		for i, ack := range []uint32{7001, 9001} {
+			b := newCTBench(t)
+			sport := uint16(50020 + i) // #nosec G115 -- small test index
+			b.want("SYN", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpSYN, 100, 0)), xdpPass)
+			b.want("first SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 7000, 101)), xdpPass)
+			b.want("second SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 9000, 101)), xdpPass)
+			b.want("ACK", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 101, ack)), xdpPass)
+			if n := b.mainEntries(); n != 2 {
+				t.Errorf("ACK %d: ct_main holds %d entries, want 2", ack, n)
+			}
+		}
+	})
+
+	t.Run("L1-CT-026/only-a-new-syn-restarts-a-refused-connection", func(t *testing.T) {
+		b := newCTBench(t)
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50030, 443, tcpSYN, 100, 0)), xdpPass)
+		b.want("RST", b.in(benchClient, 6, buildTCPSeq(443, 50030, tcpRST|tcpACK, 0, 101)), xdpPass)
+		b.in(benchClient, 6, buildTCPSeq(443, 50030, tcpSYN|tcpACK, 7000, 101))
+		b.out(benchClient, 6, buildTCPSeq(50030, 443, tcpACK, 101, 7001))
+		if n := b.mainEntries(); n != 0 {
+			t.Fatalf("ct_main holds %d entries of a refused connection", n)
+		}
+		b.establish(50030)
+		if n := b.mainEntries(); n != 2 {
+			t.Fatalf("ct_main holds %d entries after the new connection, want 2", n)
+		}
+	})
+
+	t.Run("L1-CT-027/icmp-errors-follow-a-policy-change", func(t *testing.T) {
+		deny, err := classify.Compile([]classify.RuleSet{{ID: 0, InIf: 1, OutIf: 2}})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		inner := buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(50040, 443, tcpSYN, 100, 0))
+		icmpErr := buildICMPError(benchRouter, benchClient, 3, 4, inner)
+		for _, c := range []struct {
+			name  string
+			start func(b *ctBench)
+		}{
+			{"established", func(b *ctBench) { b.establish(50040) }},
+			{"pending", func(b *ctBench) {
+				b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50040, 443, tcpSYN, 100, 0)), xdpPass)
+			}},
+		} {
+			b := newCTBench(t)
+			c.start(b)
+			// New generation, same Policies: the error still belongs to the Flow.
+			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 0, GenSeq: 2}); err != nil {
+				t.Fatalf("put gen_ctl: %v", err)
+			}
+			b.want(c.name+": ICMP error, still permitted", runCT(t, &b.objs, 2, 1, icmpErr), xdpPass)
+			// The Policy is gone: the error is dropped and the Flow removed (R-054).
+			loadCTGeneration(t, b.spec, &b.objs, 1, deny)
+			if err := b.objs.GenCtl.Put(uint32(0), ctharnessGenCtlVal{ActiveGen: 1, GenSeq: 3}); err != nil {
+				t.Fatalf("put gen_ctl: %v", err)
+			}
+			b.want(c.name+": ICMP error, no longer permitted", runCT(t, &b.objs, 2, 1, icmpErr), xdpDrop)
+			if n := b.mainEntries() + b.count(b.objs.CtPending); n != 0 {
+				t.Errorf("%s: %d entries left after the Policy was removed", c.name, n)
+			}
 		}
 	})
 

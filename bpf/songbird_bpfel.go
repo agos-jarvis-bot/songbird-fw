@@ -43,7 +43,7 @@ type songbirdCtEntry struct {
 	State      uint8
 	Flags      uint8
 	DnatId     uint16
-	Pad        [2]uint8
+	InIf       uint16
 	Peer       songbirdCtKey
 }
 
@@ -58,10 +58,10 @@ type songbirdCtKey struct {
 }
 
 type songbirdCtPendingEntry struct {
-	_      structs.HostLayout
-	E      songbirdCtEntry
-	SrvIsn uint32
-	Pad    uint32
+	_          structs.HostLayout
+	E          songbirdCtEntry
+	SrvIsn     uint32
+	SrvIsnLast uint32
 }
 
 type songbirdCtTimeoutsVal struct {

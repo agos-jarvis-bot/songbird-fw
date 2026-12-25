@@ -142,15 +142,15 @@ struct ct_entry {
     __u8          state;        // 50
     __u8          flags;        // 51
     __u16         dnat_id;      // 52
-    __u8          pad[2];       // 54
+    __u16         in_if;        // 54  logical Interface the packets of this direction arrive on
     struct ct_key peer;         // 56
 };
 
 // Entry of ct_pending (104 B): a Flow its originator has not confirmed yet (ADR-0022).
 struct ct_pending_entry {
     struct ct_entry e;          //  0  same layout and meaning as in ct_main
-    __u32           srv_isn;    // 96  TCP, state SYN_RECV: sequence number of the SYN-ACK (host order)
-    __u32           pad;        // 100
+    __u32           srv_isn;    // 96  TCP, state SYN_RECV: sequence number of the first SYN-ACK (host order)
+    __u32           srv_isn_last; // 100 the same for the latest SYN-ACK
 };
 
 // Ring-buffer flow event record (80 B, R-026, no implicit padding).
@@ -288,6 +288,7 @@ _Static_assert(sizeof(struct ct_entry) == 96, "ct_entry must be 96 B");
 _Static_assert(offsetof(struct ct_entry, policy_gen) == 24, "ct_entry.policy_gen offset");
 _Static_assert(offsetof(struct ct_entry, rule_idx) == 28, "ct_entry.rule_idx offset");
 _Static_assert(offsetof(struct ct_entry, nat_addr) == 32, "ct_entry.nat_addr offset");
+_Static_assert(offsetof(struct ct_entry, in_if) == 54, "ct_entry.in_if offset");
 _Static_assert(offsetof(struct ct_entry, peer) == 56, "ct_entry.peer offset");
 _Static_assert(sizeof(struct ct_pending_entry) == 104, "ct_pending_entry must be 104 B");
 _Static_assert(offsetof(struct ct_pending_entry, srv_isn) == 96, "ct_pending_entry.srv_isn offset");
