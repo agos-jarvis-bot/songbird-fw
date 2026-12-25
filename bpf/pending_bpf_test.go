@@ -290,7 +290,7 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 			{"IP options", plain, 8, 7000, 7001, tcpACK, CTStateEstablished},
 			{"sequence number wraps", plain, 5, 0xffffffff, 0, tcpACK, CTStateEstablished},
 			{"Fast Open data already acknowledged", plain, 5, 7000, 7001 + 14600, tcpACK, CTStateEstablished},
-			{"client closes with the ACK", plain, 5, 7000, 7001, tcpACK | tcpFIN, CTStateFinWait},
+			{"client closes with the ACK, not confirmed yet", plain, 5, 7000, 7001, tcpACK | tcpFIN, CTStateEstablished},
 		}
 		for i, c := range cases {
 			b := newCTBench(t)
@@ -462,10 +462,11 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		packets uint64 // of the first Flow, both directions
 		end     func(b *ctBench, sport uint16)
 	}{
-		{"L1-CT-030/ports-used-again-after-a-normal-close", 5, func(b *ctBench, sport uint16) {
+		{"L1-CT-030/ports-used-again-after-a-normal-close", 6, func(b *ctBench, sport uint16) {
 			b.establish(sport)
 			b.want("FIN of the client", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpFIN|tcpACK, 101, 7001)), xdpPass)
 			b.want("FIN of the server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpFIN|tcpACK, 7001, 102)), xdpPass)
+			b.want("last ACK of the client", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 102, 7002)), xdpPass)
 		}},
 		{"L1-CT-031/ports-used-again-after-a-reset", 4, func(b *ctBench, sport uint16) {
 			b.establish(sport)

@@ -30,7 +30,10 @@ type parseharnessSbParsedPkt struct {
 	TcpFlags       uint8
 	IcmpType       uint8
 	IcmpCode       uint8
-	Pad            uint32
+	TcpSeq         uint32
+	TcpAck         uint32
+	TcpLen         uint16
+	Pad            uint16
 }
 
 // Names of all BPF objects in the ELF.

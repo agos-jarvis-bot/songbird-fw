@@ -295,7 +295,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		}
 
 		// Server-side RST transitions BOTH entries to CLOSE.
-		rst := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCP(443, 50001, 0x04)))
+		rst := buildEth(0x0800, buildIPv4(srv, cli, 6, 5, 0, buildTCPSeq(443, 50001, tcpRST, 1, 0)))
 		if ret := runCT(t, &objs, 2, 1, rst); ret != xdpPass {
 			t.Fatalf("RST: got %d, want XDP_PASS", ret)
 		}

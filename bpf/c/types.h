@@ -132,7 +132,7 @@ struct ct_key {
     __u8   pad[3];              // 37
 };
 
-// Conntrack entry (96 B, no implicit padding).
+// Conntrack entry (104 B, no implicit padding).
 struct ct_entry {
     __u64         last_seen_ns; //  0
     __u64         packets;      //  8
@@ -147,13 +147,19 @@ struct ct_entry {
     __u16         dnat_id;      // 52
     __u16         in_if;        // 54  logical Interface the packets of this direction arrive on
     struct ct_key peer;         // 56
+    // TCP only. Which packets of the other direction may end the connection:
+    __u32         tcp_ack;      // 96  a RST must carry this: the last ACK number sent in this
+                                //     direction, or the end of its SYN before the first ACK;
+                                //     0 = not known, no RST counts
+    __u32         fin_ack;      // 100 an ACK of this direction with this number confirms the FIN
+                                //     of the other one; 0 = no FIN seen
 };
 
-// Entry of ct_pending (104 B): a Flow its originator has not confirmed yet (ADR-0022).
+// Entry of ct_pending (112 B): a Flow its originator has not confirmed yet (ADR-0022).
 struct ct_pending_entry {
     struct ct_entry e;          //  0  same layout and meaning as in ct_main
-    __u32           srv_isn;    // 96  TCP, state SYN_RECV: sequence number of the first SYN-ACK (host order)
-    __u32           srv_isn_last; // 100 the same for the latest SYN-ACK
+    __u32           srv_isn;    // 104 TCP, state SYN_RECV: sequence number of the first SYN-ACK (host order)
+    __u32           srv_isn_last; // 108 the same for the latest SYN-ACK
 };
 
 // Ring-buffer flow event record (80 B, R-026, no implicit padding).
@@ -288,14 +294,15 @@ _Static_assert(sizeof(struct ct_key) == 40, "ct_key must be 40 B");
 _Static_assert(offsetof(struct ct_key, sport) == 32, "ct_key.sport offset");
 _Static_assert(offsetof(struct ct_key, proto) == 36, "ct_key.proto offset");
 
-_Static_assert(sizeof(struct ct_entry) == 96, "ct_entry must be 96 B");
+_Static_assert(sizeof(struct ct_entry) == 104, "ct_entry must be 104 B");
 _Static_assert(offsetof(struct ct_entry, policy_gen) == 24, "ct_entry.policy_gen offset");
 _Static_assert(offsetof(struct ct_entry, rule_idx) == 28, "ct_entry.rule_idx offset");
 _Static_assert(offsetof(struct ct_entry, nat_addr) == 32, "ct_entry.nat_addr offset");
 _Static_assert(offsetof(struct ct_entry, in_if) == 54, "ct_entry.in_if offset");
 _Static_assert(offsetof(struct ct_entry, peer) == 56, "ct_entry.peer offset");
-_Static_assert(sizeof(struct ct_pending_entry) == 104, "ct_pending_entry must be 104 B");
-_Static_assert(offsetof(struct ct_pending_entry, srv_isn) == 96, "ct_pending_entry.srv_isn offset");
+_Static_assert(offsetof(struct ct_entry, tcp_ack) == 96, "ct_entry.tcp_ack offset");
+_Static_assert(sizeof(struct ct_pending_entry) == 112, "ct_pending_entry must be 112 B");
+_Static_assert(offsetof(struct ct_pending_entry, srv_isn) == 104, "ct_pending_entry.srv_isn offset");
 
 _Static_assert(sizeof(struct flow_event) == 80, "flow_event must be 80 B");
 _Static_assert(offsetof(struct flow_event, policy_gen) == 8, "flow_event.policy_gen offset");
