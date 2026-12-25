@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.13-draft |
+| **Version** | 0.2.14-draft |
 | **Status** | Draft for team decision |
 | **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
@@ -48,7 +48,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 
 **Principle**: 0.1 proves the two riskiest bets at once — (1) that the eBPF classifier + own conntrack design in `dataplane.md` works, and (2) that "YAML → validate → compile → atomic apply" is a sound control-plane model. Everything that does not serve those two proofs is deferred, *including Must requirements*.
 
-#### In scope (42 requirements: 40 Must, 2 Should)
+#### In scope (43 requirements: 40 Must, 3 Should)
 
 | Area | IDs | Notes |
 |---|---|---|
@@ -58,7 +58,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 | Stateful | **R-045, R-045.1, R-045.2** | Accepted in RA 2.0.6. A stateless firewall proves nothing. |
 | Default deny & events | R-033, R-026, R-026.1 | Events to a local JSON-lines file; no UI. |
 | Configuration | R-020, R-020.1, R-020.2, R-020.3, R-020.4, R-020.6, R-020.7 | Import/export/validate/atomic apply; export writes one object per file. R-020.5 (secret encryption) deferred: 0.1 has no secrets. |
-| Tooling | R-052 | `songbird validate` CLI (Must since RA 2.0.6). |
+| Tooling | R-052, R-061 | `songbird validate` CLI (Must since RA 2.0.6). `songbird explain`: which Policy decides about a packet, from the YAML alone (RA 2.0.9). |
 | Fragments | R-053 | Default drop of non-initial fragments; trivial once the parser exists. |
 | Anti-spoofing | R-060 | A new Flow is accepted only from the Interface its source is behind. Added in RA 2.0.8. |
 | Management access | R-056 | ICMP echo and SSH per Interface (HTTPS management comes with the UI). Decided in issue #41: `ssh` is active in `allowAccess` from 0.1. |
@@ -313,3 +313,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.11-draft | 2026-12-22 | Agos (post-M2 audit) | Open decision #8 (`#41`, SSH management access in 0.1) moved to Resolved (PR #119). |
 | 0.2.12-draft | 2026-12-22 | Hermes (post-audit cleanup) | Fixed M0–M5 effort sum in §3 (`66–88 pd` → `67–89 pd`). |
 | 0.2.13-draft | 2026-12-25 | Hermes (for Agos review) | R-060 (anti-spoofing) added to the 0.1 scope (§2.2). |
+| 0.2.14-draft | 2026-12-25 | Hermes (for Agos review) | R-061 (`songbird explain`) added to the 0.1 scope (§2.2). |

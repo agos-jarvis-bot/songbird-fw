@@ -143,7 +143,7 @@ Informal contracts. Signatures belong to the Detailed Design.
 
 These rules are what makes the component view checkable. They should be enforced in CI (e.g. Go `internal` packages and an import linter).
 
-1. Web UI and CLI depend only on the REST API. The single exception is `songbird validate`, which links the Validator directly so it runs without an appliance. In 0.1, before the REST API exists, the CLI reaches the same routes through the local Unix socket (ADR-0020).
+1. Web UI and CLI depend only on the REST API. The exceptions are the commands that need no appliance: `songbird validate` and `fmt` link the Validator, and `explain` also the Compiler. In 0.1, before the REST API exists, the CLI reaches the same routes through the local Unix socket (ADR-0020).
 2. The API Server never calls drivers, services or the Data Plane. It **writes** through the Config Manager and **reads** status through the Observer.
 3. Validator and Compiler are pure: no I/O, no clock, no global state.
 4. Only the Applier calls `Driver.Commit`. Only the Reconciler calls the Applier.
@@ -230,6 +230,7 @@ Every requirement has exactly one **responsible** component, which carries the v
 | R-036, R-036.1 | Dataplane Driver | Data Plane |
 | R-040, R-041, R-042 | Web UI | API Server, GitOps Sync |
 | R-052 (`songbird validate`) | CLI | Validator |
+| R-061 (`songbird explain`) | CLI | Validator, Compiler |
 
 ### Future components
 

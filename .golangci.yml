@@ -160,9 +160,31 @@ linters:
             - "github.com/songbird-fw/songbird-fw/internal/validate$"
             - "github.com/songbird-fw/songbird-fw/internal/diag$"
             - "github.com/songbird-fw/songbird-fw/internal/errs$"
+            - "github.com/songbird-fw/songbird-fw/internal/config/v1alpha1$"
+            - "github.com/songbird-fw/songbird-fw/internal/compile$"
+            - "github.com/songbird-fw/songbird-fw/internal/policy$"
           deny:
             - pkg: github.com/songbird-fw/songbird-fw/internal
-              desc: "control-plane.md §3: cli imports only api/client, config, validate, diag and errs inside internal"
+              desc: "control-plane.md §3: cli imports only api/client, config, validate, compile, policy, diag and errs inside internal"
+
+        policy:
+          list-mode: lax
+          files:
+            - "**/internal/policy/*.go"
+            - "!**/internal/policy/*_test.go"
+          allow:
+            - "net/netip$"
+            - "github.com/songbird-fw/songbird-fw/internal/config$"
+            - "github.com/songbird-fw/songbird-fw/internal/config/v1alpha1$"
+            - "github.com/songbird-fw/songbird-fw/internal/diag$"
+            - "github.com/songbird-fw/songbird-fw/internal/compile$"
+          deny:
+            - pkg: github.com/songbird-fw/songbird-fw/internal
+              desc: "control-plane.md §3: policy imports only config, diag and compile inside internal"
+            - pkg: os$
+              desc: "control-plane.md §3: policy does no I/O"
+            - pkg: net$
+              desc: "control-plane.md §3: policy does no I/O"
 
 formatters:
   enable:
