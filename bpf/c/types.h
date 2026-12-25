@@ -62,6 +62,7 @@ enum drop_reason {
     SB_DROP_UNMANAGED_INTERFACE = 14,
     SB_DROP_NOT_ROUTABLE        = 15,
     SB_DROP_SPOOFED_SOURCE      = 16,
+    SB_DROP_EGRESS_CHECK        = 17,
 };
 
 // Conntrack states (detailed-design/data-plane.md §6).

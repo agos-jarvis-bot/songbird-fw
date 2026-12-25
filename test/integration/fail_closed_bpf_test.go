@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 
 	"github.com/songbird-fw/songbird-fw/bpf"
@@ -198,9 +197,9 @@ func TestSuiteS5FailClosed(t *testing.T) {
 
 	top.WithNS(t, top.FWNS, func() {
 		for _, idx := range []int{idxLan, idxWan} {
-			var l link.Link
-			if l, err = dp.AttachXDP(idx); err != nil {
-				t.Fatalf("AttachXDP(%d): %v", idx, err)
+			var l *bpf.Attachment
+			if l, err = dp.Attach(idx); err != nil {
+				t.Fatalf("Attach(%d): %v", idx, err)
 			}
 			t.Cleanup(func() { _ = l.Close() })
 		}

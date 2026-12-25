@@ -142,6 +142,27 @@ static __always_inline __u32 sb_l4_off(const struct sb_parsed_pkt *pkt) {
     return off + (__u32)pkt->ihl * 4;
 }
 
+// Tuple of an IPv4 header and the first 8 bytes behind it, as in sb_parse_xdp.
+static __always_inline void sb_ct_tuple_key(const struct iphdr *ip, const void *l4, struct ct_key *key) {
+    __builtin_memset(key, 0, sizeof(*key));
+    sb_ipv4_to_mapped(ip->saddr, key->saddr);
+    sb_ipv4_to_mapped(ip->daddr, key->daddr);
+    key->proto = ip->protocol;
+    if (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP) {
+        const __be16 *ports = l4;
+        key->sport = ports[0];
+        key->dport = ports[1];
+    } else if (ip->protocol == IPPROTO_ICMP) {
+        const __u8 *ih = l4;
+        key->dport = bpf_htons((__u16)ih[0]);
+        if (ih[0] == 8 || ih[0] == 0) {
+            __builtin_memcpy(&key->sport, l4 + 4, 2);
+        } else {
+            key->sport = bpf_htons((__u16)ih[1]);
+        }
+    }
+}
+
 // If the packet is an ICMP error (types 3, 11, 12) addressed to the host that sent
 // the packet embedded in it, write the tuple of the embedded packet to key and
 // return 1. The caller looks for its Flow (R-045.1 RELATED).
@@ -193,23 +214,7 @@ static __noinline int sb_icmp_embedded_key(struct xdp_md *ctx,
         return 0;
     }
 
-    __builtin_memset(key, 0, sizeof(*key));
-    sb_ipv4_to_mapped(iip->saddr, key->saddr);
-    sb_ipv4_to_mapped(iip->daddr, key->daddr);
-    key->proto = iip->protocol;
-    if (iip->protocol == IPPROTO_TCP || iip->protocol == IPPROTO_UDP) {
-        __be16 *ports = il4;
-        key->sport = ports[0];
-        key->dport = ports[1];
-    } else if (iip->protocol == IPPROTO_ICMP) {
-        __u8 *ih = il4;
-        key->dport = bpf_htons((__u16)ih[0]);
-        if (ih[0] == 8 || ih[0] == 0) {
-            __builtin_memcpy(&key->sport, il4 + 4, 2);
-        } else {
-            key->sport = bpf_htons((__u16)ih[1]);
-        }
-    }
+    sb_ct_tuple_key(iip, il4, key);
     return 1;
 }
 

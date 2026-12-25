@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.14-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.15-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -25,7 +25,7 @@ Five logical BPF programs (three in M2, two attach families). Tail calls split t
 | `sb_xdp_classify` | tail-call slot 1 | xdp | called by `sb_xdp_parse` |
 | `sb_xdp_ct` | tail-call slot 2 | xdp | called by `sb_xdp_parse` (fallback: inline if slots are free) |
 | `sb_tc_in` | TC ingress on every logical Interface (**TCX**, kernel ≥ 6.6, ADR-0013; no clsact path) | `SEC("tc")` | Entry point |
-| `sb_tc_egress` | TC egress on every logical Interface | `SEC("tc")` | Entry point |
+| `sb_tc_egress` | TC egress, always together with XDP on the same **physical** Interface (`Dataplane.Attach`); packets of its VLANs pass here too. In 0.1 it is the egress check (`bpf/c/egress.h`, dataplane.md §6.4) | `SEC("tc")` | Entry point |
 
 **Tail-call map** `tail_calls` (`BPF_MAP_TYPE_PROG_ARRAY`, `MAX_TAIL_CALLS = 16` entries): slot 0 = self (re-attach helper), 1 = classify, 2 = conntrack. A tail call that fails (program not loaded yet) falls through to the inline slow path — the pipeline must work, slower, even with an empty tail-call map. In M2 the XDP entry point is implemented as `sb_xdp_entry` with `__noinline` subprograms (`sb_fib_out_if`, `sb_check_local_in`, `sb_classify_tuple`, `sb_ct_process`), keeping the verifier stack budget small without needing tail calls yet. Hot reload (R-036, post-0.1) replaces slot contents with `link.Update()`.
 
@@ -246,6 +246,8 @@ Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ru
 
 **DNAT** (TC ingress, `sb_tc_in`): if `sb_meta.flags & SB_META_F_DNAT`, rewrite `daddr/dport` to `new_addr`/`new_port`, carried in the 32-byte `sb_meta` so TC does **not** re-lookup (XDP takes them from the candidate on the first packet and from `ct_entry.peer.saddr/sport` afterwards) using `bpf_l3_csum_replace`/`bpf_l4_csum_replace`; with checksum offload, mark `skb->ip_summed = CHECKSUM_NONE` only when the packet is not already `CHECKSUM_PARTIAL`. Both offload modes are tested (S6).
 
+**Egress check with NAT**: after DNAT in TC ingress the packet no longer has the tuple of its ORIG key. M4 must look the Flow up with the inverted REPLY key (before SNAT) in `sb_egress_accepted`.
+
 **SNAT** (TC egress, `sb_tc_egress`): on the first packet of an accepted Flow flagged `NAT_SNAT` (flag set at classification time from the Policy's `nat` section, type `snat` or `both`; a `both` Flow carries `NAT_DNAT` too and is rewritten on both hooks):
 1. translated source = `ct_entry.nat_addr` (outgoing Interface address when `translateSourceTo` is omitted, pool address otherwise — chosen by the Applier at Apply time for pools, by the kernel for the Interface case via a Go-maintained `if_addr` map: `HASH logical_if → {addr[16]}`);
 2. pick port: hash of the tuple, linear probe up to `SNAT_ALLOC_TRIES` with `BPF_NOEXIST` insert into `snat_rev`; exhausted → drop + `counters_misc[snat_exhausted]++` + `FLOW_DROP` reason `snat-exhausted`;
@@ -281,6 +283,7 @@ Rate limiting (R-026.1): per-CPU token bucket in the 1-entry `PERCPU_ARRAY` `ev_
 14 unmanaged-interface  (unknown Interface or VLAN, or two VLAN tags)
 15 not-routable         (no route, broadcast, multicast, unknown address of the firewall)
 16 spoofed-source       (R-060: source not behind the ingress Interface, or an address of the firewall)
+17 egress-check         (forwarded packet that XDP did not accept for these Interfaces, dataplane.md §6.4)
 ```
 
 Go mirrors this enum in one generated file; adding a reason is a schema-of-record change (both sides, one PR).
@@ -330,3 +333,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.12-draft | 2026-12-25 | Hermes (for Agos review) | A SYN of the originator on a `CLOSE` Flow starts a new Flow; a SYN of the other side is dropped (§6). |
 | 0.1.13-draft | 2026-12-25 | Hermes (for Agos review) | `gen_ctl.active_gen` removed: the slot is `gen_seq & 1`, so a packet cannot mix two generations; `gen_rulesets` is cleared first and installed last (§2, §5). |
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | RST and FIN end a Flow only with the numbers of the connection: `ct_entry` gets `tcp_ack` and `fin_ack` (104 B); a SYN of the other side is dropped in every state after the handshake (§3, §6). |
+| 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). |

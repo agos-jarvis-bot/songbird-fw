@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cilium/ebpf/link"
-
 	"github.com/songbird-fw/songbird-fw/bpf"
 	"github.com/songbird-fw/songbird-fw/test/netns"
 )
@@ -54,9 +52,9 @@ func TestSuiteS5VisibleVLANTags(t *testing.T) {
 			}
 			idx := top.IfIndex(t, top.FWNS, c.dev)
 			top.WithNS(t, top.FWNS, func() {
-				var l link.Link
-				if l, err = dp.AttachXDP(idx); err != nil {
-					t.Fatalf("AttachXDP: %v", err)
+				var l *bpf.Attachment
+				if l, err = dp.Attach(idx); err != nil {
+					t.Fatalf("Attach: %v", err)
 				}
 				t.Cleanup(func() { _ = l.Close() })
 			})

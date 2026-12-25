@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 
 	"github.com/songbird-fw/songbird-fw/bpf"
@@ -265,12 +264,12 @@ func TestSuiteS5LocalIn(t *testing.T) {
 	startUDPEchoInNS(t, top.FWNS, netns.FWLanIP+":123")
 	startTCPEchoInNS(t, top.FWNS, netns.FWWanIP+":22")
 
-	var links []link.Link
+	var links []*bpf.Attachment
 	top.WithNS(t, top.FWNS, func() {
 		for _, idx := range []int{idxLan, idxWan} {
-			l, lerr := dp.AttachXDP(idx)
+			l, lerr := dp.Attach(idx)
 			if lerr != nil {
-				t.Fatalf("AttachXDP(%d): %v", idx, lerr)
+				t.Fatalf("Attach(%d): %v", idx, lerr)
 			}
 			links = append(links, l)
 		}

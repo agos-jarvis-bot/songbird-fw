@@ -276,13 +276,43 @@ func (d *Dataplane) SetActiveGen(seq uint32) error {
 	return d.objs.GenCtl.Put(uint32(0), songbirdGenCtlVal{GenSeq: seq})
 }
 
-// AttachXDP attaches sb_xdp_entry to ifindex using native XDP with automatic
-// fallback to generic XDP (ADR-0013). It first switches off the offloads that hide
-// VLAN tags, and fails if the network card does not allow it.
-func (d *Dataplane) AttachXDP(ifindex int) (link.Link, error) {
+// Attachment holds the programs on one network card.
+type Attachment struct {
+	xdp, egress link.Link
+}
+
+// Close removes the programs. The check on the way out goes last, so nothing is
+// forwarded without a decision in between.
+func (a *Attachment) Close() error {
+	return errors.Join(a.xdp.Close(), a.egress.Close())
+}
+
+// Attach puts the physical network card ifindex under the control of Songbird:
+// sb_xdp_entry decides about what arrives, sb_tc_egress checks what leaves, also
+// for the VLANs of the card. They belong together, so there is no way to attach
+// only one. It first switches off the offloads that hide VLAN tags, and fails if
+// the card does not allow it.
+func (d *Dataplane) Attach(ifindex int) (*Attachment, error) {
 	if err := showVLANTags(ifindex); err != nil {
 		return nil, err
 	}
+	egress, err := link.AttachTCX(link.TCXOptions{
+		Program:   d.objs.SbTcEgress,
+		Attach:    ebpf.AttachTCXEgress,
+		Interface: ifindex,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("attach egress check: %w", err)
+	}
+	xdp, err := d.attachXDP(ifindex)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("attach XDP: %w", err), egress.Close())
+	}
+	return &Attachment{xdp: xdp, egress: egress}, nil
+}
+
+// attachXDP uses native XDP with automatic fallback to generic XDP (ADR-0013).
+func (d *Dataplane) attachXDP(ifindex int) (link.Link, error) {
 	l, err := link.AttachXDP(link.XDPOptions{
 		Program:   d.objs.SbXdpEntry,
 		Interface: ifindex,
@@ -295,18 +325,5 @@ func (d *Dataplane) AttachXDP(ifindex int) (link.Link, error) {
 		Program:   d.objs.SbXdpEntry,
 		Interface: ifindex,
 		Flags:     link.XDPGenericMode,
-	})
-}
-
-// AttachTCX attaches sb_tc_in (ingress) or sb_tc_egress (egress) via TCX (ADR-0013).
-func (d *Dataplane) AttachTCX(ifindex int, attach ebpf.AttachType) (link.Link, error) {
-	prog := d.objs.SbTcIn
-	if attach == ebpf.AttachTCXEgress {
-		prog = d.objs.SbTcEgress
-	}
-	return link.AttachTCX(link.TCXOptions{
-		Program:   prog,
-		Attach:    attach,
-		Interface: ifindex,
 	})
 }

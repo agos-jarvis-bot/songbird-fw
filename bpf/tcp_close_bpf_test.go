@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cilium/ebpf/link"
 	"golang.org/x/sys/unix"
 
 	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
@@ -166,9 +165,9 @@ func TestSuiteS4RealTCPClose(t *testing.T) {
 			t.Fatalf("RegisterInterface: %v", err)
 		}
 		top.WithNS(t, top.FWNS, func() {
-			var l link.Link
-			if l, err = dp.AttachXDP(idx); err != nil {
-				t.Fatalf("AttachXDP: %v", err)
+			var l *Attachment
+			if l, err = dp.Attach(idx); err != nil {
+				t.Fatalf("Attach: %v", err)
 			}
 			t.Cleanup(func() { _ = l.Close() })
 		})
