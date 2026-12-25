@@ -77,3 +77,34 @@ func TestPrefixes(t *testing.T) {
 		}
 	}
 }
+
+// Minus and Intersect against Contains, on small numbers and at both ends of the space.
+func TestSetOperations(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4)) // #nosec G404 -- deterministic test data
+	for _, base := range []uint32{0, math.MaxUint32 - 31} {
+		random := func() compile.Set {
+			var rs []compile.Range
+			for range rng.IntN(5) {
+				lo := rng.Uint32N(32)
+				rs = append(rs, compile.Range{Lo: base + lo, Hi: base + lo + rng.Uint32N(32-lo)})
+			}
+			return compile.NewSet(rs...)
+		}
+		for range 3000 {
+			a, b := random(), random()
+			minus, both, union := a.Minus(b), a.Intersect(b), a.Union(b)
+			for i := range uint32(32) {
+				v := base + i
+				inA, inB := a.Contains(v), b.Contains(v)
+				if minus.Contains(v) != (inA && !inB) || both.Contains(v) != (inA && inB) || union.Contains(v) != (inA || inB) {
+					t.Fatalf("a %v, b %v, number %d: minus %v, intersect %v, union %v", a, b, v, minus, both, union)
+				}
+			}
+			for _, s := range []compile.Set{minus, both, union} {
+				if !slices.Equal(s, compile.NewSet(s...)) {
+					t.Fatalf("a %v, b %v: %v is not sorted or has ranges without a gap", a, b, s)
+				}
+			}
+		}
+	}
+}

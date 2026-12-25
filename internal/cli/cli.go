@@ -1,6 +1,6 @@
 // Package cli holds the command implementations of the songbird binary.
 //
-// The commands arrive with their milestones: validate, fmt and explain now,
+// The commands arrive with their milestones: validate, fmt, explain and diff now,
 // apply, status, export and serve later.
 package cli
 
@@ -16,7 +16,7 @@ const (
 	ExitInternal = 8
 )
 
-const usage = "usage: songbird <command> [arguments]\n\nCommands:\n  validate <dir>       check a configuration directory\n  fmt <src> <dst>      write a configuration in canonical form (fmt --check <dir> to verify)\n  explain <dir> ...    say what happens to a packet, and which rule decides\n"
+const usage = "usage: songbird <command> [arguments]\n\nCommands:\n  validate <dir>       check a configuration directory\n  fmt <src> <dst>      write a configuration in canonical form (fmt --check <dir> to verify)\n  explain <dir> ...    say what happens to a packet, and which rule decides\n  diff <old> <new>     say which traffic a change opens and closes\n"
 
 // Run executes the command line (without the program name) and returns the
 // process exit code. It writes only to the given writers.
@@ -32,6 +32,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return fmtCommand(args[1:], stdout, stderr)
 	case "explain":
 		return explainCommand(args[1:], stdout, stderr)
+	case "diff":
+		return diffCommand(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		_, _ = io.WriteString(stdout, usage)
 		return ExitOK

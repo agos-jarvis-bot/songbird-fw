@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.9-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.10-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
-| **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-046.3, R-052, R-061; C-004, C-005 |
+| **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-046.3, R-052, R-061, R-062; C-004, C-005 |
 | **Tested by** | Test Plan suites S1 (VALID), S3 (CLASS, reference classifier), S7 (CFG); unit tests of Reconciler and Applier with fakes (`reconciliation.md` §12) |
 | **Built in** | M1 (§3, §4, §5.2 Validator, §8 `validate`), M2 (classifier bitmaps and reference classifier, `internal/compile/classify`, data-plane DD M2-03, suite S3), M3 (everything else) |
 
@@ -23,7 +23,7 @@ Signatures are written in Go and are binding for names, parameters and results. 
 
 | Component | 0.1 | Package |
 |---|---|---|
-| CLI | **Implemented**: `validate`, `fmt`, `explain`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli`, `internal/policy` |
+| CLI | **Implemented**: `validate`, `fmt`, `explain`, `diff`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli`, `internal/policy` |
 | API Server | **Implemented as the local API only** (ADR-0020, §7); HTTPS listener from 0.2/0.3 | `internal/api` |
 | Config Manager | **Implemented**: local repository, commits, subscription; no remote, no secrets (R-020.5 is 0.3) | `internal/configstore` |
 | Validator | **Implemented** (M1): schema layer + semantic rules | `internal/validate` |
@@ -71,7 +71,7 @@ internal/
   validate/              Validator: schema layer + semantic rules (§6)
   compile/               Compiler: tree -> Model (§5.3), Model + facts -> Plan (pure)
   compile/classify/      classifier bitmaps and the reference Go classifier (M2, suite S3)
-  policy/                questions about the policy, from the Model alone: `explain` (§8.1)
+  policy/                questions about the policy, from the Model alone: `explain` (§8.1), `diff` (§8.2)
   plan/                  Plan, section types and runtime facts, shared by compile, apply and drivers (§5.3)
   reconcile/             Reconciler loop and status (§9)
   apply/                 Applier: phased transaction across drivers (§5.5)
@@ -543,6 +543,7 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 | `songbird status [--json]` | Yes | `GET /v1/status` |
 | `songbird fmt <src> <dst>` / `songbird fmt --check <dir>` | No | The offline half of `export`: load and validate `<src>`, write it in canonical form into the empty or missing `<dst>`; with `--check`, write nothing and exit 1 if `<dir>` is not canonical (M1; R-020.1, R-020.7) |
 | `songbird explain <dir> [--from <if>] [--to <if>] [--src <ip> --dst <ip> --service <s>]` | No | Say what happens to the first packet of a connection, which Policy decides and why the earlier ones do not (R-061). Without a packet: the RuleSets of every pair of Interfaces in evaluation order (R-046.3) |
+| `songbird diff <old dir> <new dir>` | No | Say which new connections the second configuration opens, closes or translates differently (R-062) |
 | `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` and the revision into `<dir>/.songbird/base` (R-020.1, R-020.7) |
 | `songbird serve` | — | Run the daemon (§2); used by the systemd unit only |
 
@@ -583,6 +584,29 @@ What the YAML does not say, the answer says too, as a note or as a question back
 - **NAT** is explained as designed; the Data Plane translates from M4.
 
 **Agreement with the Data Plane** is tested, not assumed: random configurations, written as YAML, go through `Explain` and through the reference classifier, the compiled tables (`TestExplainAgreesWithTheClassifier`) and the eBPF classifier in the kernel (`L1-CLASS-008`). The verdict and the deciding Policy must be the same.
+
+### 8.2 `songbird diff`
+
+`diff` compares what two configurations **do**, not their text. It is exact: it covers all 2^32 sources, 2^32 destinations and 2^24 services, without trying them one by one.
+
+- **Ways.** Every ordered pair of Interfaces is one way. Connections to a published address and to the firewall itself are ways of their own, because the client does not see where they end.
+- **Boxes.** On each way, a Policy is a box: a set of sources, one of destinations, one of services, and a result. The first box that contains a packet decides, as in the Data Plane.
+- **Classes.** The edges of all boxes of both configurations cut each dimension into classes. Two addresses of one class are in the same boxes, so one comparison answers for the whole class. With 1,024 Policies that share nothing (the limit of ADR-0006), a comparison takes about 1.5 s.
+- **Result.** Classes with the same change are joined again and written with the names of the configuration: "`lan1-subnet` except `k8s-api`".
+
+What counts as a difference:
+
+| | Difference? |
+|---|---|
+| Accepted by another Policy, same translation | No |
+| Dropped for another reason | No |
+| Same connection, other server or other source address | Yes, "translates differently" |
+| A subnet moves to another Interface | Yes, for the traffic that meets other Policies now |
+| An address without a route | Only if it has no route in both configurations and the Policies differ. It could be behind any Interface, since static routes are not in the schema yet |
+| An address given by DHCP in one of the two | Compared by name: "the address of wan" |
+| Connections that are already open | Not looked at |
+
+**Exactness is tested**: for random pairs of configurations, a packet is in the difference if and only if `Explain` gives two different answers, for random packets and for the corners of every reported difference (`TestDiffAgreesWithExplain`).
 
 ## 9. Reconciler
 
@@ -673,6 +697,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | Issue #61: import rules enforced by `depguard` in `.golangci.yml` (§3). |
 | 0.1.8-draft | 2026-12-25 | Hermes (for Agos review) | The Dataplane Driver switches generation with `gen_seq` alone (data-plane DD §5). |
 | 0.1.9-draft | 2026-12-25 | Hermes (for Agos review) | `songbird explain` (R-061, §8.1): new package `internal/policy`; the Compiler has a first step that needs no runtime facts, `NewModel` (§3, §5.3). |
+| 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `songbird diff` (R-062, §8.2). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |

@@ -65,6 +65,15 @@ The source address is replaced with the one of wan.
 
 The tests ask `explain` and the eBPF classifier about the same random packets, and they must agree.
 
+Before you merge a change, ask what it opens and closes. `diff` compares what two configurations do, for every address and every service, not their text (`songbird diff <old dir> <new dir>`):
+
+```text
+CLOSES
+  lan1 -> wan
+    from lan1-subnet (192.168.0.0/24) except k8s-api (192.168.0.25) to any: icmp/8
+    before: accepted by lan-web-dns (rulesets/internal-to-untrusted.yaml:18); now: no rule matches
+```
+
 The other commands and the full rule list are in the [schema README](schema/README.md).
 
 ## Where the packet goes
@@ -77,7 +86,7 @@ XDP decides, the kernel routes, TC rewrites addresses. Connection tracking is So
 
 | Part | State | Code |
 |---|---|---|
-| Configuration schema, validator, formatter, `explain` | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
+| Configuration schema, validator, formatter, `explain`, `diff` | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
 | eBPF filtering: parser, classifier, connection tracking, events | Working in tests, on every pull request; nothing loads it on a real machine yet | [`bpf/`](bpf/), [`test/`](test/) |
 | Daemon that applies a configuration, with rollback | Next (M3) | |
 | NAT | Then (M4) | |
