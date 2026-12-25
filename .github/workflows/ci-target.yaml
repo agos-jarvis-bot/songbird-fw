@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
-            clang llvm libbpf-dev iproute2 iputils-ping kmod \
+            clang llvm libbpf-dev iproute2 iputils-ping ethtool kmod \
             qemu-system-x86 busybox-static virtiofsd python3-pip pipx
           sudo pipx install --global virtme-ng || sudo pip install --break-system-packages virtme-ng
           clang --version | head -1

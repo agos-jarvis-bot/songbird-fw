@@ -488,6 +488,7 @@ static __noinline int sb_ct_new(const struct sb_parsed_pkt *pkt,
 }
 
 // Main conntrack + classifier + event pipeline for parsed IPv4 packets.
+// The including file provides sb_source_if (fib.h, or a stub in the harness).
 static __always_inline int sb_ct_process(struct xdp_md *ctx,
                                          const struct sb_parsed_pkt *pkt,
                                          __u16 in_if,
@@ -607,7 +608,15 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         return XDP_DROP;
     }
 
-    // 4. New Flow.
+    // 4. New Flow. Its source must be behind the Interface it arrives on (R-060).
+    // Later packets need no lookup, because sb_ct_owns ties them to that Interface.
+    // ICMP errors about a Flow (step 2) are exempt: any router on the path sends
+    // them, often with a private address, and they only reach the host concerned.
+    if (sb_source_if(ctx, pkt) != in_if) {
+        sb_inc_drop(SB_DROP_SPOOFED_SOURCE);
+        sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, SB_DROP_SPOOFED_SOURCE, &key);
+        return XDP_DROP;
+    }
     return sb_ct_new(pkt, &key, &rc, now, pkt_len);
 }
 

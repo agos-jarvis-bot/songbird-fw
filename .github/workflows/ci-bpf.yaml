@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
-            clang llvm libbpf-dev iproute2 iputils-ping kmod
+            clang llvm libbpf-dev iproute2 iputils-ping ethtool kmod
           clang --version | head -1
 
       - name: Verify bpf2go output compiles cleanly

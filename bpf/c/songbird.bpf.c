@@ -10,12 +10,9 @@
 #include "types.h"
 #include "maps.h"
 #include "parser.h"
+#include "fib.h"
 #include "conntrack.h"
 #include "local_in.h"
-
-#ifndef AF_INET
-#define AF_INET 2
-#endif
 
 // Force BTF emission for wire types referenced by bpf2go -type flags.
 const struct sb_meta          *_unused_sb_meta          __attribute__((unused));
@@ -42,52 +39,6 @@ const struct gen_header_val   *_unused_gen_header_val   __attribute__((unused));
 const struct ev_rl_val        *_unused_ev_rl_val        __attribute__((unused));
 const struct ct_timeouts_val  *_unused_ct_timeouts_val  __attribute__((unused));
 const enum drop_reason        *_unused_drop_reason      __attribute__((unused));
-
-#define SB_IF_NO_ROUTE  0       // no route, broadcast, multicast, address of the firewall
-#define SB_IF_UNMANAGED 0xFFFF  // the route leaves through a device Songbird does not manage
-
-// Resolve egress logical Interface via kernel FIB in its own stack frame so
-// struct bpf_fib_lookup (64 B) does not overlap with sb_ct_process's stack.
-// Returns the logical Interface, SB_IF_NO_ROUTE or SB_IF_UNMANAGED. The kernel must
-// never get a packet for which we have no answer: it could forward or deliver it
-// without a Policy (e.g. when only the parent of a VLAN has forwarding disabled).
-static __noinline __u16 sb_fib_out_if(struct xdp_md *ctx,
-                                      const struct sb_parsed_pkt *pkt) {
-    if (!ctx || !pkt) {
-        return SB_IF_NO_ROUTE;
-    }
-    // Never forwarded: 0/8, 127/8, multicast, reserved, limited broadcast. The
-    // lookup would answer with the default route, but the kernel delivers most of
-    // them to the firewall itself.
-    __u8 net = pkt->daddr[12];
-    if (net == 0 || net == 127 || net >= 224) {
-        return SB_IF_NO_ROUTE;
-    }
-    struct bpf_fib_lookup fib = {};
-    fib.family = AF_INET;
-    fib.l4_protocol = pkt->proto;
-    fib.sport = pkt->sport;
-    fib.dport = pkt->dport;
-    fib.ifindex = ctx->ingress_ifindex;
-    __builtin_memcpy(&fib.ipv4_src, &pkt->saddr[12], 4);
-    __builtin_memcpy(&fib.ipv4_dst, &pkt->daddr[12], 4);
-
-    long rc = bpf_fib_lookup(ctx, &fib, sizeof(fib), 0);
-    if (rc != BPF_FIB_LKUP_RET_SUCCESS && rc != BPF_FIB_LKUP_RET_NO_NEIGH) {
-        return SB_IF_NO_ROUTE;
-    }
-
-    struct if_logical_key out_lk = {
-        .phys_ifindex = fib.ifindex,
-        .vlan_id = 0,
-        .pad = 0,
-    };
-    __u16 *out_if_ptr = bpf_map_lookup_elem(&if_logical, &out_lk);
-    if (!out_if_ptr) {
-        return SB_IF_UNMANAGED;
-    }
-    return *out_if_ptr;
-}
 
 static __noinline void sb_drop_pkt_event(__u16 in_if,
                                          __u16 reason,
@@ -144,31 +95,33 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         return XDP_PASS;
     }
 
-    // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
-    // when addressed to an address owned by the ingress Interface; drop all
-    // forwarded fragments and cross-interface fragments.
-    if (pkt.flags & SB_PKT_F_NON_FIRST_FRAG) {
-        struct local_addr_key fak;
-        __builtin_memcpy(fak.addr, pkt.daddr, 16);
-        __u16 *fowner = bpf_map_lookup_elem(&local_addrs, &fak);
-        if (fowner && *fowner == in_if) {
-            return XDP_PASS;
-        }
-        sb_drop_pkt_event(in_if, SB_DROP_FRAGMENT_DROPPED, &pkt);
-        return XDP_DROP;
-    }
-
-    // Anti-spoof invariant (#22): drop incoming packets spoofing a firewall IP.
-    // Reuses SB_DROP_BLOCKLIST while wire drop reasons 0..13 stay fixed (DD §10).
+    // Anti-spoof invariant (#22): no packet may arrive with an address of the
+    // firewall as source. Checked for every packet, because TC egress takes such a
+    // packet for local-out. All other sources: sb_source_if, for new Flows only.
     struct local_addr_key ak;
     __builtin_memcpy(ak.addr, pkt.saddr, 16);
     if (bpf_map_lookup_elem(&local_addrs, &ak)) {
-        sb_drop_pkt_event(in_if, SB_DROP_BLOCKLIST, &pkt);
+        sb_drop_pkt_event(in_if, SB_DROP_SPOOFED_SOURCE, &pkt);
         return XDP_DROP;
     }
 
     __builtin_memcpy(ak.addr, pkt.daddr, 16);
     __u16 *owner_ptr = bpf_map_lookup_elem(&local_addrs, &ak);
+
+    // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
+    // when addressed to an address owned by the ingress Interface; drop all
+    // forwarded fragments and cross-interface fragments.
+    if (pkt.flags & SB_PKT_F_NON_FIRST_FRAG) {
+        if (!owner_ptr || *owner_ptr != in_if) {
+            sb_drop_pkt_event(in_if, SB_DROP_FRAGMENT_DROPPED, &pkt);
+            return XDP_DROP;
+        }
+        if (sb_source_if(ctx, &pkt) != in_if) {
+            sb_drop_pkt_event(in_if, SB_DROP_SPOOFED_SOURCE, &pkt);
+            return XDP_DROP;
+        }
+        return XDP_PASS;
+    }
 
     // DHCP to the firewall (dataplane.md §5, DM-34): requests (dport 67) are
     // admitted only on Interfaces with dhcp_active; server replies (dport 68) pass
@@ -192,6 +145,10 @@ int sb_xdp_entry(struct xdp_md *ctx) {
 
     // Local-in traffic (M2-06: strict owner rule + allowAccess + System Services).
     if (owner_ptr) {
+        if (sb_source_if(ctx, &pkt) != in_if) {
+            sb_drop_pkt_event(in_if, SB_DROP_SPOOFED_SOURCE, &pkt);
+            return XDP_DROP;
+        }
         return sb_check_local_in(in_if, *owner_ptr, &pkt);
     }
 

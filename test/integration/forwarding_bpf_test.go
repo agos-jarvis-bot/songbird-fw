@@ -295,7 +295,18 @@ func TestSuiteS5ForwardingAndFiltering(t *testing.T) {
 		t.Cleanup(func() {
 			_, _ = top.ExecAllowFail(top.ClientNS, "ip", "route", "del", netns.ServerIP+"/32")
 		})
+		_ = readEvents(t, rd)
 		top.Exec(t, top.ClientNS, "ping", "-c", "2", "-W", "1", "-I", netns.ClientVLANIP, netns.ServerIP)
+		// The LAN has a Policy for ping too, so check that this was VLAN traffic.
+		for _, ev := range readEvents(t, rd) {
+			if ev.Kind == bpf.EventKindFlowNew {
+				if ev.InIf != ifLanVLAN {
+					t.Errorf("FLOW_NEW with in_if %d, want %d (the VLAN)", ev.InIf, ifLanVLAN)
+				}
+				return
+			}
+		}
+		t.Errorf("no FLOW_NEW event")
 	})
 
 	// L2-FWD-005: Path MTU Discovery via ICMP RELATED (R-045.1).

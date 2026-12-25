@@ -424,6 +424,33 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		}
 	})
 
+	t.Run("L1-CT-028/only-the-first-packet-needs-a-source-check", func(t *testing.T) {
+		b := newCTBench(t)
+		b.establish(50050)
+		elsewhere := func(l4proto uint8, l4 []byte) uint32 {
+			t.Helper()
+			if err := b.objs.TestIfs.Put(uint32(0), ctharnessSbTestIfs{InIf: 1, OutIf: 2, SrcIf: 3}); err != nil {
+				t.Fatalf("put test_ifs: %v", err)
+			}
+			ret, err := b.objs.SbCtHarness.Run(&ebpf.RunOptions{Data: buildEth(0x0800, buildIPv4(benchClient, benchServer, l4proto, 5, 0, l4))})
+			if err != nil {
+				t.Fatalf("SbCtHarness.Run: %v", err)
+			}
+			return ret
+		}
+		_ = readAllRingbufEvents(t, b.rd)
+		b.want("SYN, source behind another Interface", elsewhere(6, buildTCPSeq(50051, 443, tcpSYN, 100, 0)), xdpDrop)
+		b.want("UDP, source behind another Interface", elsewhere(17, buildUDP(50052, 53, []byte("q"))), xdpDrop)
+		evs := readAllRingbufEvents(t, b.rd)
+		if len(evs) != 2 || evs[0].Reason != uint16(songbirdDropReasonSB_DROP_SPOOFED_SOURCE) || evs[1].Reason != evs[0].Reason {
+			t.Fatalf("want two FLOW_DROP(spoofed-source), got %+v", evs)
+		}
+		if n := b.count(b.objs.CtPending); n != 0 {
+			t.Fatalf("ct_pending holds %d entries of dropped packets", n)
+		}
+		b.want("data of the established Flow", elsewhere(6, buildTCPSeq(50050, 443, tcpACK, 101, 7001)), xdpPass)
+	})
+
 	t.Run("L1-CT-020/pending-flows-end-with-an-event", func(t *testing.T) {
 		b := newCTBench(t)
 		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50007, 443, tcpSYN, 100, 0)), xdpPass)

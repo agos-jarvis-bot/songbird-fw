@@ -45,7 +45,7 @@ jobs:
       - name: Install network tools for privileged tests
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends iproute2 iputils-ping kmod
+          sudo apt-get install -y -q --no-install-recommends iproute2 iputils-ping ethtool kmod
 
       - name: Traceability matrix
         run: |
