@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.18-draft |
+| Version | 3.19-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.19**: the sweep also ends lone entries, and shortens the timeouts when the table fills up (§9).
 - **3.18**: a full connection table does not break connections; it has room for 1 048 576 Flows, before for half of them ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md), §9).
 - **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`. A Flow whose route changes is classified again (§9).
 - **3.16**: a RST or FIN with a guessed number does not end a Flow (§9).
@@ -346,11 +347,11 @@ struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies, if it arrives on the Interface through which the Flow leaves (`in_if` of its entry). A packet with the right addresses from another Interface does not belong to the Flow and takes the normal Policy path.
 - **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main`, then in `ct_pending` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
-- **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.
+- **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver (`Dataplane.Sweep`, DD §6), which also emits `FLOW_END` with counters.
 - **Closing** (TCP): a RST counts only with the exact number its receiver expects, a FIN only when its receiver has acknowledged it (DD §6). Other RST and FIN packets pass, but do not change the timeout.
 - **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. The same happens to an expired Flow that is not swept yet. A SYN of the other side is dropped.
 - **Flood protection** ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): a new Flow lives in a **separate, smaller map**, `ct_pending`, and moves to `ct_main` when its originator answers the other side (for TCP, with the right acknowledgement number). A flood of spoofed packets evicts only Flows that wait in `ct_pending`. A SYN proxy in XDP can be added later.
-- **Full table** ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md)): `ct_main` never evicts a Flow. A confirmed Flow that finds no room stays in `ct_pending`, works like any other, and moves when there is room.
+- **Full table** ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md)): `ct_main` never evicts a Flow. A confirmed Flow that finds no room stays in `ct_pending`, works like any other, and moves when there is room. Above 60 % the sweep shortens the timeouts step by step, to a third when the table is full.
 - **Policy change** ([ADR-0004](../../adr/0004-active-flows-on-policy-change.md), R-054): at the next packet of a Flow whose `policy_gen` differs from the active generation, the ORIG tuple is re-classified. If it is still accepted, `policy_gen` and `rule_idx` are updated; otherwise the packet is dropped, both entries are deleted and `FLOW_END` is emitted with reason `policy-change`. Local-in Flows are re-checked against the new local-in configuration the same way.
 - **Route change**: a decision of the Policies is valid for one pair of Interfaces. When the route of a packet no longer leads to `out_if` of its entry, the ORIG tuple is re-classified with the new pair, as after a Policy change. If it is accepted, the Flow continues, and packets of the other direction must arrive on the new Interface; otherwise it ends with reason `policy-change`.
 

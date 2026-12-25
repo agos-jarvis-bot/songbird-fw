@@ -37,6 +37,7 @@ The table also had room for only half of the Flows that R-048 asks for: 1 048 57
 - Each packet of the originator tries to move it again, until there is room. A closed Flow is not moved. If two CPUs try at once, only the one that creates the first entry goes on.
 - When a new Flow starts, `ct_main` may still hold an older one with the same addresses and ports that has expired but is not swept yet. It ends at that moment, with its `FLOW_END`. Otherwise it would take the answers to the new Flow.
 - `counters_misc[SB_MISC_CT_FULL]` counts the Flows that found no room, once each.
+- **The sweeper makes room.** When more than 60 % of the table is still in use after a pass, it makes a second one with shorter timeouts: all are multiplied by a factor that falls in a straight line from 1 (60 % full) to 1/3 (full). An idle TCP connection then ends after 20 minutes instead of an hour. `pf` has the same rule (adaptive timeouts). Such a Flow gets its `FLOW_END`.
 - `ct_main` has room for 1 048 576 Flows (2 097 152 entries). `bpf.Options.MaxFlows` changes this, for appliances with less memory.
 
 ## Consequences
@@ -50,8 +51,9 @@ The table also had room for only half of the Flows that R-048 asks for: 1 048 57
 **Negative**
 
 - `ct_main` takes 432 MB instead of 216 MB with the default size, reserved at start.
-- **The sweeper is now necessary.** The LRU map also worked without it. If the daemon is down for long, expired Flows fill the table; new connections then depend on `ct_pending`.
-- Real hosts that open a million connections and leave them idle keep the table full until these expire. New connections work meanwhile, but only the newest 65 536 of them. The sweeper must therefore shorten the timeouts when the table fills up. A limit per source address is the real answer.
+- **The sweeper is now necessary**: the daemon must run `Dataplane.Sweep` every few seconds. The LRU map also worked without it. If the daemon is down for long, expired Flows fill the table; new connections then depend on `ct_pending`.
+- Real hosts that open a million connections and leave them idle keep the table full for 20 minutes. New connections work meanwhile, but only the newest 65 536 of them. Hosts that keep their connections busy keep it full for longer. A limit per source address is the real answer.
+- Very idle connections still end early when the table is almost full, but by a rule that can be explained, and with an event.
 
 **What this does not solve**
 

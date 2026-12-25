@@ -211,6 +211,19 @@ func TestSuiteS5ActiveFlows(t *testing.T) {
 		}
 	})
 
+	permit(t, ifWan, ifOther)
+	t.Run("L2-ACT-007/same-ports-again-after-the-route-has-moved", func(t *testing.T) {
+		if err := dp.SetFlowTimeouts(bpf.FlowTimeouts{UDP: 300 * time.Millisecond, UDPBidirectional: 300 * time.Millisecond}); err != nil {
+			t.Fatalf("SetFlowTimeouts: %v", err)
+		}
+		defer func() { _ = dp.SetFlowTimeouts(bpf.FlowTimeouts{}) }()
+		s := open(t)
+		time.Sleep(600 * time.Millisecond) // expired, but nobody has swept it
+		toOther(t)
+		want(t, s, "3", "other:3")
+		want(t, s, "4", "other:4")
+	})
+
 	permit(t, ifWan)
 	t.Run("L2-ACT-006/policies-change-while-xdp-is-missing", func(t *testing.T) {
 		s := open(t)
