@@ -9,7 +9,7 @@
 
 ## Context
 
-The main conntrack table (`ct_main`) has a fixed size. When it is full, a new entry evicts an old one, which can be a connection in use. An attacker who can create entries cheaply can therefore cut other people's connections.
+The main conntrack table (`ct_main`) has a fixed size. When it is full, a new entry evicts an old one (until [ADR-0023](0023-full-table-does-not-break-connections.md)), which can be a connection in use. An attacker who can create entries cheaply can therefore cut other people's connections.
 
 ADR-0003 kept half-open TCP connections in a small separate table, but three kinds of traffic still filled the main one:
 

@@ -202,7 +202,7 @@ func tryUDPEcho(ns, addr string) error {
 func TestSuiteS5LocalIn(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s5-li"})
 
-	dp, err := bpf.Load()
+	dp, err := bpf.Load(bpf.Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("bpf.Load: %v", err)
 	}

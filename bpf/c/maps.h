@@ -37,7 +37,8 @@ struct {
 } local_in_map SEC(".maps");
 
 struct {
-    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    // Not LRU: a full table must not evict connections in use (ADR-0023).
+    __uint(type, BPF_MAP_TYPE_HASH);
     __uint(max_entries, MAX_CT);
     __type(key, struct ct_key);
     __type(value, struct ct_entry);

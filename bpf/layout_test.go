@@ -3,6 +3,8 @@ package bpf
 import (
 	"testing"
 	"unsafe"
+
+	"github.com/cilium/ebpf"
 )
 
 // TestWireStructSizes verifies that every bpf2go-generated Go struct matches
@@ -117,5 +119,9 @@ func TestSpecParsesUnprivileged(t *testing.T) {
 	// 29 explicit SEC(".maps") maps from DD §2 (plus ELF .rodata/.bss data sections).
 	if len(spec.Maps) < 29 {
 		t.Errorf("expected at least 29 maps in spec (DD §2), got %d", len(spec.Maps))
+	}
+	// R-048, ADR-0023: room for a million Flows, two entries each, and no eviction.
+	if m := spec.Maps["ct_main"]; m.MaxEntries != 2*DefaultMaxFlows || m.Type != ebpf.Hash {
+		t.Errorf("ct_main is a %s with %d entries, want a Hash with %d", m.Type, m.MaxEntries, 2*DefaultMaxFlows)
 	}
 }

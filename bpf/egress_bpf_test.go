@@ -53,7 +53,7 @@ func (b *egressBench) flow(m *ebpf.Map, proto uint8, sport, dport, inIf, outIf u
 
 func newEgressBench(t *testing.T) *egressBench {
 	t.Helper()
-	dp, err := Load()
+	dp, err := Load(Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

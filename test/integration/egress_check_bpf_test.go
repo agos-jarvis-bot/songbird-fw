@@ -25,7 +25,7 @@ const dropEgressCheck uint16 = 17
 // Verifies-part: R-033, R-045, R-057
 func TestSuiteS5EgressCheck(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s5-eg", VLAN: true})
-	dp, err := bpf.Load()
+	dp, err := bpf.Load(bpf.Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("bpf.Load: %v", err)
 	}
