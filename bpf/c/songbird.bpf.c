@@ -95,20 +95,6 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         return XDP_PASS;
     }
 
-    // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
-    // when addressed to an address owned by the ingress Interface; drop all
-    // forwarded fragments and cross-interface fragments.
-    if (pkt.flags & SB_PKT_F_NON_FIRST_FRAG) {
-        struct local_addr_key fak;
-        __builtin_memcpy(fak.addr, pkt.daddr, 16);
-        __u16 *fowner = bpf_map_lookup_elem(&local_addrs, &fak);
-        if (fowner && *fowner == in_if) {
-            return XDP_PASS;
-        }
-        sb_drop_pkt_event(in_if, SB_DROP_FRAGMENT_DROPPED, &pkt);
-        return XDP_DROP;
-    }
-
     // Anti-spoof invariant (#22): no packet may arrive with an address of the
     // firewall as source. Checked for every packet, because TC egress takes such a
     // packet for local-out. All other sources: sb_source_if, for new Flows only.
@@ -121,6 +107,21 @@ int sb_xdp_entry(struct xdp_md *ctx) {
 
     __builtin_memcpy(ak.addr, pkt.daddr, 16);
     __u16 *owner_ptr = bpf_map_lookup_elem(&local_addrs, &ak);
+
+    // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
+    // when addressed to an address owned by the ingress Interface; drop all
+    // forwarded fragments and cross-interface fragments.
+    if (pkt.flags & SB_PKT_F_NON_FIRST_FRAG) {
+        if (!owner_ptr || *owner_ptr != in_if) {
+            sb_drop_pkt_event(in_if, SB_DROP_FRAGMENT_DROPPED, &pkt);
+            return XDP_DROP;
+        }
+        if (sb_source_if(ctx, &pkt) != in_if) {
+            sb_drop_pkt_event(in_if, SB_DROP_SPOOFED_SOURCE, &pkt);
+            return XDP_DROP;
+        }
+        return XDP_PASS;
+    }
 
     // DHCP to the firewall (dataplane.md §5, DM-34): requests (dport 67) are
     // admitted only on Interfaces with dhcp_active; server replies (dport 68) pass

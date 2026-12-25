@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -15,6 +16,18 @@ import (
 )
 
 const dropSpoofedSource uint16 = 16
+
+// asLastFragment turns an untagged frame of udpFrame into the last fragment of a
+// bigger packet.
+func asLastFragment(frame []byte) []byte {
+	const offset = 185 // in units of 8 bytes
+	ip := frame[14:34]
+	binary.BigEndian.PutUint16(ip[6:], offset)
+	sum := uint32(^binary.BigEndian.Uint16(ip[10:])) + offset
+	sum = sum&0xffff + sum>>16
+	binary.BigEndian.PutUint16(ip[10:], ^uint16(sum)) // #nosec G115 -- folded to 16 bits
+	return frame
+}
 
 // TestSuiteS5SourceCheck sends packets whose source address belongs behind
 // another Interface. The Policies permit everything, so only the source check
@@ -129,6 +142,12 @@ func TestSuiteS5SourceCheck(t *testing.T) {
 		{"L2-SRC-017/zero-network-as-source", func(t *testing.T, p string) { fromWan(t, "0.0.0.1", netns.ClientIP, 9999, p) }, client, false},
 		{"L2-SRC-018/loopback-as-source", func(t *testing.T, p string) { fromWan(t, "127.0.0.1", netns.ClientIP, 9999, p) }, client, false},
 		{"L2-SRC-019/multicast-as-source", func(t *testing.T, p string) { fromWan(t, "224.0.0.9", netns.ClientIP, 9999, p) }, client, false},
+		{"L2-SRC-020/fragment-to-the-firewall-with-a-lan-address", func(t *testing.T, p string) {
+			sendFrame(t, top, top.ServerNS, "srv0", asLastFragment(udpFrame(fwWan, srv, nil, "10.50.1.77", netns.FWWanIP, 9999, p)))
+		}, nil, false},
+		{"L2-SRC-021/fragment-to-the-firewall-with-its-own-address", func(t *testing.T, p string) {
+			sendFrame(t, top, top.ServerNS, "srv0", asLastFragment(udpFrame(fwWan, srv, nil, netns.FWWanIP, netns.FWWanIP, 9999, p)))
+		}, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_ = readEvents(t, rd)
