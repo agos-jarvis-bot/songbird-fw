@@ -43,3 +43,26 @@ func TestDefaultFlowTimeouts(t *testing.T) {
 		t.Errorf("UDP unidirectional did not expire at 100s")
 	}
 }
+
+// TestTimeoutsUnderPressure checks how the timeouts depend on the fill level.
+func TestTimeoutsUnderPressure(t *testing.T) {
+	d := DefaultFlowTimeouts()
+	for _, c := range []struct {
+		entries int
+		want    time.Duration // of 3600 s
+	}{{0, 3600}, {600, 3600}, {750, 2700}, {900, 1800}, {1000, 1200}} {
+		got := d.underPressure(c.entries, 1000).TCPEstablished.Round(time.Second)
+		if got != c.want*time.Second {
+			t.Errorf("%d of 1000 entries: %v, want %v", c.entries, got, c.want*time.Second)
+		}
+	}
+	got := d.underPressure(1000, 1000)
+	for name, v := range map[string][2]time.Duration{
+		"handshake": {d.TCPHandshake, got.TCPHandshake}, "closing": {d.TCPClosing, got.TCPClosing}, "UDP": {d.UDP, got.UDP},
+		"UDP both ways": {d.UDPBidirectional, got.UDPBidirectional}, "ICMP": {d.ICMP, got.ICMP},
+	} {
+		if v[1].Round(time.Millisecond) != (v[0] / 3).Round(time.Millisecond) {
+			t.Errorf("%s in a full table: %v, want a third of %v", name, v[1], v[0])
+		}
+	}
+}

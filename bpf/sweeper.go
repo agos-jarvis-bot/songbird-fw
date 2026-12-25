@@ -1,6 +1,8 @@
 package bpf
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/cilium/ebpf"
@@ -113,88 +115,169 @@ func closingState(a, b uint8) uint8 {
 	return a
 }
 
-// SweepCTMain walks ctMain, deletes expired entries (both ORIG and REPLY via
-// peer), and invokes emit once per expired Flow with aggregated packet/byte
-// counters. Expiry uses the newer last_seen_ns, combined flags, and most
-// progressed closing state across both directions so a reply-heavy active Flow
-// is never reaped early and a peer RST/FIN shortens the timeout on both sides.
-// Returns the number of expired Flows reaped.
+// underPressure shortens the timeouts when a table fills up, so that idle Flows make
+// room: by nothing up to 60 % of its capacity, to a third when it is full. pf does
+// the same with its adaptive timeouts.
+func (t FlowTimeouts) underPressure(entries, capacity int) FlowTimeouts {
+	start, end := 0.6*float64(capacity), 1.2*float64(capacity)
+	if float64(entries) <= start {
+		return t
+	}
+	factor := (end - float64(entries)) / (end - start)
+	for _, d := range []*time.Duration{&t.TCPEstablished, &t.TCPHandshake, &t.TCPClosing, &t.UDP, &t.UDPBidirectional, &t.ICMP} {
+		*d = time.Duration(float64(*d) * factor)
+	}
+	return t
+}
+
+// SweepCTMain ends the expired Flows of ct_main: it deletes both entries and calls
+// emit once per Flow, with the packets and bytes of both directions. When more than
+// 60 % of the table is still in use after that, a second pass applies shorter
+// timeouts (ADR-0023). It returns the number of Flows that ended.
+//
+// A Flow is as old as the last packet of either direction, and the most advanced
+// closing state counts for both. The data plane uses the same rule (sb_ct_alive).
 func SweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
-	return sweepCT(ctMain, func(v *songbirdCtEntry) *songbirdCtEntry { return v }, nowNs, timeouts, emit)
+	ended, _, err := sweepCTMain(ctMain, nowNs, timeouts, emit)
+	return ended, err
 }
 
-// SweepCTPending does the same for the Flows that their originator has not
-// confirmed (ADR-0022): refused or abandoned connections, one-way UDP, single
-// requests. Each had a FLOW_NEW event and must get its FLOW_END.
+// sweepCTMain also returns the number of entries that are left.
+func sweepCTMain(ctMain *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (ended, left int, err error) {
+	entry := func(v *songbirdCtEntry) *songbirdCtEntry { return v }
+	ended, left, err = sweepCT(ctMain, entry, nowNs, timeouts, emit)
+	if err != nil {
+		return ended, left, err
+	}
+	short := timeouts.underPressure(left, int(ctMain.MaxEntries()))
+	if short == timeouts {
+		return ended, left, nil
+	}
+	more, left, err := sweepCT(ctMain, entry, nowNs, short, emit)
+	return ended + more, left, err
+}
+
+// SweepCTPending does the same for ct_pending, without the second pass: Flows that
+// their originator has not confirmed (ADR-0022), such as refused connections, one-way
+// UDP and single requests, and Flows that wait for room in ct_main. Each had a
+// FLOW_NEW event and must get its FLOW_END.
 func SweepCTPending(ctPending *ebpf.Map, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
-	return sweepCT(ctPending, func(v *songbirdCtPendingEntry) *songbirdCtEntry { return &v.E }, nowNs, timeouts, emit)
+	ended, _, err := sweepCT(ctPending, func(v *songbirdCtPendingEntry) *songbirdCtEntry { return &v.E }, nowNs, timeouts, emit)
+	return ended, err
 }
 
-// sweepCT sweeps a conntrack map with values of type V; entry returns the
-// ct_entry inside a value.
-func sweepCT[V any](m *ebpf.Map, entry func(*V) *songbirdCtEntry, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (int, error) {
-	type expiredItem struct {
-		key   songbirdCtKey
-		entry songbirdCtEntry
-		pkts  uint64
-		bytes uint64
-	}
+// sweepBatch is the number of entries read with one system call. It must be larger
+// than any hash bucket.
+const sweepBatch = 4096
 
-	var expired []expiredItem
-	var k songbirdCtKey
-	var raw V
-	iter := m.Iterate()
-	for iter.Next(&k, &raw) {
-		v := *entry(&raw)
-		// Emit FLOW_END once per Flow (from the ORIG direction entry).
-		if v.Flags&CTFlagReply != 0 {
-			continue
+// sweepCT makes one pass over a conntrack map with values of type V; entry returns
+// the ct_entry inside a value. left counts the entries that the pass did not delete.
+//
+// It reads the map in batches: bucket by bucket, so that packets which add and
+// delete entries meanwhile cannot make it start again or see an entry twice.
+func sweepCT[V any](m *ebpf.Map, entry func(*V) *songbirdCtEntry, nowNs uint64, timeouts FlowTimeouts, emit func(FlowEndEvent)) (ended, left int, err error) {
+	keys := make([]songbirdCtKey, sweepBatch)
+	values := make([]V, sweepBatch)
+	var cursor ebpf.MapBatchCursor
+	for {
+		n, err := m.BatchLookup(&cursor, keys, values, nil)
+		last := errors.Is(err, ebpf.ErrKeyNotExist)
+		if err != nil && !last {
+			return ended, left, fmt.Errorf("read %s: %w", m, err)
 		}
-		lastSeen := v.LastSeenNs
-		flags := v.Flags
-		state := v.State
-		pkts := v.Packets
-		bytes := v.Bytes
-		var peerRaw V
-		if err := m.Lookup(v.Peer, &peerRaw); err == nil {
-			peerVal := entry(&peerRaw)
-			if peerVal.LastSeenNs > lastSeen {
-				lastSeen = peerVal.LastSeenNs
+		left += n
+		for i := range n {
+			// Look closer only if this direction alone is silent for long enough. If
+			// the Flow has expired, at least the entry with the most advanced state
+			// passes this test.
+			v := entry(&values[i])
+			if !timeouts.IsExpired(v.LastSeenNs, nowNs, v.State, keys[i].Proto, v.Flags) {
+				continue
 			}
-			flags |= peerVal.Flags
-			state = closingState(state, peerVal.State)
-			pkts += peerVal.Packets
-			bytes += peerVal.Bytes
+			deleted, ev, err := endExpired(m, entry, keys[i], nowNs, timeouts)
+			if err != nil {
+				return ended, left, err
+			}
+			left -= deleted
+			if ev == nil {
+				continue
+			}
+			ended++
+			if emit != nil {
+				emit(*ev)
+			}
 		}
-		if timeouts.IsExpired(lastSeen, nowNs, state, k.Proto, flags) {
-			expired = append(expired, expiredItem{key: k, entry: v, pkts: pkts, bytes: bytes})
+		if last {
+			return ended, max(left, 0), nil
 		}
 	}
-	if err := iter.Err(); err != nil {
-		return 0, err
+}
+
+// endExpired deletes the Flow that key belongs to, if it has expired, and returns
+// the number of deleted entries and its event. It reads the Flow again: since the
+// batch was read, a packet may have used it, the data plane may have ended it, or a
+// new Flow may have taken its place. The other direction can be missing, because
+// ct_pending evicts single entries.
+func endExpired[V any](m *ebpf.Map, entry func(*V) *songbirdCtEntry, key songbirdCtKey, nowNs uint64, timeouts FlowTimeouts) (deleted int, ev *FlowEndEvent, err error) {
+	var a, b V
+	if err := m.Lookup(key, &a); errors.Is(err, ebpf.ErrKeyNotExist) {
+		return 0, nil, nil
+	} else if err != nil {
+		return 0, nil, fmt.Errorf("read %s: %w", m, err)
+	}
+	e := *entry(&a)
+	lastSeen, state, flags := e.LastSeenNs, e.State, e.Flags
+	err = m.Lookup(e.Peer, &b)
+	if err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+		return 0, nil, fmt.Errorf("read %s: %w", m, err)
+	}
+	hasPeer := err == nil
+	if hasPeer {
+		pe := entry(&b)
+		lastSeen = max(lastSeen, pe.LastSeenNs)
+		state = closingState(state, pe.State)
+		flags |= pe.Flags
+	}
+	if !timeouts.IsExpired(lastSeen, nowNs, state, key.Proto, flags) {
+		return 0, nil, nil
 	}
 
-	reaped := 0
-	for _, item := range expired {
-		_ = m.Delete(item.key)
-		_ = m.Delete(item.entry.Peer)
-		if emit != nil {
-			emit(FlowEndEvent{
-				TimestampNs: nowNs,
-				PolicyGen:   item.entry.PolicyGen,
-				RulesetID:   item.entry.RulesetId,
-				RuleIdx:     item.entry.RuleIdx,
-				Reason:      FlowEndReasonTimeout,
-				Proto:       item.key.Proto,
-				Src:         item.key.Saddr,
-				Dst:         item.key.Daddr,
-				Sport:       item.key.Sport,
-				Dport:       item.key.Dport,
-				Packets:     item.pkts,
-				Bytes:       item.bytes,
-			})
-		}
-		reaped++
+	// Whoever deletes the first entry sends the event, so there is only one.
+	if err := m.LookupAndDelete(key, &a); errors.Is(err, ebpf.ErrKeyNotExist) {
+		return 0, nil, nil
+	} else if err != nil {
+		return 0, nil, fmt.Errorf("delete from %s: %w", m, err)
 	}
-	return reaped, nil
+	deleted = 1
+	e = *entry(&a)
+	packets, bytes := e.Packets, e.Bytes
+	if hasPeer {
+		err := m.LookupAndDelete(e.Peer, &b)
+		if err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+			return deleted, nil, fmt.Errorf("delete from %s: %w", m, err)
+		}
+		if err == nil {
+			deleted++
+			packets += entry(&b).Packets
+			bytes += entry(&b).Bytes
+		}
+	}
+	orig := key // the event has the tuple of the originator, like FLOW_NEW
+	if e.Flags&CTFlagReply != 0 {
+		orig = e.Peer
+	}
+	return deleted, &FlowEndEvent{
+		TimestampNs: nowNs,
+		PolicyGen:   e.PolicyGen,
+		RulesetID:   e.RulesetId,
+		RuleIdx:     e.RuleIdx,
+		Reason:      FlowEndReasonTimeout,
+		Proto:       orig.Proto,
+		Src:         orig.Saddr,
+		Dst:         orig.Daddr,
+		Sport:       orig.Sport,
+		Dport:       orig.Dport,
+		Packets:     packets,
+		Bytes:       bytes,
+	}, nil
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.16-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.17-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -212,7 +212,14 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 | ICMP echo request accepted | — | `ESTABLISHED` | as UDP, with `tmo_icmp_ns` |
 | ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main`, then in `ct_pending` (both store both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
 
-Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` and `ct_pending` every 10 s. Both check expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions; the BPF code reads the other direction only when its own has expired. The sweeper deletes expired pairs and emits `FLOW_END` with reason `0` (`timeout`).
+Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper (`Dataplane.Sweep`) walks `ct_main` and `ct_pending` every 10 s, with the timeouts of `ct_timeouts` (`SetFlowTimeouts`). Both check expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions; the BPF code reads the other direction only when its own has expired. The sweeper deletes expired pairs and emits `FLOW_END` with reason `0` (`timeout`):
+
+- It reads the tables in batches, bucket by bucket. Reading key by key starts again from the beginning when the current key is deleted meanwhile.
+- Before it deletes a Flow, it reads both entries again. The Flow may have been used, ended or replaced since the batch was read.
+- An entry whose other direction is missing (`ct_pending` evicts single entries) expires alone and gets its `FLOW_END`.
+- When more than 60 % of `ct_main` is still in use, a second pass uses shorter timeouts ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md)).
+
+One pass over 1 048 576 Flows takes about 0.8 s of one CPU on the development VM.
 
 Flood protection ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): `ct_pending` is small and LRU, so a flood evicts only Flows that wait there. The LRU evicts single entries: if one direction of a pending Flow is missing, the next packet of the other one restores it.
 
@@ -339,3 +346,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | RST and FIN end a Flow only with the numbers of the connection: `ct_entry` gets `tcp_ack` and `fin_ack` (104 B); a SYN of the other side is dropped in every state after the handshake (§3, §6). |
 | 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). `ct_entry` gets `out_if` (112 B); a Flow is re-classified when its route changes (§3, §6). |
 | 0.1.16-draft | 2026-12-25 | Hermes (for Agos review) | [ADR-0023](../../adr/0023-full-table-does-not-break-connections.md): `ct_main` is a HASH with 2 097 152 entries and never evicts; flag `CONFIRMED`; counter `SB_MISC_CT_FULL` (§2, §3, §4, §6). |
+| 0.1.17-draft | 2026-12-25 | Hermes (for Agos review) | Sweeper: batches, second look before deleting, lone entries, shorter timeouts when `ct_main` fills up; `Dataplane.Sweep` and `SetFlowTimeouts` (§6). |

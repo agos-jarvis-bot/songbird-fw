@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
@@ -102,6 +105,70 @@ func Load(opts Options) (*Dataplane, error) {
 // Close releases all loaded eBPF programs and maps.
 func (d *Dataplane) Close() error {
 	return d.objs.Close()
+}
+
+// SetFlowTimeouts sets the idle timeouts of Flows (R-045.2) for the data plane and
+// for Sweep. A value of 0 means the default.
+func (d *Dataplane) SetFlowTimeouts(t FlowTimeouts) error {
+	ns := func(v time.Duration) uint64 { return uint64(max(v, 0)) } // #nosec G115 -- not negative
+	return d.objs.CtTimeouts.Put(uint32(0), songbirdCtTimeoutsVal{
+		TcpEstNs:   ns(t.TCPEstablished),
+		TcpHsNs:    ns(t.TCPHandshake),
+		TcpCloseNs: ns(t.TCPClosing),
+		UdpNs:      ns(t.UDP),
+		UdpBiNs:    ns(t.UDPBidirectional),
+		IcmpNs:     ns(t.ICMP),
+	})
+}
+
+func (d *Dataplane) flowTimeouts() (FlowTimeouts, error) {
+	var v songbirdCtTimeoutsVal
+	if err := d.objs.CtTimeouts.Lookup(uint32(0), &v); err != nil {
+		return FlowTimeouts{}, fmt.Errorf("read the timeouts: %w", err)
+	}
+	t := DefaultFlowTimeouts()
+	for _, f := range []struct {
+		ns  uint64
+		dst *time.Duration
+	}{
+		{v.TcpEstNs, &t.TCPEstablished}, {v.TcpHsNs, &t.TCPHandshake}, {v.TcpCloseNs, &t.TCPClosing},
+		{v.UdpNs, &t.UDP}, {v.UdpBiNs, &t.UDPBidirectional}, {v.IcmpNs, &t.ICMP},
+	} {
+		if f.ns != 0 {
+			*f.dst = time.Duration(f.ns) // #nosec G115 -- written by SetFlowTimeouts
+		}
+	}
+	return t, nil
+}
+
+// SweepResult is the outcome of Sweep.
+type SweepResult struct {
+	Ended    int // Flows that have expired
+	Entries  int // entries left in ct_main, two per Flow
+	Capacity int // entries that fit in ct_main
+}
+
+// Sweep ends the expired Flows of both conntrack tables and calls emit for each. The
+// daemon must call it every few seconds, from one goroutine: ct_main does not evict
+// old Flows by itself (ADR-0023).
+func (d *Dataplane) Sweep(emit func(FlowEndEvent)) (SweepResult, error) {
+	timeouts, err := d.flowTimeouts()
+	if err != nil {
+		return SweepResult{}, err
+	}
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil { // clock of bpf_ktime_get_ns
+		return SweepResult{}, fmt.Errorf("clock_gettime: %w", err)
+	}
+	now := uint64(ts.Nano()) // #nosec G115 -- not negative
+	r := SweepResult{Capacity: int(d.objs.CtMain.MaxEntries())}
+	r.Ended, r.Entries, err = sweepCTMain(d.objs.CtMain, now, timeouts, emit)
+	if err != nil {
+		return r, err
+	}
+	n, err := SweepCTPending(d.objs.CtPending, now, timeouts, emit)
+	r.Ended += n
+	return r, err
 }
 
 // EventsMap returns the ring-buffer map for consuming FLOW_NEW / FLOW_DROP events.

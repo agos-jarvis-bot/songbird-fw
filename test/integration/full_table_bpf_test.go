@@ -104,6 +104,34 @@ func TestSuiteS5FullTable(t *testing.T) {
 		activate(2, ifWan)
 		all(t, blob, true)
 	})
+	t.Run("L2-FULL-004/the-sweeper-makes-room", func(t *testing.T) {
+		res, err := dp.Sweep(nil)
+		if err != nil || res.Entries != 2*tableSize || res.Ended != 0 {
+			t.Fatalf("Sweep: %+v, %v; want a full table and nothing to end", res, err)
+		}
+		if err := dp.SetFlowTimeouts(bpf.FlowTimeouts{TCPClosing: 50 * time.Millisecond}); err != nil {
+			t.Fatalf("SetFlowTimeouts: %v", err)
+		}
+		for _, c := range conns[:tableSize] {
+			_ = c.Close()
+		}
+		conns = conns[tableSize:]
+		time.Sleep(200 * time.Millisecond)
+		var ended []bpf.FlowEndEvent
+		if res, err = dp.Sweep(func(e bpf.FlowEndEvent) { ended = append(ended, e) }); err != nil || res.Entries != 0 || len(ended) != tableSize {
+			t.Fatalf("Sweep: %+v, %d events, %v; want an empty table and %d events", res, len(ended), err, tableSize)
+		}
+		for _, e := range ended {
+			if e.Dport != 9090>>8|9090&0xff<<8 || e.Bytes < 2*blob {
+				t.Errorf("event %+v: want the tuple of the client and all bytes of both directions", e)
+			}
+		}
+		all(t, 10, true)
+		if res, err = dp.Sweep(nil); err != nil || res.Entries != 2*tableSize {
+			t.Errorf("Sweep: %+v, %v; want a full table again: waiting connections must have moved", res, err)
+		}
+		all(t, blob, true)
+	})
 	t.Run("L2-FULL-003/a-forbidden-connection-ends-wherever-it-is", func(t *testing.T) {
 		activate(3, ifWan+1)
 		for _, c := range conns {

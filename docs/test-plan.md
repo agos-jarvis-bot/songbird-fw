@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.15-draft (v0, updated through milestone M2) |
+| **Version** | 0.1.16-draft (v0, updated through milestone M2) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -119,7 +119,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 | S1 | **Validator corpus** | L1-VALID | every valid object of `schema/examples/valid/` accepted; every case of `schema/examples/invalid/` rejected with the findings of its `expected` file, rule ID included (corpus and format described in [`schema/README.md`](../schema/README.md)); round-trip export→import→export (R-020.1; `config.Format`, tested on the valid tree) | M1 | 1 |
 | S2 | **Parser** | L1-PARSE | Well-formed and malformed packets: IHL>5, fragments, VLAN single/double tag, extension headers (0.2 prep), ARP/NDP exceptions | M2 | 2 |
 | S3 | **Classifier** | L1-CLASS | First-match semantics, Zone specificity order (R-046.1), empty RuleSet = explicit deny, **fuzz equivalence**: eBPF vs reference Go classifier on ≥ 10⁶ random packets × rule sets, plus RuleSets of up to 1,024 rules across all 16 bitmap words (R-014.4) | M2 | 2, 6 |
-| S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, full table (`L1-CT-07x`, ADR-0023), RELATED for ICMP errors, timeouts, sweep events | M2 | 2 |
+| S4 | **Conntrack** | L1-CT + L2-CT | TCP state machine, SYN-map separation under SYN flood, full table (`L1-CT-07x`, ADR-0023), RELATED for ICMP errors, timeouts, sweeper (`L1-CT-08x`) | M2 | 2 |
 | S5 | **Forwarding & filtering** | L2 | Stateful TCP/UDP/ICMP across two Interfaces + VLAN; unsolicited inbound dropped and logged; no way around the Policies (`L2-CLOSED`); false source addresses (`L2-SRC`, R-060); VLAN tags visible to XDP (`L2-TAG`); packets that XDP did not accept do not leave (`L1-EGR`, `L2-EGR`); route and Policy changes under an active Flow (`L2-ACT`); more connections than the table can hold (`L2-FULL`); PMTUD (R-045.x, R-033, R-026) | M2 | 2 |
 | S6 | **NAT** | L2-NAT | Masquerade, SNAT pool, DNAT with/without port translation (single port and port range), DNAT and SNAT on one Flow (`both`), traffic sent directly to the internal address not matched by the `dnat` Policy, reply translation, checksum with offloads on/off | M4 | 3 |
 | S7 | **Apply & resilience** | L2-CFG | Atomic apply with deliberately broken block → byte-identical rollback (R-020.6); `kill -9` keeps forwarding, restart re-attaches to pinned maps | M3 | 4, 5 |
@@ -200,3 +200,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.13-draft | 2026-12-25 | Hermes (for Agos review) | S5 checks that attaching switches off the offloads that hide VLAN tags (`L2-TAG`). |
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | S5 covers the egress check (`L1-EGR`, `L2-EGR`) and changes under an active Flow (`L2-ACT`). |
 | 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | S4 and S5 cover a full connection table (`L1-CT-07x`, `L2-FULL`). |
+| 0.1.16-draft | 2026-12-25 | Hermes (for Agos review) | S4 covers the sweeper (`L1-CT-08x`); `L2-FULL` covers how it makes room. |
