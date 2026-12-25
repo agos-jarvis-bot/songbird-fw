@@ -132,7 +132,7 @@ struct ct_key {
     __u8   pad[3];              // 37
 };
 
-// Conntrack entry (96 B, no implicit padding).
+// Conntrack entry (104 B, no implicit padding).
 struct ct_entry {
     __u64         last_seen_ns; //  0
     __u64         packets;      //  8
@@ -149,7 +149,8 @@ struct ct_entry {
     struct ct_key peer;         // 56
     // TCP only. Which packets of the other direction may end the connection:
     __u32         tcp_ack;      // 96  a RST must carry this: the last ACK number sent in this
-                                //     direction, or the end of its SYN before the first ACK
+                                //     direction, or the end of its SYN before the first ACK;
+                                //     0 = not known, no RST counts
     __u32         fin_ack;      // 100 an ACK of this direction with this number confirms the FIN
                                 //     of the other one; 0 = no FIN seen
 };

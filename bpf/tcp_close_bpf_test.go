@@ -134,6 +134,59 @@ func TestSuiteS4TCPClose(t *testing.T) {
 		}
 	})
 
+	// Conntrack does not know every number at every moment: the server has not
+	// answered yet, or one direction was evicted from ct_pending and restored. The
+	// field is 0 then, and a RST with the number 0 must not match it.
+	client := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(sport), Dport: htons(443), Proto: 6}
+	server := ctharnessCtKey{Saddr: client.Daddr, Daddr: client.Saddr, Sport: client.Dport, Dport: client.Sport, Proto: 6}
+	type step func(t *testing.T, b *ctBench)
+	evict := func(k ctharnessCtKey) step {
+		return func(t *testing.T, b *ctBench) {
+			t.Helper()
+			if err := b.objs.CtPending.Delete(k); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+		}
+	}
+	syn := func(_ *testing.T, b *ctBench) {
+		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpSYN, 100, 0)), xdpPass)
+	}
+	synAck := func(_ *testing.T, b *ctBench) {
+		b.want("SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpSYN|tcpACK, 7000, 101)), xdpPass)
+	}
+	ack := func(_ *testing.T, b *ctBench) {
+		b.want("ACK", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpACK, 101, 7001)), xdpPass)
+	}
+	zeroFromClient := func(_ *testing.T, b *ctBench) {
+		b.want("RST 0 from the client side", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpRST, 0, 0)), xdpPass)
+		b.want("RST+ACK 0 from the client side", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpRST|tcpACK, 0, 0)), xdpPass)
+	}
+	zeroFromServer := func(_ *testing.T, b *ctBench) {
+		b.want("RST 0 from the server side", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpRST, 0, 0)), xdpPass)
+		b.want("RST+ACK 0 from the server side", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpRST|tcpACK, 0, 0)), xdpPass)
+	}
+	for _, c := range []struct {
+		name  string
+		steps []step
+	}{
+		{"L1-CT-055/reset-0-before-the-server-answers", []step{syn, zeroFromClient, zeroFromServer, synAck, ack}},
+		{"L1-CT-056/reset-0-after-the-client-entry-was-restored", []step{syn, evict(client), synAck, zeroFromServer, ack}},
+		{"L1-CT-057/reset-0-after-the-server-entry-was-restored", []step{syn, synAck, evict(server), ack, zeroFromClient}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newCTBench(t)
+			for _, s := range c.steps {
+				s(t, b)
+			}
+			if n := b.mainEntries(); n != 2 {
+				t.Fatalf("ct_main holds %d entries, want the new connection", n)
+			}
+			if cl, sv := b.states(sport); cl != est || sv != est {
+				t.Errorf("client %d, server %d, want both %d", cl, sv, est)
+			}
+		})
+	}
+
 	t.Run("L1-CT-054/the-other-side-cannot-open-a-connection", func(t *testing.T) {
 		syn := buildTCPSeq(443, sport, tcpSYN, 1, 0)
 		b := newCTBench(t)
