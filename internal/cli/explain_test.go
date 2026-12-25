@@ -148,6 +148,35 @@ lan2 -> wan1
 	}
 }
 
+func TestExplainTranslatedInsideTheZone(t *testing.T) {
+	dir := t.TempDir()
+	doc := func(kind, name, spec string) string {
+		return "---\napiVersion: config.songbird-fw.com/v1alpha1\nkind: " + kind + "\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
+	}
+	config := doc("Interface", "lan1", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["10.0.1.1/24"]}}`) +
+		doc("Interface", "lan2", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["10.0.2.1/24"]}}`) +
+		doc("Zone", "internal", "{interfaces: [lan1, lan2], intraZoneTraffic: allow}") +
+		doc("Address", "host-a", "{subnet: 10.0.1.10/32}") +
+		doc("Address", "server", "{subnet: 10.0.2.20/32}") +
+		doc("Service", "web", "{protocols: [{protocol: tcp, port: 80}]}") +
+		doc("RuleSet", "rs", "{from: lan1, to: lan2, rules: [{name: pub, source: [host-a], destination: [server], service: [web], action: accept, nat: {type: dnat}}]}")
+	if err := os.WriteFile(filepath.Join(dir, "all.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = `10.0.1.11 -> lan1 tcp/80, arrives on lan1, leaves through lan2
+pub translates it to 10.0.2.20 tcp/80 (all.yaml:35)
+
+RuleSet rs (lan1 -> lan2)
+   pub  accept  source is not host-a
+
+DROPPED (dnat-shadowed): the rule that translates the packet does not match it. The Zone internal accepts everything else between its Interfaces, but not translated packets
+`
+	code, out, errb := runExplain(dir, "--src", "10.0.1.11", "--dst", "lan1", "--service", "tcp/80")
+	if code != ExitOK || errb != "" || out != want {
+		t.Errorf("exit %d, stderr %q, got:\n%s\nwant:\n%s", code, errb, out, want)
+	}
+}
+
 func TestExplainUsage(t *testing.T) {
 	valid := filepath.Join(corpus, "valid")
 	packet := func(src, dst, service string) []string {

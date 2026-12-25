@@ -92,8 +92,12 @@ func packet(ids map[string]uint16, rulesets []classify.RuleSet, a *policy.Answer
 		matched(slices.Index(a.Pair.Rules, a.Rule), a.Accept)
 	case policy.ShadowedByRule:
 		// The classifier finds the other rule; the program drops because it is not the
-		// one that translated.
-		matched(slices.Index(a.Pair.Rules, a.Rule), true)
+		// one that translated. The other rule can be the built-in one of the Zone.
+		index := len(a.Pair.Rules)
+		if a.Rule != nil {
+			index = slices.Index(a.Pair.Rules, a.Rule)
+		}
+		matched(index, true)
 	case policy.ByIntraZone:
 		matched(len(a.Pair.Rules), true)
 	}
@@ -116,12 +120,17 @@ func randomQuery(rng *rand.Rand, published int) policy.Query {
 		compile.ServiceNumber(0, 0), compile.ServiceNumber(255, 0),
 		compile.ServiceNumber(1, 0), compile.ServiceNumber(1, 8<<8), compile.ServiceNumber(1, 3<<8|4), compile.ServiceNumber(1, 3<<8|1),
 	}
-	if rng.IntN(4) == 0 { // from outside to a published port
-		return policy.Query{
+	if rng.IntN(4) == 0 { // to a published port, from outside or from lan1
+		q := policy.Query{
 			From: "wan", Src: netip.MustParseAddr(pick(rng, []string{"9.9.9.9", "198.51.100.7"})),
 			Dst:     netip.MustParseAddr(pick(rng, []string{"203.0.113.2", "203.0.113.50"})),
 			Service: compile.ServiceNumber(6, 8000+uint16(rng.IntN(published+1))), // #nosec G115 -- small
 		}
+		if rng.IntN(2) == 0 {
+			q.From, q.Src = "lan1", netip.MustParseAddr(pick(rng, []string{"10.0.1.10", "10.0.1.99"}))
+			q.Dst = netip.MustParseAddr(pick(rng, []string{"10.0.1.1", "203.0.113.50"}))
+		}
+		return q
 	}
 	return policy.Query{
 		From: pick(rng, []string{"", "lan1", "lan2", "dmz", "wan"}),
@@ -133,13 +142,16 @@ func randomQuery(rng *rand.Rand, published int) policy.Query {
 // randomObjects also returns how many ports are published, from 8000 up.
 func randomObjects(rng *rand.Rand) (objects []string, published int) {
 	o := configtest.Object
+	// Sometimes the servers are in the Zone inside, so that its built-in rule and the
+	// published ports meet.
+	zones := pick(rng, [][2]string{{"lan2", "dmz"}, {"dmz", "lan2"}})
 	objects = []string{
 		o("Interface", "lan1", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["10.0.1.1/24"]}}`),
 		o("Interface", "lan2", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["10.0.2.1/24"]}}`),
 		o("Interface", "dmz", `{type: physical, device: eth3, ipv4: {mode: static, addresses: ["10.0.3.1/24"]}}`),
 		o("Interface", "wan", `{type: physical, device: eth4, ipv4: {mode: static, addresses: ["203.0.113.2/24"], gateway: 203.0.113.1}}`),
-		o("Zone", "inside", fmt.Sprintf(`{interfaces: [lan1, lan2], intraZoneTraffic: %s}`, pick(rng, []string{"allow", "deny"}))),
-		o("Zone", "servers", `{interfaces: [dmz]}`),
+		o("Zone", "inside", fmt.Sprintf(`{interfaces: [lan1, %s], intraZoneTraffic: %s}`, zones[0], pick(rng, []string{"allow", "deny"}))),
+		o("Zone", "servers", fmt.Sprintf(`{interfaces: [%s]}`, zones[1])),
 		o("Address", "a1", `{subnet: 10.0.1.10/32}`),
 		o("Address", "a2", `{range: {start: 10.0.1.11, end: 10.0.2.10}}`),
 		o("Address", "a3", `{subnet: 10.0.0.0/8}`),

@@ -99,6 +99,12 @@ const (
 // EveryService is the set of all Service numbers.
 var EveryService = Set{{0, anyService}}
 
+// Service numbers of DHCP: requests go to the server, answers to the client.
+const (
+	DHCPServer = protoUDP<<16 | 67
+	DHCPClient = protoUDP<<16 | 68
+)
+
 // ServiceNumber is the number of a protocol and a port, or of an ICMP type and code
 // (type << 8 | code).
 func ServiceNumber(proto uint8, port uint16) uint32 { return uint32(proto)<<16 | uint32(port) }

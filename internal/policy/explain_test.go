@@ -33,7 +33,12 @@ func office(t *testing.T) *compile.Model {
 		o("Service", "ssh-alt", `{protocols: [{protocol: tcp, port: 2222}]}`),
 		o("Service", "mail", `{protocols: [{protocol: tcp, port: 25}]}`),
 		o("Service", "db", `{protocols: [{protocol: tcp, port: 5432}]}`),
-		o("System", "system", `{hostname: fw, admin: {trustedHosts: [host-a]}}`),
+		o("Address", "admin-name", `{fqdn: admin.example.com}`),
+		o("AddressGroup", "admins", `{members: [host-a, admin-name]}`),
+		o("System", "system", `{hostname: fw, admin: {trustedHosts: [admins]}, systemServices: {
+			dhcp: {lan1: {range: {start: 10.0.1.100, end: 10.0.1.200}, dnsServers: [9.9.9.9]}}}}`),
+		o("RuleSet", "lan1-lan2", `{from: lan1, to: lan2, rules: [
+			{name: pub-in, source: [host-a], destination: [lost-server], service: [db], action: accept, nat: {type: dnat}}]}`),
 		o("RuleSet", "lan1-wan", `{from: lan1, to: wan, rules: [
 			{name: no-host-a, source: [host-a], destination: [any], service: [any], action: drop},
 			{name: old, enabled: false, source: [any], destination: [any], service: [any], action: accept}]}`),
@@ -75,15 +80,22 @@ func TestExplain(t *testing.T) {
 		{"other member of the zone", policy.Query{Src: addr("10.0.2.10"), Dst: addr("8.8.8.8"), Service: tcp(80)}, true, policy.ByRule, "web", 1, ""},
 		{"nothing matches", policy.Query{Src: addr("10.0.1.11"), Dst: addr("8.8.8.8"), Service: tcp(443)}, false, policy.DefaultDeny, "", 3, ""},
 		{"no RuleSet", policy.Query{Src: addr("10.0.3.20"), Dst: addr("10.0.1.10"), Service: tcp(80)}, false, policy.NoRuleSet, "", 0, ""},
-		{"inside the zone", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.2.10"), Service: tcp(80)}, true, policy.ByIntraZone, "", 0, ""},
+		{"inside the zone", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.2.10"), Service: tcp(80)}, true, policy.ByIntraZone, "", 1, ""},
 		{"same interface", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.1.11"), Service: tcp(80)}, false, policy.NoRuleSet, "", 0, "W-007"},
 		{"source of another interface", policy.Query{From: "lan2", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8"), Service: tcp(80)}, false, policy.SpoofedSource, "", 0, ""},
 		{"source from outside", policy.Query{From: "wan", Src: addr("10.0.1.10"), Dst: addr("10.0.3.20"), Service: tcp(22)}, false, policy.SpoofedSource, "", 0, ""},
 		{"source is the firewall", policy.Query{From: "lan1", Src: addr("10.0.1.1"), Dst: addr("8.8.8.8"), Service: tcp(80)}, false, policy.SpoofedSource, "", 0, ""},
-		{"source without a route", policy.Query{From: "lan1", Src: addr("172.16.0.1"), Dst: addr("8.8.8.8"), Service: tcp(80)}, true, policy.ByRule, "web", 3, "no route to 172.16.0.1 through lan1"},
+		{"source without a route", policy.Query{From: "lan1", Src: addr("172.16.0.1"), Dst: addr("8.8.8.8"), Service: tcp(80)}, false, policy.SpoofedSource, "", 0, "leads through wan"},
 		{"multicast", policy.Query{From: "lan1", Src: addr("10.0.1.10"), Dst: addr("224.0.0.251"), Service: tcp(80)}, false, policy.NotRoutable, "", 0, ""},
 		{"broadcast", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.2.255"), Service: tcp(80)}, false, policy.NotRoutable, "", 0, ""},
-		{"asked for an exit without a route", policy.Query{Src: addr("10.0.1.11"), To: "dmz", Dst: addr("172.16.0.1"), Service: tcp(80)}, false, policy.NoRuleSet, "", 0, "no route to 172.16.0.1 through dmz"},
+		{"DHCP request", policy.Query{From: "lan1", Src: addr("0.0.0.0"), Dst: addr("255.255.255.255"), Service: compile.DHCPServer}, true, policy.ByAccess, "", 0, ""},
+		{"DHCP request to the address", policy.Query{From: "lan1", Src: addr("0.0.0.0"), Dst: addr("10.0.1.1"), Service: compile.DHCPServer}, true, policy.ByAccess, "", 0, ""},
+		{"DHCP renewal", policy.Query{From: "lan1", Src: addr("10.0.1.50"), Dst: addr("10.0.1.1"), Service: compile.DHCPServer}, true, policy.ByAccess, "", 0, ""},
+		{"DHCP request without a server", policy.Query{From: "lan2", Src: addr("0.0.0.0"), Dst: addr("255.255.255.255"), Service: compile.DHCPServer}, false, policy.LocalInDenied, "", 0, ""},
+		{"DHCP answer to the firewall", policy.Query{From: "wan", Src: addr("192.168.1.1"), Dst: addr("255.255.255.255"), Service: compile.DHCPClient}, true, policy.ByAccess, "", 0, ""},
+		{"DHCP to another address", policy.Query{From: "lan1", Src: addr("0.0.0.0"), Dst: addr("8.8.8.8"), Service: compile.DHCPServer}, false, policy.SpoofedSource, "", 0, ""},
+		{"translated inside the zone, but not for this source", policy.Query{Src: addr("10.0.1.11"), Dst: addr("10.0.1.1"), Service: tcp(5432)}, false, policy.ShadowedByRule, "", 1, ""},
+		{"translated inside the zone", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.1.1"), Service: tcp(5432)}, true, policy.ByRule, "pub-in", 1, ""},
 
 		{"web interface", policy.Query{Src: addr("10.0.1.10"), Dst: addr("10.0.1.1"), Service: tcp(443)}, true, policy.ByAccess, "", 0, ""},
 		{"web interface, not a trusted host", policy.Query{Src: addr("10.0.1.11"), Dst: addr("10.0.1.1"), Service: tcp(443)}, false, policy.LocalInDenied, "", 0, "trustedHosts"},
@@ -144,15 +156,47 @@ func TestExplainQuestionsWithoutAnAnswer(t *testing.T) {
 		q    policy.Query
 		want string
 	}{
-		"no such interface":   {policy.Query{From: "lan9", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "no interface lan9"},
-		"a zone":              {policy.Query{From: "internal", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "lan1, lan2"},
-		"disabled interface":  {policy.Query{From: "off", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "disabled"},
-		"exit contradicts":    {policy.Query{To: "wan", Src: addr("10.0.1.10"), Dst: addr("10.0.3.20")}, "in the network of dmz"},
-		"unknown destination": {policy.Query{Src: addr("10.0.1.10"), DstInterface: "lan9"}, "no interface lan9"},
+		"no such interface":    {policy.Query{From: "lan9", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "no interface lan9"},
+		"a zone":               {policy.Query{From: "internal", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "lan1, lan2"},
+		"disabled interface":   {policy.Query{From: "off", Src: addr("10.0.1.10"), Dst: addr("8.8.8.8")}, "disabled"},
+		"exit contradicts":     {policy.Query{To: "wan", Src: addr("10.0.1.10"), Dst: addr("10.0.3.20")}, "leaves through dmz, not through wan"},
+		"exit without a route": {policy.Query{To: "dmz", Src: addr("10.0.1.10"), Dst: addr("172.16.0.1")}, "leaves through wan, not through dmz"},
+		"unknown destination":  {policy.Query{Src: addr("10.0.1.10"), DstInterface: "lan9"}, "no interface lan9"},
 	} {
 		_, err := policy.Explain(m, c.q)
 		if !errors.Is(err, policy.ErrQuery) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want an ErrQuery with %q", name, err, c.want)
+		}
+	}
+}
+
+// TestExplainWithoutGateway: --to chooses between routes, it does not replace one.
+func TestExplainWithoutGateway(t *testing.T) {
+	o := configtest.Object
+	m, err := compile.NewModel(configtest.Tree(t,
+		o("Interface", "lan1", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["10.0.1.1/24"]}}`),
+		o("Interface", "lan2", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["10.0.2.1/24"]}}`),
+		o("RuleSet", "rs", `{from: lan1, to: lan2, rules: [{name: all, source: [any], destination: [any], service: [any], action: accept}]}`),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	far, near := netip.MustParseAddr("172.16.0.1"), netip.MustParseAddr("10.0.1.10")
+	for _, c := range []struct {
+		q      policy.Query
+		reason policy.Reason
+	}{
+		{policy.Query{Src: near, Dst: far}, policy.NotRoutable},
+		{policy.Query{Src: near, Dst: far, To: "lan2"}, policy.NotRoutable},
+		{policy.Query{Src: far, From: "lan1", Dst: netip.MustParseAddr("10.0.2.10")}, policy.SpoofedSource},
+	} {
+		c.q.Service = compile.ServiceNumber(6, 80)
+		a, err := policy.Explain(m, c.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Accept || a.Reason != c.reason || !strings.Contains(strings.Join(a.Notes, " "), "no route to 172.16.0.1") {
+			t.Errorf("%+v: accept %v, %s, %q; want %s", c.q, a.Accept, a.Reason, a.Notes, c.reason)
 		}
 	}
 }
@@ -184,7 +228,7 @@ func TestExplainTwoTranslations(t *testing.T) {
 // Verifies-part: R-014.4, R-046.1, R-061
 func TestExplainAgreesWithTheClassifier(t *testing.T) {
 	rng := rand.New(rand.NewPCG(20261225, 61)) // #nosec G404 -- deterministic test data
-	packets, reasons := 0, map[policy.Reason]int{}
+	packets, byZone, reasons := 0, 0, map[policy.Reason]int{}
 	for range 120 {
 		c := policytest.Random(t, rng, 600)
 		tables, err := classify.Compile(c.RuleSets)
@@ -194,12 +238,18 @@ func TestExplainAgreesWithTheClassifier(t *testing.T) {
 		for _, p := range c.Packets {
 			packets++
 			reasons[p.Answer.Reason]++
+			if p.Answer.Reason == policy.ShadowedByRule && p.Answer.Rule == nil {
+				byZone++
+			}
 			if ref, got := classify.ReferenceClassify(c.RuleSets, p.Packet), tables.Classify(p.Packet); ref != p.Want || got != p.Want {
 				t.Fatalf("%+v\nExplain: %v %s\nreference %+v\ntables    %+v\nwant      %+v", p.Packet, p.Answer.Accept, p.Answer.Reason, ref, got, p.Want)
 			}
 		}
 	}
-	t.Logf("%d packets: %v", packets, reasons)
+	t.Logf("%d packets: %v, %d translated ones stopped by the rule of a Zone", packets, reasons, byZone)
+	if byZone < 10 {
+		t.Errorf("only %d translated packets were stopped by the rule of a Zone", byZone)
+	}
 	for _, r := range []policy.Reason{policy.ByRule, policy.ByIntraZone, policy.DefaultDeny, policy.NoRuleSet, policy.ShadowedByRule} {
 		if reasons[r] < 50 {
 			t.Errorf("only %d packets ended with %s", reasons[r], r)

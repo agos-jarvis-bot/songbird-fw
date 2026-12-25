@@ -49,7 +49,9 @@ type Answer struct {
 	Query  Query
 	Accept bool
 	Reason Reason
-	Rule   *compile.Rule // with ByRule and ShadowedByRule
+	// Rule is set with ByRule and ShadowedByRule. With ShadowedByRule it is nil when the
+	// built-in rule of the Zone comes in place of the one that translates.
+	Rule *compile.Rule
 
 	From, To *compile.Interface // To is nil when the packet is not forwarded
 	Pair     *compile.Pair      // nil when no rule was asked
@@ -107,6 +109,10 @@ func Explain(m *compile.Model, q Query) (*Answer, error) {
 	}
 
 	// 1. The source must be behind the Interface where the packet arrives (R-060).
+	if dhcpToFirewall(a, owner) {
+		a.local(a.From)
+		return a, nil
+	}
 	if dropped := a.checkSource(m); dropped {
 		return a, nil
 	}
@@ -202,20 +208,34 @@ func (a *Answer) checkSource(m *compile.Model) bool {
 		return true
 	}
 	r := m.Route(a.Query.Src)
-	switch {
-	case r.Leads(a.From):
+	if r.Leads(a.From) {
 		if !r.Connected && len(r.Interfaces) > 1 {
 			a.note("%s can be behind %s. The firewall drops this packet if its route to that address does not lead through %s.",
 				a.Query.Src, names(r.Interfaces), a.From.Name)
 		}
-	case r.Connected:
-		a.Reason = SpoofedSource
-		return true
-	default:
-		a.note("The configuration has no route to %s through %s. Without one, the firewall drops this packet as %s.",
-			a.Query.Src, a.From.Name, SpoofedSource)
+		return false
 	}
-	return false
+	a.Reason = SpoofedSource
+	switch {
+	case r.Connected:
+	case len(r.Interfaces) == 0:
+		a.note("The configuration has no route to %s. %s", a.Query.Src, noStaticRoutes)
+	default:
+		a.note("The route to %s leads through %s. %s", a.Query.Src, names(r.Interfaces), noStaticRoutes)
+	}
+	return true
+}
+
+const noStaticRoutes = "Static routes are not part of the configuration yet."
+
+// dhcpToFirewall reports whether the packet is a DHCP message to the firewall. Those
+// are exempt from the source check, because the client has no address yet, and come
+// before everything else (dataplane.md §5, §6.3).
+func dhcpToFirewall(a *Answer, owner *compile.Interface) bool {
+	if a.Service != compile.DHCPServer && a.Service != compile.DHCPClient {
+		return false
+	}
+	return owner == a.From || a.Dst == netip.AddrFrom4([4]byte{255, 255, 255, 255})
 }
 
 // candidate finds the dnat rule that translates a packet arriving on from.
@@ -268,15 +288,14 @@ func departure(m *compile.Model, a *Answer, asked *compile.Interface) (*compile.
 	r := m.Route(a.Dst)
 	to := asked
 	switch {
-	case asked != nil && r.Connected && !r.Leads(asked):
-		return nil, queryError("%s is in the network of %s, so it does not leave through %s", a.Dst, names(r.Interfaces), asked.Name)
+	case len(r.Interfaces) == 0:
+		a.Reason = NotRoutable
+		a.note("The configuration has no route to %s. %s", a.Dst, noStaticRoutes)
+		return nil, nil
 	case asked != nil && !r.Leads(asked):
-		a.note("The configuration has no route to %s through %s.", a.Dst, asked.Name)
+		return nil, queryError("%s leaves through %s, not through %s", a.Dst, names(r.Interfaces), asked.Name)
 	case asked == nil && len(r.Interfaces) > 1:
 		return nil, queryError("%s can leave through %s; choose with --to", a.Dst, names(r.Interfaces))
-	case asked == nil && len(r.Interfaces) == 0:
-		a.Reason = NotRoutable
-		return nil, nil
 	case asked == nil:
 		to = r.Interfaces[0]
 	}
@@ -320,6 +339,9 @@ func (a *Answer) decide(m *compile.Model) {
 		}
 	}
 	switch {
+	case a.Pair.DefaultAccept() && a.Translated != nil:
+		// The built-in rule of the Zone is another accept rule (dataplane.md §7.4).
+		a.Reason = ShadowedByRule
 	case a.Pair.DefaultAccept():
 		a.Accept, a.Reason = true, ByIntraZone
 	case len(a.Pair.Rules) == 0:
