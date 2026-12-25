@@ -35,3 +35,4 @@ its status; `scripts/adr_index.py --refs` fails when they do and are wrong.
 | [ADR-0020](0020-local-api-on-unix-socket.md) | In 0.1 the CLI talks to the daemon through a local HTTP API on a Unix socket | Accepted | 2026-12-02 |  |
 | [ADR-0021](0021-dnat-matched-after-translation.md) | DNAT is a section of the Policy, matched after translation | Accepted | 2026-12-15 |  |
 | [ADR-0022](0022-flows-confirmed-by-their-originator.md) | A Flow enters the main table when its originator confirms it | Accepted | 2026-12-23 |  |
+| [ADR-0023](0023-full-table-does-not-break-connections.md) | A full connection table does not break connections | Accepted | 2026-12-25 |  |

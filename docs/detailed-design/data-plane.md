@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.15-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.16-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -61,7 +61,7 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `svc_bitmap` | ARRAY | `__u32 idx` (`(__u32)ruleset_id * MAX_PORT_CLASSES + class`) | `struct bitmap` | 262 144 (`MAX_RULESETS × MAX_PORT_CLASSES`) | GEN |
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
 | `rule_names` | HASH | `{__u16 ruleset_id; __u16 rule_idx}` (4 B) | `{char ruleset[64]; char policy[64]}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
-| `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
+| `ct_main` | HASH | `struct ct_key` | `struct ct_entry` | 2 097 152, two per Flow; `bpf.Options.MaxFlows` | no |
 | `ct_pending` | LRU_HASH | `struct ct_key` | `struct ct_pending_entry` (120 B: `ct_entry` + `srv_isn`, `srv_isn_last`) | 131 072 | no |
 | `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_pending_entry` (120 B; avoids allocating on BPF stack) | 1 | no |
 | `ct_timeouts` | ARRAY | `__u32 0` | `struct ct_timeouts_val` (48 B; `0` = default) | 1 | no |
@@ -72,7 +72,7 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `blocklist` | LPM_TRIE | `{__u32 prefixlen; __u8 addr[16]}` | `__u8 dummy` | 262 144 | GEN |
 | `counters_rule` | PERCPU_ARRAY | `__u32 idx` (`ruleset_meta[ruleset_id].counter_base + rule_idx`) | `{__u64 packets, bytes}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `counters_drop` | PERCPU_ARRAY | `__u32 reason` | `__u64 count` | 32 | no |
-| `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`SB_MISC_EVENTS_LOST=0`, `SB_MISC_SNAT_EXHAUSTED=1`, …) | no |
+| `counters_misc` | PERCPU_ARRAY | `__u32 idx` | `__u64 count` | 16 (`SB_MISC_EVENTS_LOST=0`, `SB_MISC_SNAT_EXHAUSTED=1`, `SB_MISC_CT_FULL=2`) | no |
 | `events` | RINGBUF | — | `struct flow_event` | 8 MiB (ADR-0006) | no |
 | `ev_rl` | PERCPU_ARRAY | `__u32 0` | `struct ev_rl_val` (`{__u64 tokens; __u64 last_refill_ns}`, 16 B) | 1 | no |
 | `gen_ctl` | ARRAY | `__u32 0` | `{__u32 gen_seq}`; the active slot is `gen_seq & 1` (§5) | 1 | no |
@@ -110,7 +110,7 @@ struct ct_entry {                   // 112 B, matches bpf/c/types.h
     __u8  nat_addr[16];             // 32  SNAT source address applied in TC (DNAT target: peer.saddr/peer.sport)
     __be16 nat_port;                // 48  SNAT source port
     __u8  state;                    // 50  §6 (SB_CT_*)
-    __u8  flags;                    // 51  SB_CT_F_REPLY, SEEN_REPLY, DNAT, SNAT
+    __u8  flags;                    // 51  SB_CT_F_REPLY, SEEN_REPLY, DNAT, SNAT, CONFIRMED
     __u16 dnat_id;                  // 52  0 = none
     __u16 in_if;                    // 54  logical Interface the packets of this direction arrive on (§6)
     struct ct_key peer;             // 56  key of the other direction (re-classify / delete both)
@@ -137,7 +137,7 @@ struct flow_event {                 // 80 B, ring buffer record (R-026)
 };                                  // 80, no implicit padding
 ```
 
-`ct_entry` is 112 B, as in ADR-0006's memory estimate (~430 MB for 1 M Flows, to be confirmed by the M5 benchmark); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). `rule_idx` is `__u16` everywhere (`sb_meta`, `ct_entry`, `flow_event`, `rule_names`, `dnat_candidates`, §7). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section and every map key/value struct in §2 (including `sb_meta` = 32), the Go side asserts the same sizes on the `bpf2go`-generated types, and the M2-01 `L1-CFG` map-load test verifies every map creates cleanly in the kernel.
+`ct_entry` is 112 B, as in ADR-0006's memory figure (432 MB for 1 048 576 Flows); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). `rule_idx` is `__u16` everywhere (`sb_meta`, `ct_entry`, `flow_event`, `rule_names`, `dnat_candidates`, §7). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section and every map key/value struct in §2 (including `sb_meta` = 32), the Go side asserts the same sizes on the `bpf2go`-generated types, and the M2-01 `L1-CFG` map-load test verifies every map creates cleanly in the kernel.
 
 ## 4. Constants
 
@@ -153,7 +153,7 @@ From ADR-0006 and `System.session` defaults (RA R-045.2). Values the user can ch
 #define MAX_LPM_POLICY          262144
 #define MAX_BLOCKLIST           262144
 #define MAX_FRAG_V4             65536
-#define MAX_CT                  1048576
+#define MAX_CT                  2097152 // two entries per Flow (ADR-0006, ADR-0023)
 #define MAX_CT_PENDING          131072  // two entries per Flow (ADR-0022)
 #define MAX_SNAT_REV            524288
 #define MAX_DNAT                16384
@@ -200,21 +200,24 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 |---|---|---|---|
 | TCP SYN, policy accept | — | `SYN_SENT` | both directions in `ct_pending` |
 | SYN-ACK seen (reply direction) | `SYN_SENT`, `SYN_RECV` | `SYN_RECV` | `srv_isn` = sequence number of the first one, `srv_isn_last` of the latest; stays in `ct_pending` |
-| ACK of the originator with `ack_seq - (isn + 1)` ≤ 65 535, for either number | `SYN_RECV` | `ESTABLISHED` | move both directions `ct_pending → ct_main` |
+| ACK of the originator with `ack_seq - (isn + 1)` ≤ 65 535, for either number | `SYN_RECV` | `ESTABLISHED` | both directions get `CONFIRMED` and move `ct_pending → ct_main` |
 | Any other packet of a pending Flow | `SYN_SENT`, `SYN_RECV` | unchanged | passes; a repeated SYN is not a new Flow |
 | RST with `seq` = `tcp_ack` of its receiver; for a pending Flow also RST+ACK with `ack_seq` = `tcp_ack` (refusal) | any | `CLOSE` (both directions) | entry stays until `tmo_tcp_close_ns`, then sweep emits `FLOW_END` |
 | FIN | any | unchanged | `fin_ack` of the receiver = number after the FIN |
 | ACK with `ack_seq` = `fin_ack` | `ESTABLISHED` | sender of the FIN: `FIN_WAIT`; both `CLOSE` if the other direction already is in `FIN_WAIT` | — |
 | RST or FIN with any other number | any | unchanged | passes: the receiver decides what it means |
 | SYN of the originator | `CLOSE` | — | the old Flow ends (`FLOW_END`, reason `none`), then the SYN is a new Flow: Policy, source check, `ct_pending` |
-| SYN without ACK of the other side, also with FIN or RST | any in `ct_main`; `CLOSE` in `ct_pending` | unchanged | dropped with `ct-invalid`: it would open a connection without a Policy |
+| First packet of a new Flow | expired, or one direction missing, in `ct_main` | — | the old Flow ends (`FLOW_END`, reason `none`) |
+| SYN without ACK of the other side, also with FIN or RST | any after `CONFIRMED`; `CLOSE` before | unchanged | dropped with `ct-invalid`: it would open a connection without a Policy |
 | UDP first packet accepted | — | `ESTABLISHED` | in `ct_pending`, `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns`; next packet of the originator moves it to `ct_main` |
 | ICMP echo request accepted | — | `ESTABLISHED` | as UDP, with `tmo_icmp_ns` |
 | ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main`, then in `ct_pending` (both store both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
 
 Timeouts are lazy: `now - last_seen > tmo(state)` during lookup ⇒ treat as new Flow. The Go sweeper walks `ct_main` and `ct_pending` every 10 s. Both check expiry using `max(orig.last_seen_ns, peer.last_seen_ns)`, combined flags and the most progressed closing state across both directions; the BPF code reads the other direction only when its own has expired. The sweeper deletes expired pairs and emits `FLOW_END` with reason `0` (`timeout`).
 
-Flood protection ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): `ct_pending` is small and LRU, so a flood evicts only Flows that are not confirmed. The LRU evicts single entries: if one direction of a pending Flow is missing, the next packet of the other one restores it.
+Flood protection ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): `ct_pending` is small and LRU, so a flood evicts only Flows that wait there. The LRU evicts single entries: if one direction of a pending Flow is missing, the next packet of the other one restores it.
+
+Full table ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md)): `ct_main` is not LRU. If the move fails, the Flow stays in `ct_pending` with `CONFIRMED` set, `counters_misc[SB_MISC_CT_FULL]` grows by one, and every packet of the originator tries again unless the Flow is closed. With `CONFIRMED`, the rules and timeouts are those of `ct_main`. The entry of the originator is inserted first and with `BPF_NOEXIST`: of two CPUs with packets of the same Flow, only one moves it. Older entries with the same key do not disturb this, because `sb_ct_end_old` removes them when the new Flow starts: an expired pair, or one entry alone. A Flow that is in use on another Interface stays; the new one then waits in `ct_pending`.
 
 Closing: a closed connection expires after 10 s of silence instead of 3600 s, so closing one from outside cuts it if it is idle. Whoever knows the addresses and ports can send a packet, but not the numbers. A RST must carry exactly the number its receiver expects, as in RFC 5961: a window of 64 KiB could be hit with 65 536 packets. A FIN can be ahead of the last ACK, because data may be on the way; it counts when the receiver acknowledges it, which happens only for a genuine one. `tcp_ack` is taken from packets of the receiver itself, which must arrive on its Interface. While it is not known (`0`: the server has not answered yet, or the entry was evicted and restored), no RST counts. **Limit**: a RST sent right behind data that is not acknowledged yet is missed, and the Flow ends with the timeout of its state.
 
@@ -336,3 +339,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.13-draft | 2026-12-25 | Hermes (for Agos review) | `gen_ctl.active_gen` removed: the slot is `gen_seq & 1`, so a packet cannot mix two generations; `gen_rulesets` is cleared first and installed last (§2, §5). |
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | RST and FIN end a Flow only with the numbers of the connection: `ct_entry` gets `tcp_ack` and `fin_ack` (104 B); a SYN of the other side is dropped in every state after the handshake (§3, §6). |
 | 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). `ct_entry` gets `out_if` (112 B); a Flow is re-classified when its route changes (§3, §6). |
+| 0.1.16-draft | 2026-12-25 | Hermes (for Agos review) | [ADR-0023](../../adr/0023-full-table-does-not-break-connections.md): `ct_main` is a HASH with 2 097 152 entries and never evicts; flag `CONFIRMED`; counter `SB_MISC_CT_FULL` (§2, §3, §4, §6). |

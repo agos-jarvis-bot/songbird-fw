@@ -80,7 +80,7 @@ func TestSuiteS3GenerationRace(t *testing.T) {
 // ones in use nor leave a usable mix behind when it fails halfway.
 // Verifies-part: R-020.6
 func TestLoadGenerationIsSafe(t *testing.T) {
-	dp, err := Load()
+	dp, err := Load(Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

@@ -20,12 +20,12 @@ eBPF maps have a fixed size set at creation, and the bitmap classifier has a fix
 | Total Policies | ≥ 4 096 | R-048 | Reached across RuleSets |
 | Total effective Policies (after Zone expansion) | 65 536 | `rule_names` and `counters_rule` map size (`MAX_EFFECTIVE_POLICIES`) | Sum of effective list lengths across all RuleSets; Validator/Compiler rejects an Apply that exceeds it (DM-36) |
 | Port equivalence classes | 1 024 | `svc_bitmap` (`256 × 1 024 = 262 144`) | Global classes across all Policies' destination ports / ICMP types |
-| Concurrent Flows | 1 048 576 | R-048 | Two CT entries each |
+| Concurrent Flows | 1 048 576 | R-048 | Two CT entries each: 2 097 152. What happens beyond: [ADR-0023](0023-full-table-does-not-break-connections.md) |
 | Flows not confirmed yet (`ct_pending`) | 65 536 | Flood protection, [ADR-0022](0022-flows-confirmed-by-their-originator.md) | Two entries each: 131 072 |
 | DNAT entries (after port-range expansion) | 16 384 | Port ranges in `dnat` Policies | Validator rejects a configuration that exceeds it |
 | Ring buffer | 8 MB | R-026.1 | Rate limiting still applies |
 
-**Memory estimate for conntrack**: key 40 bytes + entry 112 bytes + per-element overhead, twice per Flow, is on the order of **430 MB for 1 M Flows**. This must be measured on the reference platform; if it is too much for the target hardware, the Flow limit becomes a configurable value with a lower default.
+**Memory estimate for conntrack**: key 40 bytes + entry 112 bytes + per-element overhead, twice per Flow, is **432 MB for 1 048 576 Flows** (measured), reserved at start. If this is too much for the target hardware, the default becomes lower.
 
 ## Consequences
 
@@ -40,5 +40,5 @@ eBPF maps have a fixed size set at creation, and the bitmap classifier has a fix
 
 **To decide**
 
-- Whether the Flow limit is configurable per appliance.
+- Whether the Flow limit is part of the configuration of an appliance. The loader accepts it (`bpf.Options.MaxFlows`).
 - Final values after the benchmark (RA open issue #1); this ADR is then updated and accepted.

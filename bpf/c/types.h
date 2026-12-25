@@ -14,7 +14,7 @@
 #define MAX_RULES_PER_RULESET   1024
 #define MAX_EFFECTIVE_POLICIES  65536
 #define MAX_PORT_CLASSES        1024
-#define MAX_CT                  1048576
+#define MAX_CT                  2097152 // two entries per Flow: 1 048 576 Flows; bpf.Options can change it
 #define MAX_CT_PENDING          131072  // two entries per Flow: 65 536 Flows
 #define MAX_DNAT                16384
 #define MAX_SNAT_REV            524288
@@ -77,10 +77,12 @@ enum drop_reason {
 #define SB_CT_F_SEEN_REPLY      (1U << 1)
 #define SB_CT_F_DNAT            (1U << 2)
 #define SB_CT_F_SNAT            (1U << 3)
+#define SB_CT_F_CONFIRMED       (1U << 4)  // belongs in ct_main; waits in ct_pending if that is full
 
 // counters_misc indices.
 #define SB_MISC_EVENTS_LOST     0
 #define SB_MISC_SNAT_EXHAUSTED  1
+#define SB_MISC_CT_FULL         2       // confirmed Flows that found no room in ct_main
 
 // Default flow timeouts in nanoseconds (R-045.2).
 #define SB_TMO_TCP_EST_NS       (3600ULL * 1000000000ULL)

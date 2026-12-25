@@ -206,7 +206,7 @@ func TestSuiteS4TCPClose(t *testing.T) {
 // Verifies-part: R-045, R-045.2
 func TestSuiteS4RealTCPClose(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s4-tcp"})
-	dp, err := Load()
+	dp, err := Load(Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

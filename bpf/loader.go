@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
@@ -63,8 +64,26 @@ type Dataplane struct {
 	objs songbirdObjects
 }
 
+// DefaultMaxFlows is the number of connections that R-048 asks for.
+const DefaultMaxFlows = 1 << 20
+
+// Options changes the size of the data plane. The zero value has the defaults.
+type Options struct {
+	// MaxFlows is the number of Flows that fit in ct_main; 0 means DefaultMaxFlows.
+	// The memory is reserved at start: about 430 MB for the default, in proportion
+	// for other values. When the table is full, nothing in it breaks; more Flows
+	// work from ct_pending, which has room for 65 536 (ADR-0023).
+	MaxFlows uint32
+}
+
 // Load removes the memlock rlimit and loads the Songbird eBPF objects into the kernel.
-func Load() (*Dataplane, error) {
+func Load(opts Options) (*Dataplane, error) {
+	if opts.MaxFlows == 0 {
+		opts.MaxFlows = DefaultMaxFlows
+	}
+	if opts.MaxFlows > math.MaxUint32/2 {
+		return nil, fmt.Errorf("MaxFlows %d is too large: the limit is %d", opts.MaxFlows, math.MaxUint32/2)
+	}
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock rlimit: %w", err)
 	}
@@ -72,8 +91,9 @@ func Load() (*Dataplane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load songbird spec: %w", err)
 	}
+	spec.Maps["ct_main"].MaxEntries = 2 * opts.MaxFlows // one entry per direction
 	dp := &Dataplane{spec: spec}
-	if err := loadSongbirdObjects(&dp.objs, nil); err != nil {
+	if err := spec.LoadAndAssign(&dp.objs, nil); err != nil {
 		return nil, fmt.Errorf("load songbird objects: %w", err)
 	}
 	return dp, nil

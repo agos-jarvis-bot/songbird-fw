@@ -46,32 +46,37 @@ static __always_inline enum sb_tuple sb_skb_tuple(struct __sk_buff *skb, __u32 o
     return SB_TUPLE_FULL;
 }
 
-// Entry of key, if the Policies still permit its Flow. Normally XDP has just asked
-// them; it has not on a card where it is missing (R-054).
-static __always_inline const struct ct_entry *sb_egress_entry(const struct ct_key *key) {
+static __always_inline int sb_egress_fits(const struct ct_entry *e, __u16 in_if, __u16 out_if) {
+    return e && e->in_if == in_if && (!out_if || e->out_if == out_if);
+}
+
+// Whether the packets of key may arrive on in_if and leave through out_if (0 = any),
+// and the Policies still permit the Flow. Normally XDP has just asked them; it has
+// not on a card where it is missing (R-054).
+static __always_inline int sb_egress_flow(const struct ct_key *key, __u16 in_if, __u16 out_if) {
+    // Both tables can have a Flow with these addresses and ports, on different
+    // Interfaces, so look for the one that fits.
     struct sb_reclass_ctx rc = {};
     struct ct_entry *e = sb_ct_lookup(key, 0);
-    if (!e) {
+    if (!sb_egress_fits(e, in_if, out_if)) {
         e = sb_ct_lookup(key, 1);
-        if (e) {
+        if (sb_egress_fits(e, in_if, out_if)) {
             rc.pending = 1;
         } else {
             // Another CPU may have moved the Flow to ct_main between the two lookups.
             e = sb_ct_lookup(key, 0);
+            if (!sb_egress_fits(e, in_if, out_if)) {
+                return 0;
+            }
         }
-    }
-    if (!e) {
-        return 0;
     }
     rc.gen_seq = sb_gen_seq();
     if (e->policy_gen != rc.gen_seq) {
         rc.in_if = e->in_if;
         rc.out_if = e->out_if;
-        if (!sb_ct_reclassify(&rc, key, e)) {
-            return 0;
-        }
+        return sb_ct_reclassify(&rc, key, e);
     }
-    return e;
+    return 1;
 }
 
 // Whether XDP accepted the forwarded IPv4 packet at off from in_if to out_if.
@@ -91,9 +96,8 @@ static __noinline int sb_egress_accepted(struct __sk_buff *skb, __u32 off,
         // useless to the receiver.
         return 1;
     }
-    const struct ct_entry *e = sb_egress_entry(key);
-    if (e) {
-        return e->in_if == in_if && e->out_if == out_if;
+    if (sb_egress_flow(key, in_if, out_if)) {
+        return 1;
     }
 
     // ICMP error about a Flow (R-045.1): it goes back to the sender of the embedded
@@ -111,8 +115,7 @@ static __noinline int sb_egress_accepted(struct __sk_buff *skb, __u32 off,
     if (sb_skb_tuple(skb, off + (__u32)ip.ihl * 4 + 8, &ip, &inner) != SB_TUPLE_FULL || ip.saddr != receiver) {
         return 0;
     }
-    e = sb_egress_entry(&inner);
-    return e && e->in_if == out_if;
+    return sb_egress_flow(&inner, out_if, 0);
 }
 
 static __always_inline int sb_egress_check(struct __sk_buff *skb) {

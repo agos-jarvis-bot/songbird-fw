@@ -42,7 +42,7 @@ func udpService(t *testing.T, ns, addr, name string) <-chan string {
 // Verifies-part: R-033, R-045, R-054
 func TestSuiteS5ActiveFlows(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s5-act"})
-	dp, err := bpf.Load()
+	dp, err := bpf.Load(bpf.Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("bpf.Load: %v", err)
 	}

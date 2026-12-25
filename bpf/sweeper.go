@@ -23,6 +23,7 @@ const (
 
 	MiscEventsLost    uint32 = 0
 	MiscSNATExhausted uint32 = 1
+	MiscCTFull        uint32 = 2
 )
 
 // FlowTimeouts holds configurable conntrack timeouts (R-045.2).

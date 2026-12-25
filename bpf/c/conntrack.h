@@ -4,7 +4,8 @@
 // Features:
 //   - Every new Flow starts in ct_pending and moves to ct_main only when its
 //     originator answers the other side (ADR-0022), so a flood of spoofed
-//     packets cannot evict established Flows
+//     packets cannot fill it. ct_main never evicts: if it is full, a new Flow
+//     works from ct_pending until there is room (ADR-0023)
 //   - TCP FSM (SYN_SENT, SYN_RECV in ct_pending -> ESTABLISHED in ct_main -> FIN_WAIT/CLOSE)
 //   - UDP unidirectional (60s) -> bidirectional (180s on SEEN_REPLY)
 //   - ICMP echo + ICMP error RELATED lookup (embedded inner header, R-045.1)
@@ -31,6 +32,8 @@
 #define SB_TCP_SYN 0x02
 #define SB_TCP_RST 0x04
 #define SB_TCP_ACK 0x10
+
+#define SB_EEXIST 17  // errno.h of the C library is not available here
 
 static __always_inline __u64 sb_ct_tmo_ns(__u8 state, __u8 proto, __u8 flags) {
     __u32 zero = 0;
@@ -266,6 +269,33 @@ static __noinline int sb_ct_end_closed(const struct ct_key *key,
     return 0;
 }
 
+// A new Flow starts. End what ct_main still holds of an older one with the same
+// addresses and ports: it has expired but is not swept yet, or only one direction is
+// left. It would take the answers to the new Flow, or its place.
+static __noinline int sb_ct_end_old(const struct ct_key *key, __u64 now) {
+    if (!key) {
+        return 0;
+    }
+    struct ct_key reply;
+    const struct ct_key *k = key;
+    const struct ct_entry *e = bpf_map_lookup_elem(&ct_main, key);
+    if (e) {
+        if (sb_ct_alive(e, now, key->proto, 0)) {
+            return 0;  // in use on another Interface
+        }
+    } else {
+        sb_ct_build_reply(key, &reply);
+        k = &reply;
+        e = bpf_map_lookup_elem(&ct_main, &reply);
+        if (!e) {
+            return 0;
+        }
+    }
+    sb_ct_end(k, e, 0, e->policy_gen, e->ruleset_id, e->rule_idx,
+              (e->flags & SB_CT_F_REPLY) ? e->out_if : e->in_if, SB_DROP_NONE);
+    return 0;
+}
+
 // Ask the Policies about an active Flow again, because they have changed (ADR-0004,
 // R-054) or because the route has: rc holds the Interfaces of the current packet, and
 // a Policy decision is only valid for the pair of Interfaces it was made for.
@@ -318,27 +348,40 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
 
 // Copy both directions of a confirmed Flow to ct_main, then drop them from
 // ct_pending. p is the entry of key, q the entry of the other direction.
-static __always_inline void sb_ct_promote(struct ct_pending_entry *p,
-                                          struct ct_pending_entry *q,
-                                          const struct ct_key *key) {
-    __u32 zero = 0;
-    struct ct_pending_entry *tmp = bpf_map_lookup_elem(&ct_scratch, &zero);
-    if (!tmp) {
-        return;
+// Returns 0 if ct_main is full; the Flow then stays where it is.
+//
+// Two CPUs can have packets of the same Flow. Only the one that creates the entry of
+// key goes on; otherwise one could delete what the other has just written, and leave
+// half a Flow. An older Flow cannot be in the way: sb_ct_end_old has removed it,
+// unless it is in use on another Interface.
+static __always_inline int sb_ct_promote(struct ct_pending_entry *p,
+                                         struct ct_pending_entry *q,
+                                         const struct ct_key *key) {
+    long err = bpf_map_update_elem(&ct_main, key, &p->e, BPF_NOEXIST);
+    if (err) {
+        return err == -SB_EEXIST;
     }
-    __builtin_memcpy(&tmp->e, &p->e, sizeof(tmp->e));
-    tmp->e.state = SB_CT_ESTABLISHED;
-    if (bpf_map_update_elem(&ct_main, key, &tmp->e, BPF_ANY)) {
-        return;  // stays pending; the next packet tries again
-    }
-    __builtin_memcpy(&tmp->e, &q->e, sizeof(tmp->e));
-    tmp->e.state = SB_CT_ESTABLISHED;
-    if (bpf_map_update_elem(&ct_main, &p->e.peer, &tmp->e, BPF_ANY)) {
+    if (bpf_map_update_elem(&ct_main, &p->e.peer, &q->e, BPF_ANY)) {
         bpf_map_delete_elem(&ct_main, key);
-        return;
+        return 0;
     }
     bpf_map_delete_elem(&ct_pending, &p->e.peer);
     bpf_map_delete_elem(&ct_pending, key);
+    return 1;
+}
+
+// The originator has confirmed the Flow (ADR-0022). From now on the rules and
+// timeouts of an established Flow apply, in whichever table it is (ADR-0023).
+static __always_inline void sb_ct_confirm(struct ct_pending_entry *p,
+                                          struct ct_pending_entry *q,
+                                          const struct ct_key *key) {
+    p->e.flags |= SB_CT_F_CONFIRMED;
+    q->e.flags |= SB_CT_F_CONFIRMED;
+    p->e.state = SB_CT_ESTABLISHED;
+    q->e.state = SB_CT_ESTABLISHED;
+    if (!sb_ct_promote(p, q, key)) {
+        sb_inc_misc(SB_MISC_CT_FULL);
+    }
 }
 
 // The largest amount of data a server may send before the first ACK of the
@@ -362,7 +405,7 @@ static __always_inline int sb_tcp_expected(__u32 number, __u32 expected) {
     return expected && number == expected;
 }
 
-// RST, FIN and the ACK of a FIN on a Flow in ct_main; e is the entry of the packet.
+// RST, FIN and the ACK of a FIN on a confirmed Flow; e is the entry of the packet.
 // A closed connection expires after seconds of silence instead of an hour, so a
 // stranger must not be able to close it with a guessed packet:
 // - a RST counts only with the exact number that its receiver expects (RFC 5961);
@@ -370,11 +413,11 @@ static __always_inline int sb_tcp_expected(__u32 number, __u32 expected) {
 //   of the last ACK, because data can still be on the way.
 // The packet passes in any case: the receiver decides what it means. A RST that
 // follows data at once is therefore missed; the Flow then ends with its timeout.
-static __noinline int sb_ct_tcp_close(const struct sb_parsed_pkt *pkt, struct ct_entry *e) {
+static __noinline int sb_ct_tcp_close(const struct sb_parsed_pkt *pkt, struct ct_entry *e, __u32 pending) {
     if (!pkt || !e) {
         return 0;
     }
-    struct ct_entry *pe = bpf_map_lookup_elem(&ct_main, &e->peer);
+    struct ct_entry *pe = sb_ct_lookup(&e->peer, pending);
     if (!pe) {
         return 0;
     }
@@ -398,6 +441,17 @@ static __noinline int sb_ct_tcp_close(const struct sb_parsed_pkt *pkt, struct ct
         }
     }
     return 0;
+}
+
+// Rules for a TCP packet of a confirmed Flow; e is the entry of the packet.
+static __always_inline void sb_ct_tcp_packet(const struct sb_parsed_pkt *pkt, struct ct_entry *e, __u32 pending) {
+    __u8 f = pkt->tcp_flags;
+    if ((f & (SB_TCP_RST | SB_TCP_FIN)) || sb_tcp_expected(pkt->tcp_ack, e->fin_ack)) {
+        sb_ct_tcp_close(pkt, e, pending);
+    }
+    if ((f & (SB_TCP_ACK | SB_TCP_RST)) == SB_TCP_ACK && e->tcp_ack != pkt->tcp_ack) {
+        e->tcp_ack = pkt->tcp_ack;
+    }
 }
 
 // TCP handshake of a pending Flow. The client confirms it with an ACK that
@@ -432,16 +486,18 @@ static __always_inline void sb_ct_pending_tcp(const struct sb_parsed_pkt *pkt,
             // cookies), and we do not know which answer reached the client:
             // keep the first and the latest.
             __u32 isn = pkt->tcp_seq;
-            if (p->e.state != SB_CT_SYN_RECV) {
-                p->srv_isn = isn;
-                q->srv_isn = isn;
-            }
             p->srv_isn_last = isn;
             q->srv_isn_last = isn;
-            p->e.state = SB_CT_SYN_RECV;
-            q->e.state = SB_CT_SYN_RECV;
-            p->e.flags |= SB_CT_F_SEEN_REPLY;
-            q->e.flags |= SB_CT_F_SEEN_REPLY;
+            // Only for the first one: at a repeated SYN-ACK another CPU may be
+            // confirming the Flow, and its state and flags must not be undone.
+            if (p->e.state == SB_CT_SYN_SENT) {
+                p->srv_isn = isn;
+                q->srv_isn = isn;
+                p->e.flags |= SB_CT_F_SEEN_REPLY;
+                q->e.flags |= SB_CT_F_SEEN_REPLY;
+                p->e.state = SB_CT_SYN_RECV;
+                q->e.state = SB_CT_SYN_RECV;
+            }
         }
         return;
     }
@@ -452,7 +508,7 @@ static __always_inline void sb_ct_pending_tcp(const struct sb_parsed_pkt *pkt,
     if (!sb_tcp_acks(pkt->tcp_ack, p->srv_isn) && !sb_tcp_acks(pkt->tcp_ack, p->srv_isn_last)) {
         return;
     }
-    sb_ct_promote(p, q, key);
+    sb_ct_confirm(p, q, key);
 }
 
 // Packet of a Flow in ct_pending, already counted on p, the entry of key: restore
@@ -490,14 +546,27 @@ static __noinline int sb_ct_pending(const struct sb_parsed_pkt *pkt,
         }
     }
 
+    if (p->e.flags & SB_CT_F_CONFIRMED) {
+        if (key->proto == IPPROTO_TCP) {
+            sb_ct_tcp_packet(pkt, &p->e, 1);
+        }
+        // ct_main was full: try again. Only for packets of the originator, as at
+        // the first attempt, so that two CPUs do not move the same Flow at once.
+        if (!(p->e.flags & SB_CT_F_REPLY) && p->e.state != SB_CT_CLOSE) {
+            sb_ct_promote(p, q, key);
+        }
+        return 0;
+    }
     if (key->proto == IPPROTO_TCP) {
         sb_ct_pending_tcp(pkt, key, p, q);
     } else if (p->e.flags & SB_CT_F_REPLY) {
-        p->e.flags |= SB_CT_F_SEEN_REPLY;
-        q->e.flags |= SB_CT_F_SEEN_REPLY;
+        if (!(q->e.flags & SB_CT_F_SEEN_REPLY)) {  // once, as for a SYN-ACK
+            p->e.flags |= SB_CT_F_SEEN_REPLY;
+            q->e.flags |= SB_CT_F_SEEN_REPLY;
+        }
     } else if (p->e.flags & SB_CT_F_SEEN_REPLY) {
         // UDP, ICMP echo: the originator sends again after a reply.
-        sb_ct_promote(p, q, key);
+        sb_ct_confirm(p, q, key);
     }
     return 0;
 }
@@ -603,7 +672,9 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
             rc.pending = 1;
         }
     }
-    if (e && key.proto == IPPROTO_TCP && (e->state == SB_CT_CLOSE || (!rc.pending && (e->flags & SB_CT_F_REPLY))) &&
+    // A confirmed Flow follows the same rules in both tables.
+    __u32 confirmed = e && (!rc.pending || (e->flags & SB_CT_F_CONFIRMED));
+    if (e && key.proto == IPPROTO_TCP && (e->state == SB_CT_CLOSE || (confirmed && (e->flags & SB_CT_F_REPLY))) &&
         (pkt->tcp_flags & (SB_TCP_SYN | SB_TCP_ACK)) == SB_TCP_SYN) {
         // Only the originator may use the ports again, after the connection has
         // closed. The other side is often the whole Internet: its SYN (or SYN+FIN,
@@ -628,17 +699,8 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         e->bytes += pkt_len;
         if (rc.pending) {
             sb_ct_pending(pkt, &key, p);
-            return XDP_PASS;
-        }
-
-        if (key.proto == IPPROTO_TCP) {
-            __u8 f = pkt->tcp_flags;
-            if ((f & (SB_TCP_RST | SB_TCP_FIN)) || sb_tcp_expected(pkt->tcp_ack, e->fin_ack)) {
-                sb_ct_tcp_close(pkt, e);
-            }
-            if ((f & (SB_TCP_ACK | SB_TCP_RST)) == SB_TCP_ACK && e->tcp_ack != pkt->tcp_ack) {
-                e->tcp_ack = pkt->tcp_ack;
-            }
+        } else if (key.proto == IPPROTO_TCP) {
+            sb_ct_tcp_packet(pkt, e, 0);
         }
         return XDP_PASS;
     }
@@ -690,6 +752,7 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         sb_emit_event(SB_EVENT_FLOW_DROP, gen_seq, 0, 0, in_if, SB_DROP_SPOOFED_SOURCE, &key);
         return XDP_DROP;
     }
+    sb_ct_end_old(&key, now);
     return sb_ct_new(pkt, &key, &rc, now, pkt_len);
 }
 

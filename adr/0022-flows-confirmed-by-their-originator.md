@@ -9,7 +9,7 @@
 
 ## Context
 
-The main conntrack table (`ct_main`) has a fixed size. When it is full, a new entry evicts an old one, which can be a connection in use. An attacker who can create entries cheaply can therefore cut other people's connections.
+The main conntrack table (`ct_main`) has a fixed size. When it is full, a new entry evicts an old one (until [ADR-0023](0023-full-table-does-not-break-connections.md)), which can be a connection in use. An attacker who can create entries cheaply can therefore cut other people's connections.
 
 ADR-0003 kept half-open TCP connections in a small separate table, but three kinds of traffic still filled the main one:
 
@@ -40,7 +40,7 @@ The same code dropped packets that belong to a half-open connection: "connection
 - A Policy accepted the Flow at its first packet, so its packets pass in both directions while it is pending. This includes RST and related ICMP errors.
 - Both directions are stored, as in `ct_main`. With NAT (M4) the reply tuple cannot be computed from the original one.
 - A Flow lives as long as either side sends, in both tables. Before, each direction expired alone, so the keepalives of a client did not keep the way back open.
-- The sweeper covers both tables: every `FLOW_NEW` gets a `FLOW_END`, except when an entry is evicted from a full table, or when a new Flow with the same addresses and ports replaces an expired one before the sweep.
+- The sweeper covers both tables: every `FLOW_NEW` gets a `FLOW_END`, except when an entry is evicted from a full table, or when a new Flow with the same addresses and ports replaces an expired one in `ct_pending` before the sweep.
 
 We do not add a SYN proxy now. It can be added in front of this table later.
 

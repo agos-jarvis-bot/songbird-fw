@@ -151,7 +151,7 @@ func udpFrame(dst, src net.HardwareAddr, vids []uint16, srcIP, dstIP string, dpo
 // Verifies-part: R-033, R-056, R-026
 func TestSuiteS5FailClosed(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s5-fc", VLAN: true})
-	dp, err := bpf.Load()
+	dp, err := bpf.Load(bpf.Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("bpf.Load: %v", err)
 	}

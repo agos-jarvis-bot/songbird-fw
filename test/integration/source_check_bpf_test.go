@@ -34,7 +34,7 @@ func asLastFragment(frame []byte) []byte {
 // Verifies: R-060
 func TestSuiteS5SourceCheck(t *testing.T) {
 	top := netns.NewForwardingTopology(t, netns.Options{Prefix: "sb-s5-src", VLAN: true})
-	dp, err := bpf.Load()
+	dp, err := bpf.Load(bpf.Options{MaxFlows: 4096})
 	if err != nil {
 		t.Fatalf("bpf.Load: %v", err)
 	}
