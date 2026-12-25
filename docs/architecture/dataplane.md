@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.9-draft |
+| Version | 3.10-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.10**: a packet belongs to a Flow only if it arrives on the Interface of its direction (§9, `ct_entry.in_if`).
 - **3.9**: every new Flow starts in `ct_pending` and moves to `ct_main` when its originator confirms it ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md), §9); a Flow lives as long as either side sends.
 - **3.8**: RELATED (§9): an ICMP error must be addressed to the sender of the embedded packet, and does not refresh the Flow.
 - **3.7**: post-audit alignment with `bpf/c/*.h` and DD-DP 0.1.6-draft: synced `gen_header` (40 B, §8), `lpm_policy` key (§7.2), `flow_event` (§11), `ssh_port` (§6.1), `snat-exhausted` and SNAT pool status (§10); removed phantom `LOCAL_OUT` flag (§6.2) and `nat.mode = interface` (§10); noted `local-in` does not yet create CT / `FLOW_NEW` (§6.1), anti-spoof reuses `blocklist` (§6.2, §11), and ICMP RELATED looks up the embedded (non-inverted) tuple (§9).
@@ -297,14 +298,14 @@ struct ct_entry {             // 96 bytes, matches bpf/c/types.h and DD §3
     __u8  state;              // SYN_SENT, SYN_RECV, ESTABLISHED, FIN_WAIT, CLOSE
     __u8  flags;              // SB_CT_F_REPLY, SEEN_REPLY, DNAT, SNAT
     __u16 dnat_id;            // entry of the DNAT candidate table, 0 = none
-    __u8  pad[2];             // explicit
+    __u16 in_if;              // logical Interface the packets of this direction arrive on
     struct ct_key peer;       // key of the other direction
 };
 ```
 
 - `LRU_HASH` with **two entries per Flow** (ORIG and REPLY): a reply is found with a direct lookup, without normalising the tuple. `peer` allows re-classification and deletion of both entries from either direction.
 - **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
-- **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies.
+- **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies, if it arrives on the Interface through which the Flow leaves (`in_if` of its entry). A packet with the right addresses from another Interface does not belong to the Flow and takes the normal Policy path.
 - **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main`, then in `ct_pending` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
 - **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
 - **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver, which also emits `FLOW_END` with counters.

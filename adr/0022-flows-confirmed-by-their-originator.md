@@ -34,8 +34,9 @@ The same code dropped packets that belong to a half-open connection: "connection
 
 **Option A.** Every new Flow starts in `ct_pending`, a separate table with room for 65 536 Flows. It moves to `ct_main` at the third step: the originator speaks, the other side answers, the originator speaks again.
 
-- **TCP**: the third step is an ACK whose number matches the sequence number of the SYN-ACK. A spoofed source never sees that number. Up to 65 535 bytes more are accepted, for servers that send data before the first ACK (TCP Fast Open), so a blind ACK succeeds once in 65 536 attempts.
+- **TCP**: the third step is an ACK whose number matches the sequence number of a SYN-ACK, the first or the latest one (a server that uses SYN cookies may answer a repeated SYN with a new number). A spoofed source never sees that number. Up to 65 535 bytes more are accepted, for servers that send data before the first ACK (TCP Fast Open), so a blind ACK succeeds at most once in 32 768 attempts.
 - **UDP and ICMP echo**: the third step is any further packet of the originator after a reply. There is no number to verify.
+- **Each direction has its Interface.** An answer counts only if it arrives on the Interface through which the Flow leaves; the same holds for every later packet. Otherwise an attacker could send the answer of the server too, choose its number and confirm his own Flow. (Added after a review: the first version of this ADR did not have this check.)
 - A Policy accepted the Flow at its first packet, so its packets pass in both directions while it is pending. This includes RST and related ICMP errors.
 - Both directions are stored, as in `ct_main`. With NAT (M4) the reply tuple cannot be computed from the original one.
 - A Flow lives as long as either side sends, in both tables. Before, each direction expired alone, so the keepalives of a client did not keep the way back open.
@@ -61,3 +62,5 @@ We do not add a SYN proxy now. It can be added in front of this table later.
 - **Real hosts** (a botnet) can complete handshakes. This needs a limit per source address.
 - **During a flood, new connections can fail**: a pending Flow survives only until 65 536 newer ones arrive, about 0.65 s at 100 000 packets per second. A handshake normally needs one round trip.
 - **One-way UDP** (syslog, NetFlow) stays pending. If it is evicted, its next packet is accepted again by the Policy, with a second `FLOW_NEW`. M4 must check what this means for the SNAT port of such a Flow.
+- **Route changes**: if the answers of a Flow start to arrive on another Interface (WAN failover, asymmetric routing), they no longer belong to it, and a Flow kept alive by its originator does not recover alone. The Network Driver (M3) must end the Flows of an Interface when its routes change.
+- **False source addresses at the first packet**: a host can still start a Flow with the address of a host behind another Interface. This needs a source check against the routing table (anti-spoofing), which is a separate decision.
