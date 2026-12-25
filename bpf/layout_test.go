@@ -86,6 +86,8 @@ func TestDropReasonWireValues(t *testing.T) {
 		"fragment-dropped":    songbirdDropReasonSB_DROP_FRAGMENT_DROPPED,
 		"ct-invalid":          songbirdDropReasonSB_DROP_CT_INVALID,
 		"policy-change":       songbirdDropReasonSB_DROP_POLICY_CHANGE,
+		"unmanaged-interface": songbirdDropReasonSB_DROP_UNMANAGED_INTERFACE,
+		"not-routable":        songbirdDropReasonSB_DROP_NOT_ROUTABLE,
 	}
 	expectedIdx := []string{
 		"none", "malformed", "ipv6-unsupported", "blocklist", "no-ruleset",

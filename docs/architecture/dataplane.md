@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.10-draft |
+| Version | 3.11-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.11**: XDP never passes a packet it cannot decide about: unknown Interface or VLAN, no route, broadcast and multicast are dropped (§5, §6); DHCP is exempt from Policies only when it is addressed to the firewall.
 - **3.10**: a packet belongs to a Flow only if it arrives on the Interface of its direction (§9, `ct_entry.in_if`).
 - **3.9**: every new Flow starts in `ct_pending` and moves to `ct_main` when its originator confirms it ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md), §9); a Flow lives as long as either side sends.
 - **3.8**: RELATED (§9): an ICMP error must be addressed to the sender of the embedded packet, and does not refresh the Flow.
@@ -133,11 +134,11 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 ## 5. Parsing
 
 - **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With `rxvlan` offload active the NIC strips the tag: disable it (`ethtool -K <if> rxvlan off`) or read it with the kfunc `bpf_xdp_metadata_rx_vlan_tag` (kernel ≥ 6.8, driver-dependent).
-- **Logical Interfaces**: map `{physical ifindex, vlan id} → logical Interface id`, maintained by the Network Driver. All later lookups use the logical id.
+- **Logical Interfaces**: map `{physical ifindex, vlan id} → logical Interface id`, maintained by the Network Driver. All later lookups use the logical id. A frame that matches no entry is dropped with reason `unmanaged-interface`, ARP included. A frame with two tags matches none, because the parent of a VLAN is always a Physical Interface.
 - **PPPoE** (WAN on FTTH): session frames (ethertype `0x8864`) are parsed to the inner IPv4 header, and `{physical ifindex, session id} → logical id` (`ppp0`). Whether XDP metadata reaches TC on `ppp0` is **not verified**; the fallback is to classify PPPoE traffic in TC ingress on `ppp0` (see §15, ADR-0007).
 - **IPv4**: header length from `ihl * 4`. Non-initial fragments follow [ADR-0005](../../adr/0005-ipv4-fragments.md): dropped and counted when forwarded; passed to the kernel for reassembly, rate-limited, when addressed to the firewall itself.
 - **IPv6 (interim)**: the Ethertype is recognised and the packet is **dropped and counted** with reason `ipv6-unsupported`. It is never passed, because passing would forward it unfiltered. When IPv6 is designed, this rule is replaced by the full parser (extension headers, NDP exceptions required by R-005).
-- **Always allowed before any Policy**: ARP; DHCP requests (UDP 67) on Interfaces where the DHCP server is active.
+- **Always allowed before any Policy**: ARP; DHCP **addressed to the firewall** (255.255.255.255 or the address of the ingress Interface): requests (UDP 67) on Interfaces where the DHCP server is active, replies (UDP 68) for the DHCP client. The same ports to any other address are ordinary traffic. Consequence: the DHCP client of the firewall must set the broadcast flag, because a unicast offer is addressed to an address that is not configured yet.
 - **Address representation**: one 128-bit format; IPv4 mapped as `::ffff:a.b.c.d`. Kept although IPv6 is deferred, so that adding IPv6 does not change the layout of keys.
 
 ## 6. Traffic classes
@@ -148,6 +149,7 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 | **Local-in** | Addressed to an address of the firewall, not matched by a DNAT candidate | Strict owner rule (`local_addrs[daddr] == in_logical_if`), `allowAccess` and the System Services listening on that Interface |
 | **Local-out** | Originated by the firewall (DNS upstream queries, Git push, ACME, alerting) | Always allowed; tracked so that replies are accepted |
 | **Control** | ARP, DHCP to the firewall | Always allowed (§5) |
+| **Not routable** | None of the above and no usable route: no route, broadcast, multicast, reserved addresses, an address of the firewall that is not in `local_addrs` | Dropped with reason `not-routable`. The sender gets no ICMP "unreachable" |
 
 ### 6.1 Local-in
 
@@ -348,7 +350,7 @@ struct flow_event {          // 80 bytes, matches bpf/c/types.h and DD §3
 ```
 
 - **Matched Policy identifier**: the Event Collector translates `(policy_gen, ruleset_id, rule_idx)` into `(RuleSet name, Policy name)` using the name table of that generation. The Control Plane keeps the tables of the current and the previous generations long enough for in-flight events.
-- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`.
+- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`, `unmanaged-interface`, `not-routable`.
 - **Rate limiting** (R-026.1): token bucket per CPU for drop events; drops are always counted; if `bpf_ringbuf_reserve` fails, `events_lost` is incremented.
 - **Counters**: `PERCPU_ARRAY` per Policy (packets, bytes, hits) and per drop reason. They feed `/health`, `/metrics` and the charts (R-032, R-051).
 - **Pseudonymisation** (R-037) is applied in Go by the Event Collector before writing to disk, not in BPF.

@@ -43,14 +43,25 @@ const struct ev_rl_val        *_unused_ev_rl_val        __attribute__((unused));
 const struct ct_timeouts_val  *_unused_ct_timeouts_val  __attribute__((unused));
 const enum drop_reason        *_unused_drop_reason      __attribute__((unused));
 
+#define SB_IF_NO_ROUTE  0       // no route, broadcast, multicast, address of the firewall
+#define SB_IF_UNMANAGED 0xFFFF  // the route leaves through a device Songbird does not manage
+
 // Resolve egress logical Interface via kernel FIB in its own stack frame so
 // struct bpf_fib_lookup (64 B) does not overlap with sb_ct_process's stack.
-// Returns logical_if (>0), 0 to XDP_PASS (kernel handles unreachable/local),
-// or 0xFFFF to XDP_DROP (no managed egress interface).
+// Returns the logical Interface, SB_IF_NO_ROUTE or SB_IF_UNMANAGED. The kernel must
+// never get a packet for which we have no answer: it could forward or deliver it
+// without a Policy (e.g. when only the parent of a VLAN has forwarding disabled).
 static __noinline __u16 sb_fib_out_if(struct xdp_md *ctx,
                                       const struct sb_parsed_pkt *pkt) {
     if (!ctx || !pkt) {
-        return 0;
+        return SB_IF_NO_ROUTE;
+    }
+    // Never forwarded: 0/8, 127/8, multicast, reserved, limited broadcast. The
+    // lookup would answer with the default route, but the kernel delivers most of
+    // them to the firewall itself.
+    __u8 net = pkt->daddr[12];
+    if (net == 0 || net == 127 || net >= 224) {
+        return SB_IF_NO_ROUTE;
     }
     struct bpf_fib_lookup fib = {};
     fib.family = AF_INET;
@@ -63,7 +74,7 @@ static __noinline __u16 sb_fib_out_if(struct xdp_md *ctx,
 
     long rc = bpf_fib_lookup(ctx, &fib, sizeof(fib), 0);
     if (rc != BPF_FIB_LKUP_RET_SUCCESS && rc != BPF_FIB_LKUP_RET_NO_NEIGH) {
-        return 0;
+        return SB_IF_NO_ROUTE;
     }
 
     struct if_logical_key out_lk = {
@@ -73,7 +84,7 @@ static __noinline __u16 sb_fib_out_if(struct xdp_md *ctx,
     };
     __u16 *out_if_ptr = bpf_map_lookup_elem(&if_logical, &out_lk);
     if (!out_if_ptr) {
-        return 0xFFFF;
+        return SB_IF_UNMANAGED;
     }
     return *out_if_ptr;
 }
@@ -108,17 +119,30 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         sb_drop_pkt_event(0, pkt.drop_reason, &pkt);
         return XDP_DROP;
     }
-    if (act == SB_PARSE_PASSTHROUGH) {
-        return XDP_PASS;
-    }
 
-    // Resolve ingress logical Interface from (phys_ifindex, outermost vlan_id).
+    // Resolve ingress logical Interface from (phys_ifindex, vlan_id). Everything
+    // that arrives on an Interface we do not know is dropped, ARP included.
     struct if_logical_key in_lk = {
         .phys_ifindex = ctx->ingress_ifindex,
         .vlan_id = (pkt.vlan_count > 0) ? pkt.vlan_ids[0] : 0,
         .pad = 0,
     };
     __u16 *in_if_ptr = bpf_map_lookup_elem(&if_logical, &in_lk);
+    // A frame with two tags belongs to no Interface (the parent of a VLAN is a
+    // Physical Interface). The kernel skips an outer tag with id 0, so {0, 100}
+    // would look like untagged traffic here and arrive on VLAN 100 there.
+    if (!in_if_ptr || pkt.vlan_count > 1) {
+        if (act == SB_PARSE_PASSTHROUGH) {
+            sb_inc_drop(SB_DROP_UNMANAGED_INTERFACE);  // not IP: no tuple for an event
+        } else {
+            sb_drop_pkt_event(0, SB_DROP_UNMANAGED_INTERFACE, &pkt);
+        }
+        return XDP_DROP;
+    }
+    __u16 in_if = *in_if_ptr;
+    if (act == SB_PARSE_PASSTHROUGH) {
+        return XDP_PASS;
+    }
 
     // Non-initial IPv4 fragments (ADR-0005, R-053): allow local reassembly
     // when addressed to an address owned by the ingress Interface; drop all
@@ -127,18 +151,12 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         struct local_addr_key fak;
         __builtin_memcpy(fak.addr, pkt.daddr, 16);
         __u16 *fowner = bpf_map_lookup_elem(&local_addrs, &fak);
-        if (fowner && in_if_ptr && *fowner == *in_if_ptr) {
+        if (fowner && *fowner == in_if) {
             return XDP_PASS;
         }
-        sb_drop_pkt_event(in_if_ptr ? *in_if_ptr : 0, SB_DROP_FRAGMENT_DROPPED, &pkt);
+        sb_drop_pkt_event(in_if, SB_DROP_FRAGMENT_DROPPED, &pkt);
         return XDP_DROP;
     }
-
-    if (!in_if_ptr) {
-        // Unpopulated if_logical (e.g. L1 parser unit test): pass.
-        return XDP_PASS;
-    }
-    __u16 in_if = *in_if_ptr;
 
     // Anti-spoof invariant (#22): drop incoming packets spoofing a firewall IP.
     // Reuses SB_DROP_BLOCKLIST while wire drop reasons 0..13 stay fixed (DD §10).
@@ -149,10 +167,17 @@ int sb_xdp_entry(struct xdp_md *ctx) {
         return XDP_DROP;
     }
 
-    // DHCP (dataplane.md §5, DM-34): requests (dport 67) are admitted only on
-    // Interfaces with dhcp_active; server replies (dport 68) pass until a
-    // dedicated dhcp_client flag is added to local_in_cfg.
-    if (pkt.flags & SB_PKT_F_DHCP) {
+    __builtin_memcpy(ak.addr, pkt.daddr, 16);
+    __u16 *owner_ptr = bpf_map_lookup_elem(&local_addrs, &ak);
+
+    // DHCP to the firewall (dataplane.md §5, DM-34): requests (dport 67) are
+    // admitted only on Interfaces with dhcp_active; server replies (dport 68) pass
+    // until a dedicated dhcp_client flag is added to local_in_cfg. DHCP ports to any
+    // other address are ordinary traffic and need a Policy.
+    __u32 daddr4;
+    __builtin_memcpy(&daddr4, &pkt.daddr[12], sizeof(daddr4));
+    if ((pkt.flags & SB_PKT_F_DHCP) &&
+        (daddr4 == bpf_htonl(INADDR_BROADCAST) || (owner_ptr && *owner_ptr == in_if))) {
         if (bpf_ntohs(pkt.dport) == 67) {
             __u32 idx = (__u32)in_if;
             struct local_in_cfg *cfg = bpf_map_lookup_elem(&local_in_map, &idx);
@@ -166,17 +191,16 @@ int sb_xdp_entry(struct xdp_md *ctx) {
     }
 
     // Local-in traffic (M2-06: strict owner rule + allowAccess + System Services).
-    __builtin_memcpy(ak.addr, pkt.daddr, 16);
-    __u16 *owner_ptr = bpf_map_lookup_elem(&local_addrs, &ak);
     if (owner_ptr) {
         return sb_check_local_in(in_if, *owner_ptr, &pkt);
     }
 
     __u16 out_if = sb_fib_out_if(ctx, &pkt);
-    if (out_if == 0) {
-        return XDP_PASS;
+    if (out_if == SB_IF_NO_ROUTE) {
+        sb_drop_pkt_event(in_if, SB_DROP_NOT_ROUTABLE, &pkt);
+        return XDP_DROP;
     }
-    if (out_if == 0xFFFF) {
+    if (out_if == SB_IF_UNMANAGED) {
         sb_drop_pkt_event(in_if, SB_DROP_NO_RULESET, &pkt);
         return XDP_DROP;
     }

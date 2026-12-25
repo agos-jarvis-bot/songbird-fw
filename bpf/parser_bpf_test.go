@@ -153,14 +153,16 @@ func runBoth(t *testing.T, prod *songbirdObjects, harness *parseharnessObjects, 
 	if err != nil {
 		t.Fatalf("sb_parse_harness Run failed: %v", err)
 	}
-	if resProd != resH {
-		t.Errorf("verdict mismatch: sb_xdp_entry=%d, sb_parse_harness=%d", resProd, resH)
-	}
 	var parsed parseharnessSbParsedPkt
 	if err := harness.LastParsed.Lookup(uint32(0), &parsed); err != nil {
 		t.Fatalf("lookup last_parsed: %v", err)
 	}
-	return resProd, parsed
+	// After a successful parse the verdict of sb_xdp_entry depends on routes and
+	// Policies, which are not the subject here.
+	if parsed.Action != parseActionOK && resProd != resH {
+		t.Errorf("verdict mismatch: sb_xdp_entry=%d, sb_parse_harness=%d", resProd, resH)
+	}
+	return resH, parsed
 }
 
 // TestSuiteS2Parser runs Test Plan §6 suite S2 (L1-PARSE) via BPF_PROG_TEST_RUN.
@@ -175,6 +177,11 @@ func TestSuiteS2Parser(t *testing.T) {
 		t.Fatalf("loadSongbirdObjects: %v", err)
 	}
 	defer func() { _ = prod.Close() }()
+	// BPF_PROG_TEST_RUN packets arrive on the loopback device, ifindex 1. An
+	// unknown Interface would drop them before the parser's answer counts.
+	if err := prod.IfLogical.Put(songbirdIfLogicalKey{PhysIfindex: 1}, uint16(1)); err != nil {
+		t.Fatalf("register loopback: %v", err)
+	}
 
 	var harness parseharnessObjects
 	if err := loadParseharnessObjects(&harness, nil); err != nil {
