@@ -1,6 +1,7 @@
 package compile_test
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -71,6 +72,52 @@ func TestEffectiveList(t *testing.T) {
 	}
 	if p := m.Pair(m.Interface("lan1"), m.Interface("lan1")); p != nil {
 		t.Error("there is a pair lan1 -> lan1 (W-007)")
+	}
+}
+
+// The Validator rejects FQDN and MAC Addresses in a rule. If one got past it, the rule
+// must not silently lose it.
+// Verifies-part: R-012.4
+func TestAddressWithoutIPInARule(t *testing.T) {
+	o := configtest.Object
+	tree := configtest.Tree(t, network(
+		o("Address", "name", `{fqdn: www.example.com}`),
+		o("RuleSet", "rs", `{from: lan1, to: wan1, rules: [{name: r, source: [any], destination: [host-a], service: [any], action: drop}]}`))...)
+	tree.RuleSets[0].Spec.Rules[0].Destination = append(tree.RuleSets[0].Spec.Rules[0].Destination, "name")
+	if _, err := compile.NewModel(tree); err == nil || !strings.Contains(err.Error(), "address name is neither") {
+		t.Errorf("got %v, want an error that names the address", err)
+	}
+}
+
+// The Validator does not check DM-36 yet, so NewModel must: the data plane cannot hold
+// more rules, and nobody may get an answer about a configuration that cannot be loaded.
+// Verifies-part: R-061
+func TestTooManyRules(t *testing.T) {
+	o := configtest.Object
+	build := func(n int, intraZone string) error {
+		rules := make([]string, n)
+		for i := range rules {
+			rules[i] = fmt.Sprintf(`{name: r%d, %s}`, i, accept)
+		}
+		_, err := compile.NewModel(configtest.Tree(t,
+			o("Interface", "lan1", `{type: physical, device: eth1}`),
+			o("Interface", "lan2", `{type: physical, device: eth2}`),
+			o("Zone", "internal", `{interfaces: [lan1, lan2], intraZoneTraffic: `+intraZone+`}`),
+			// Half of them in another RuleSet: the limit is for the whole list.
+			o("RuleSet", "a", `{from: lan1, to: lan2, rules: [`+strings.Join(rules[:n/2], ", ")+`]}`),
+			o("RuleSet", "b", `{from: lan1, to: internal, rules: [`+strings.Join(rules[n/2:], ", ")+`]}`),
+		))
+		return err
+	}
+	for _, c := range []struct {
+		n         int
+		intraZone string
+		ok        bool
+	}{{1024, "deny", true}, {1025, "deny", false}, {1023, "allow", true}, {1024, "allow", false}} {
+		err := build(c.n, c.intraZone)
+		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "lan1 -> lan2 has")) {
+			t.Errorf("%d rules, traffic inside the zone %s: %v", c.n, c.intraZone, err)
+		}
 	}
 }
 
@@ -280,7 +327,7 @@ func TestAccess(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	for i, want := range map[string]string{"lan1": "https ping ssh dns", "lan2": "dns dhcp", "wan": ""} {
+	for i, want := range map[string]string{"lan1": "https ping ssh dns", "lan2": "dns dhcp", "wan": "dhcp-client"} {
 		if got := names(i); got != want {
 			t.Errorf("%s offers %q, want %q", i, got, want)
 		}

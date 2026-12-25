@@ -35,9 +35,10 @@ which rule decides, and why the rules before it do not. It needs no firewall.
 Without a packet it lists the RuleSets for each pair of Interfaces, in the order in
 which they are asked. With --from and --to it also lists their rules.
 
-It answers for the configuration alone: static routes that are not in it, and
-addresses given by DHCP, are not known. NAT is explained as designed; the data plane
-does not translate yet.
+It answers for the configuration alone. Static routes are not part of it yet, so an
+address that no subnet and no gateway leads to counts as unreachable. Addresses given
+by DHCP are not known. NAT is explained as designed; the data plane does not translate
+yet.
 Exit status: 0 answered (accepted or dropped), 1 invalid configuration, 2 usage error.
 `
 
@@ -287,6 +288,10 @@ func because(m *compile.Model, a *policy.Answer) string {
 	case policy.ByAccess:
 		return fmt.Sprintf("by the firewall itself: %s on %s (%s)", a.Access.Name, a.From.Name, location(a.Access.Origin))
 	case policy.ShadowedByRule:
+		if a.Rule == nil {
+			return fmt.Sprintf("(%s): the rule that translates the packet does not match it. The Zone %s accepts everything else between its Interfaces, but not translated packets",
+				a.Reason, a.Pair.IntraZone.Metadata.Name)
+		}
 		return fmt.Sprintf("(%s): %s comes before the rule that translates the packet, and matches it too", a.Reason, rule(a.Rule))
 	}
 	text := map[policy.Reason]string{

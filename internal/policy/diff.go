@@ -141,23 +141,20 @@ func translatesAddressOf(m *compile.Model, t *compile.Translation, name string) 
 
 type comparison struct{ old, next *compile.Model }
 
-// impossible returns the addresses that cannot be behind an Interface, in each of the
-// configurations: no route leads there. An address without any route in both of them is
-// not among these, because the configuration does not have static routes yet.
-func (c *comparison) impossible(name string) (old, next compile.Set) {
-	reach := func(m *compile.Model) (behind, noRoute compile.Set) {
-		i := upInterface(m, name)
-		if i == nil {
-			return nil, compile.EveryAddress
-		}
-		r := m.Reach(i)
-		return r.Behind, compile.EveryAddress.Minus(r.Behind).Minus(r.Elsewhere)
+// elsewhere returns the addresses that are not behind an Interface: no route leads
+// there.
+func elsewhere(m *compile.Model, name string) compile.Set {
+	if i := upInterface(m, name); i != nil {
+		return compile.EveryAddress.Minus(m.Behind(i))
 	}
-	before, noRouteBefore := reach(c.old)
-	after, noRouteAfter := reach(c.next)
-	unknown := noRouteBefore.Intersect(noRouteAfter)
-	return compile.EveryAddress.Minus(before).Minus(unknown), compile.EveryAddress.Minus(after).Minus(unknown)
+	return compile.EveryAddress
 }
+
+// dhcp has the services of DHCP. Sent to the firewall itself, they are decided before
+// everything else and without a source check (dataplane.md §5).
+var dhcp = compile.NewSet(compile.Range{Lo: compile.DHCPServer, Hi: compile.DHCPServer}, compile.Range{Lo: compile.DHCPClient, Hi: compile.DHCPClient})
+
+var broadcast = compile.Set{{Lo: 1<<32 - 1, Hi: 1<<32 - 1}}
 
 // way compares two lists of boxes. In each list the first box that contains the
 // traffic decides; without one it is dropped.
@@ -168,10 +165,14 @@ func (c *comparison) way(way Way, old, next []box) []Difference {
 	// The source check drops what cannot come from there (R-060), and what is not
 	// behind the other Interface does not leave through it.
 	before, after := []box{every()}, []box{every()}
-	before[0].src, after[0].src = c.impossible(way.From)
+	before[0].src, after[0].src = elsewhere(c.old, way.From), elsewhere(c.next, way.From)
+	if way.Local {
+		before[0].service = compile.EveryService.Minus(dhcp)
+		after[0].service = before[0].service
+	}
 	if way.To != "" {
 		before, after = append(before, every()), append(after, every())
-		before[1].dst, after[1].dst = c.impossible(way.To)
+		before[1].dst, after[1].dst = elsewhere(c.old, way.To), elsewhere(c.next, way.To)
 	}
 	old, next = append(before, old...), append(after, next...)
 	s := newSpace(slices.Concat(old, next))
@@ -318,6 +319,16 @@ func published(m *compile.Model, fromName, address string, except compile.Set) [
 		return nil
 	}
 	var out []box
+	// DHCP to the address where it arrives is for the firewall itself.
+	toFirewall := every()
+	toFirewall.service = dhcp
+	switch address {
+	case "":
+		toFirewall.dst = ownAddresses(m, fromName)
+		out = append(out, toFirewall)
+	case fromName:
+		out = append(out, toFirewall)
+	}
 	for _, r := range translations(m, from) {
 		t := r.Translation
 		dst := t.Destination.Minus(except)
@@ -399,7 +410,22 @@ func local(m *compile.Model, name string, known bool) []box {
 	if i == nil || len(i.Access) == 0 || (len(i.Subnets) == 0 && !i.Dynamic) {
 		return nil
 	}
-	var out []box
+	own, ownOrBroadcast := compile.EveryAddress, compile.EveryAddress
+	if known {
+		own = ownAddresses(m, name)
+		ownOrBroadcast = own.Union(broadcast)
+	}
+	var out, rest []box
+	for n := range i.Access {
+		b := box{src: i.Access[n].Source, dst: own, service: i.Access[n].Service}
+		b.result = result{Result: Result{Accept: true, Access: &i.Access[n]}, key: "accept"}
+		if len(b.service.Minus(dhcp)) == 0 {
+			b.dst = ownOrBroadcast
+			out = append(out, b)
+			continue
+		}
+		rest = append(rest, b)
+	}
 	for _, r := range translations(m, i) {
 		t := r.Translation
 		b := box{src: compile.EveryAddress, dst: t.Destination, service: t.Service}
@@ -412,16 +438,7 @@ func local(m *compile.Model, name string, known bool) []box {
 		}
 		out = append(out, b)
 	}
-	own := compile.EveryAddress
-	if known {
-		own = ownAddresses(m, name)
-	}
-	for n := range i.Access {
-		b := box{src: i.Access[n].Source, dst: own, service: i.Access[n].Service}
-		b.result = result{Result: Result{Accept: true, Access: &i.Access[n]}, key: "accept"}
-		out = append(out, b)
-	}
-	return out
+	return append(out, rest...)
 }
 
 // Networks lists changes of the Interfaces themselves. They change which way traffic

@@ -290,7 +290,7 @@ func (m *Model) Classifier(ids map[string]uint16) ([]classify.RuleSet, error)
 ```
 
 - A `Set` holds ranges of numbers: IPv4 addresses, or services as `protocol << 16 | port`. The empty set matches **nothing**. In the classifier an empty list means "any", so `Classifier` translates it explicitly: a Policy with IPv6 addresses only must not become one for every address.
-- `Classifier` fails instead of leaving out what the classifier cannot express.
+- `Classifier` fails instead of leaving out what the classifier cannot express. `NewModel` fails when an effective list has more Policies than the Data Plane can hold (DM-36), until the Validator checks it.
 
 ```go
 // Compile is pure and deterministic: the same tree, facts and revision give the same Plan, byte for byte.
@@ -571,7 +571,7 @@ When `supersededBy` is set, the exit code is that of the newer revision's result
 
 `internal/policy` follows the checks of the Data Plane in the same order (`dataplane.md` §5 to §7) and uses its drop reasons:
 
-1. **Source check** (R-060): the route to the source must lead through the Interface where the packet arrives.
+1. **Source check** (R-060): the route to the source must lead through the Interface where the packet arrives. DHCP to the firewall is exempt and is decided before everything else.
 2. **DNAT candidate** (§7.4 there): if a `dnat` Policy translates the packet, everything after this uses the translated destination and port.
 3. **The firewall itself**: `allowAccess`, `trustedHosts` and System Services decide, not the Policies.
 4. **Route** to the destination.
@@ -579,7 +579,7 @@ When `supersededBy` is set, the exit code is that of the newer revision's result
 
 What the YAML does not say, the answer says too, as a note or as a question back:
 
-- **Routes** come from the subnets of the Interfaces and the default gateways. If more than one Interface is possible (two uplinks), `--from` or `--to` must choose.
+- **Routes** come from the subnets of the Interfaces and the default gateways. If more than one Interface is possible (two uplinks), `--from` or `--to` must choose; they never replace a route. An address without a route is dropped, as in the Data Plane, and a note says that static routes are not in the schema yet.
 - **Addresses given by DHCP** are unknown. `--dst wan` asks about the address of `wan`, whatever it is.
 - **NAT** is explained as designed; the Data Plane translates from M4.
 
@@ -602,7 +602,7 @@ What counts as a difference:
 | Dropped for another reason | No |
 | Same connection, other server or other source address | Yes, "translates differently" |
 | A subnet moves to another Interface | Yes, for the traffic that meets other Policies now |
-| An address without a route | Only if it has no route in both configurations and the Policies differ. It could be behind any Interface, since static routes are not in the schema yet |
+| A rule for an address without a route | No: the Data Plane drops such packets (R-060). Static routes are not in the schema yet, so this is also true for networks behind another router |
 | An address given by DHCP in one of the two | Compared by name: "the address of wan" |
 | Connections that are already open | Not looked at |
 

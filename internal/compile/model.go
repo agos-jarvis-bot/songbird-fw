@@ -7,11 +7,11 @@
 package compile
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
 
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
 	"github.com/songbird-fw/songbird-fw/internal/config"
 	"github.com/songbird-fw/songbird-fw/internal/config/v1alpha1"
 	"github.com/songbird-fw/songbird-fw/internal/diag"
@@ -49,8 +49,8 @@ type Access struct {
 	Name    string // "ping", "https", "ssh", "dns", "ntp", "dhcp"
 	Service Set
 	Source  Set // who may use it
-	// Unresolved are names in trustedHosts whose addresses are not known here: FQDN and
-	// MAC Addresses, and groups that contain one.
+	// Unresolved are the FQDN and MAC Addresses in trustedHosts, also those in a group:
+	// their addresses are not known here.
 	Unresolved []string
 	Origin     diag.Origin
 }
@@ -149,11 +149,12 @@ func NewModel(t *config.Tree) (*Model, error) {
 		if b.addresses[name] != o {
 			continue
 		}
-		set, err := b.addressSet([]v1alpha1.ObjectName{name})
-		if err != nil && !errors.Is(err, errNoIPAddress) {
+		// An object with an FQDN or MAC Address in it stands for more than is known here.
+		set, unresolved, err := b.knownAddresses([]v1alpha1.ObjectName{name})
+		if err != nil {
 			return nil, err
 		}
-		if len(set) > 0 {
+		if len(set) > 0 && len(unresolved) == 0 {
 			b.m.Addresses = append(b.m.Addresses, NamedAddress{string(name), set})
 		}
 	}
@@ -311,6 +312,10 @@ func (b *builder) effectiveLists() error {
 					}
 				}
 			}
+			if limit := classify.MaxRulesPerRuleset; len(p.Rules) > limit || (p.DefaultAccept() && len(p.Rules) == limit) {
+				return fmt.Errorf("%s -> %s has %d rules, more than the data plane can hold (%d, with the built-in one of a Zone; DM-36)",
+					from.Name, to.Name, len(p.Rules), limit)
+			}
 			b.m.pairs[[2]string{from.Name, to.Name}] = p
 		}
 	}
@@ -385,13 +390,23 @@ func (b *builder) translation(r *Rule) (*Translation, error) {
 	return t, nil
 }
 
-// errNoIPAddress is returned for FQDN and MAC Addresses, which the Data Plane does not
-// support yet (R-012.4).
-var errNoIPAddress = errors.New("neither a subnet nor a range")
-
 // addressSet is the union of the named Addresses and AddressGroups. IPv6 is left out:
-// a rule with IPv6 addresses only has an empty set and matches no IPv4 packet.
+// a rule with IPv6 addresses only has an empty set and matches no IPv4 packet. It fails
+// on FQDN and MAC Addresses, which the Data Plane does not support yet (R-012.4).
 func (b *builder) addressSet(names []v1alpha1.ObjectName) (Set, error) {
+	s, unresolved, err := b.knownAddresses(names)
+	if err == nil && len(unresolved) > 0 {
+		err = fmt.Errorf("address %s is neither a subnet nor a range (R-012.4)", unresolved[0])
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// knownAddresses is like addressSet, but returns the names of FQDN and MAC Addresses
+// next to the addresses that are known.
+func (b *builder) knownAddresses(names []v1alpha1.ObjectName) (known Set, unresolved []string, err error) {
 	var ranges []Range
 	var add func(name v1alpha1.ObjectName) error
 	add = func(name v1alpha1.ObjectName) error {
@@ -425,16 +440,17 @@ func (b *builder) addressSet(names []v1alpha1.ObjectName) (Set, error) {
 				}
 				return nil
 			}
-			return fmt.Errorf("address %s: %w", name, errNoIPAddress)
+			unresolved = append(unresolved, string(name))
+			return nil
 		}
 		return fmt.Errorf("no address %s", name)
 	}
 	for _, n := range names {
 		if err := add(n); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return NewSet(ranges...), nil
+	return NewSet(ranges...), unresolved, nil
 }
 
 // serviceSet is the union of the named Services and ServiceGroups. An icmpv6 entry is
@@ -526,17 +542,10 @@ func (b *builder) access() error {
 			httpsPort = uint16(*p) // #nosec G115 -- 1-65535 by schema
 		}
 		if len(sys.Spec.Admin.TrustedHosts) > 0 {
-			trusted = nil
-		}
-		for _, name := range sys.Spec.Admin.TrustedHosts {
-			hosts, err := b.addressSet([]v1alpha1.ObjectName{name})
-			if errors.Is(err, errNoIPAddress) {
-				unresolved = append(unresolved, string(name))
-				continue
-			} else if err != nil {
+			var err error
+			if trusted, unresolved, err = b.knownAddresses(sys.Spec.Admin.TrustedHosts); err != nil {
 				return err
 			}
-			trusted = trusted.Union(hosts)
 		}
 	}
 	one := func(proto uint8, port uint16) Range {
@@ -558,6 +567,13 @@ func (b *builder) access() error {
 				return fmt.Errorf("interface %s: unknown access method %s", itf.Name, method)
 			}
 			itf.Access = append(itf.Access, a)
+		}
+		if itf.Dynamic {
+			// Answers of the DHCP server to the firewall (dataplane.md §5).
+			itf.Access = append(itf.Access, Access{
+				Name: "dhcp-client", Service: Set{{DHCPClient, DHCPClient}}, Source: EveryAddress,
+				Origin: b.m.tree.Origin(i, "/spec/ipv4/mode"),
+			})
 		}
 	}
 	if sys == nil || sys.Spec.SystemServices == nil {
@@ -583,7 +599,7 @@ func (b *builder) access() error {
 	for _, i := range b.m.Interfaces {
 		if pool, ok := ss.DHCP[i.Name]; ok && on(pool.Enabled) {
 			i.Access = append(i.Access, Access{
-				Name: "dhcp", Service: NewSet(one(protoUDP, 67)), Source: EveryAddress,
+				Name: "dhcp", Service: Set{{DHCPServer, DHCPServer}}, Source: EveryAddress,
 				Origin: b.m.tree.Origin(sys, "/spec/systemServices/dhcp/"+i.Name),
 			})
 		}

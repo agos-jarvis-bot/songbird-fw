@@ -38,7 +38,7 @@ func ask(t *testing.T, m *compile.Model, q policy.Query) (fate, bool) {
 	switch {
 	case a.Translated != nil:
 		f.target = a.Dst.String() + " " + compile.ServiceString(a.Service)
-	case m.Owner(q.Dst) != nil:
+	case m.Owner(q.Dst) != nil || a.Reason == policy.ByAccess || a.Reason == policy.LocalInDenied:
 		f.way.Local = true
 	case a.To != nil:
 		f.way.To = a.To.Name
@@ -70,16 +70,6 @@ func find(diffs []policy.Difference, w policy.Way, q policy.Query) []policy.Diff
 	return out
 }
 
-// theoretical: no route leads to a through the Interface, but only in this
-// configuration. Explain answers with a note; Diff counts the packet as dropped.
-func theoretical(this, other *compile.Model, name string, a netip.Addr) bool {
-	noRoute := func(m *compile.Model) bool {
-		r, i := m.Route(a), m.Interface(name)
-		return !r.Leads(i) && !r.Connected && m.Forwardable(a) && m.Owner(a) == nil
-	}
-	return noRoute(this) && !noRoute(other)
-}
-
 // check compares the Diff with Explain for one packet, on every way that the packet
 // takes in one of the configurations. It returns how many differences it found.
 func check(t *testing.T, old, next *compile.Model, diffs []policy.Difference, q policy.Query) int {
@@ -97,12 +87,6 @@ func check(t *testing.T, old, next *compile.Model, diffs []policy.Difference, q 
 	for _, w := range ways {
 		b, a := before.on(w), after.on(w)
 		got := find(diffs, w, q)
-		if theoretical(old, next, w.From, q.Src) || (w.To != "" && theoretical(old, next, w.To, q.Dst)) {
-			b = fate{way: w}
-		}
-		if theoretical(next, old, w.From, q.Src) || (w.To != "" && theoretical(next, old, w.To, q.Dst)) {
-			a = fate{way: w}
-		}
 		if b == a {
 			if len(got) != 0 {
 				t.Fatalf("%+v on %+v: Diff says %+v, Explain sees no difference", q, w, got[0])
@@ -189,6 +173,7 @@ func TestDiffDHCP(t *testing.T) {
 			o("Service", "web", `{protocols: [{protocol: tcp, port: 80}]}`),
 			o("Service", "https", `{protocols: [{protocol: tcp, port: 443}]}`),
 			o("Service", "alt", `{protocols: [{protocol: tcp, port: 8080}]}`),
+			o("Service", "bootps", `{protocols: [{protocol: udp, port: 67}]}`),
 			o("RuleSet", "in", `{from: wan, to: dmz, rules: [`+rules+`]}`)))
 		if err != nil {
 			t.Fatal(err)
@@ -202,10 +187,13 @@ func TestDiffDHCP(t *testing.T) {
 		vip     = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: web, translateDestinationFrom: [vip]}}`
 		every   = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: https, translateDestinationFrom: [any]}}`
 		partner = `{name: no-partner, source: [partner], destination: [server], service: [alt], action: drop}, `
+		// DHCP to the firewall comes before any translation, so this rule never gets it.
+		relay = `, {name: relay, source: [any], destination: [server], service: [bootps], action: accept, nat: {type: dnat}}`
 	)
 	models := []*compile.Model{
-		build(dhcp, `[]`, ``), build(dhcp, `[https]`, publish), build(dhcp, `[ping]`, vip), build(dhcp, `[https]`, every),
+		build(dhcp, `[]`, ``), build(dhcp, `[https]`, publish+relay), build(dhcp, `[ping]`, vip), build(dhcp, `[https]`, every),
 		build(dhcp, `[]`, partner+publish), build(static, `[]`, publish), build(static, `[https]`, partner+publish),
+		build(static, `[]`, publish+relay),
 	}
 	different := 0
 	for i, old := range models {
@@ -219,7 +207,7 @@ func TestDiffDHCP(t *testing.T) {
 				}
 			}
 			for _, src := range []string{"8.8.8.8", "192.0.2.7"} {
-				for _, service := range []uint32{compile.ServiceNumber(6, 80), compile.ServiceNumber(6, 443), compile.ServiceNumber(6, 8080), compile.ServiceNumber(1, 8<<8)} {
+				for _, service := range []uint32{compile.ServiceNumber(6, 80), compile.ServiceNumber(6, 443), compile.ServiceNumber(6, 8080), compile.ServiceNumber(1, 8<<8), compile.DHCPServer, compile.DHCPClient} {
 					q := policy.Query{From: "wan", Src: netip.MustParseAddr(src), DstInterface: "wan", Service: service}
 					before, err1 := policy.Explain(old, q)
 					after, err2 := policy.Explain(next, q)

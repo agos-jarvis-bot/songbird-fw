@@ -19,8 +19,9 @@ closes, and what it translates differently. It compares what the configurations 
 not their text: moving rules between files or renaming them is no difference. It looks
 at every address and every service, and needs no firewall.
 
-"any" is every address that can be behind the Interface. Connections that are already
-open are not looked at, only new ones.
+"any" is every address that a route leads to through the Interface. Static routes are
+not part of the configuration yet, so rules for addresses behind another router make
+no difference here. Connections that are already open are not looked at, only new ones.
 
 Exit status: 0 compared (with or without differences), 1 invalid configuration,
 2 usage error.

@@ -41,18 +41,18 @@ func size(s compile.Set) uint64 {
 	return n
 }
 
-// possible is the set of addresses that can be behind an Interface, in the
-// configuration that accepts the traffic.
+// possible is the set of addresses that are behind an Interface, in the configuration
+// that accepts the traffic.
 func (n *Names) possible(name string, kind Kind) compile.Set {
-	old, next := n.impossible(name)
+	m := n.next
 	if kind == Closes {
-		return compile.EveryAddress.Minus(old)
+		m = n.old
 	}
-	return compile.EveryAddress.Minus(next)
+	return compile.EveryAddress.Minus(elsewhere(m, name))
 }
 
-// Source says where the traffic comes from. "any" is every address that can be behind
-// the Interface.
+// Source says where the traffic comes from. "any" is every address that is behind the
+// Interface.
 func (n *Names) Source(d Difference) string { return n.text(d.Src, n.possible(d.Way.From, d.Kind)) }
 
 // Destination says where the client connects to.

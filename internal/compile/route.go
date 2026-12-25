@@ -91,19 +91,8 @@ func (m *Model) Forwardable(a netip.Addr) bool {
 	return true
 }
 
-// Reach says which addresses are behind an Interface.
-type Reach struct {
-	// Behind has the addresses to which a route through the Interface leads.
-	Behind Set
-	// Elsewhere has the addresses that cannot be there: those in a subnet of another
-	// Interface, the addresses of the firewall, and those that are never forwarded.
-	Elsewhere Set
-	// The rest has no route in the configuration. It could be there, because static
-	// routes are not part of the configuration yet.
-}
-
-// Reach finds out for every address whether it is behind i.
-func (m *Model) Reach(i *Interface) Reach {
+// Behind returns the addresses that are behind i: a route through i leads there.
+func (m *Model) Behind(i *Interface) Set {
 	// Between two neighbouring cuts every address has the same answer.
 	cuts := []uint64{0, 1 << 24, 127 << 24, 128 << 24, 224 << 24}
 	for _, x := range m.Interfaces {
@@ -114,20 +103,15 @@ func (m *Model) Reach(i *Interface) Reach {
 	}
 	slices.Sort(cuts)
 	cuts = append(slices.Compact(cuts), math.MaxUint32+1)
-	var behind, elsewhere []Range
+	var out []Range
 	for n, lo := range cuts[:len(cuts)-1] {
 		if lo == cuts[n+1] {
 			continue
 		}
 		a := Address(uint32(lo)) // #nosec G115 -- below 2^32
-		route := m.Route(a)
-		r := Range{uint32(lo), uint32(cuts[n+1] - 1)} // #nosec G115 -- below 2^32
-		switch {
-		case !m.Forwardable(a) || m.Owner(a) != nil || (route.Connected && !route.Leads(i)):
-			elsewhere = append(elsewhere, r)
-		case route.Leads(i):
-			behind = append(behind, r)
+		if m.Route(a).Leads(i) && m.Forwardable(a) && m.Owner(a) == nil {
+			out = append(out, Range{uint32(lo), uint32(cuts[n+1] - 1)}) // #nosec G115 -- below 2^32
 		}
 	}
-	return Reach{NewSet(behind...), NewSet(elsewhere...)}
+	return NewSet(out...)
 }
