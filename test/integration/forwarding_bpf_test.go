@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 
 	"github.com/songbird-fw/songbird-fw/bpf"
@@ -125,12 +124,12 @@ func TestSuiteS5ForwardingAndFiltering(t *testing.T) {
 	}
 
 	// Attach XDP to both managed physical interfaces of fw.
-	var links []link.Link
+	var links []*bpf.Attachment
 	top.WithNS(t, top.FWNS, func() {
 		for _, idx := range []int{idxLan, idxWan} {
-			l, err := dp.AttachXDP(idx)
+			l, err := dp.Attach(idx)
 			if err != nil {
-				t.Fatalf("AttachXDP(%d): %v", idx, err)
+				t.Fatalf("Attach(%d): %v", idx, err)
 			}
 			links = append(links, l)
 		}

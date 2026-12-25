@@ -17,8 +17,8 @@ func TestWireStructSizes(t *testing.T) {
 		{"songbirdSbMeta", unsafe.Sizeof(songbirdSbMeta{}), 32},
 		{"songbirdBitmap", unsafe.Sizeof(songbirdBitmap{}), 128},
 		{"songbirdCtKey", unsafe.Sizeof(songbirdCtKey{}), 40},
-		{"songbirdCtEntry", unsafe.Sizeof(songbirdCtEntry{}), 104},
-		{"songbirdCtPendingEntry", unsafe.Sizeof(songbirdCtPendingEntry{}), 112},
+		{"songbirdCtEntry", unsafe.Sizeof(songbirdCtEntry{}), 112},
+		{"songbirdCtPendingEntry", unsafe.Sizeof(songbirdCtPendingEntry{}), 120},
 		{"songbirdFlowEvent", unsafe.Sizeof(songbirdFlowEvent{}), 80},
 		{"songbirdIfLogicalKey", unsafe.Sizeof(songbirdIfLogicalKey{}), 8},
 		{"songbirdLocalAddrKey", unsafe.Sizeof(songbirdLocalAddrKey{}), 16},
@@ -57,7 +57,8 @@ func TestWireStructSizes(t *testing.T) {
 		{"ct_entry.InIf", unsafe.Offsetof(songbirdCtEntry{}.InIf), 54},
 		{"ct_entry.Peer", unsafe.Offsetof(songbirdCtEntry{}.Peer), 56},
 		{"ct_entry.TcpAck", unsafe.Offsetof(songbirdCtEntry{}.TcpAck), 96},
-		{"ct_pending_entry.SrvIsn", unsafe.Offsetof(songbirdCtPendingEntry{}.SrvIsn), 104},
+		{"ct_entry.OutIf", unsafe.Offsetof(songbirdCtEntry{}.OutIf), 104},
+		{"ct_pending_entry.SrvIsn", unsafe.Offsetof(songbirdCtPendingEntry{}.SrvIsn), 112},
 		{"flow_event.PolicyGen", unsafe.Offsetof(songbirdFlowEvent{}.PolicyGen), 8},
 		{"flow_event.RulesetId", unsafe.Offsetof(songbirdFlowEvent{}.RulesetId), 12},
 		{"flow_event.RuleIdx", unsafe.Offsetof(songbirdFlowEvent{}.RuleIdx), 14},
@@ -90,6 +91,7 @@ func TestDropReasonWireValues(t *testing.T) {
 		"unmanaged-interface": songbirdDropReasonSB_DROP_UNMANAGED_INTERFACE,
 		"not-routable":        songbirdDropReasonSB_DROP_NOT_ROUTABLE,
 		"spoofed-source":      songbirdDropReasonSB_DROP_SPOOFED_SOURCE,
+		"egress-check":        songbirdDropReasonSB_DROP_EGRESS_CHECK,
 	}
 	expectedIdx := []string{
 		"none", "malformed", "ipv6-unsupported", "blocklist", "no-ruleset",

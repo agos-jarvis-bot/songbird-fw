@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Songbird eBPF XDP forwarding pipeline and TC hook stubs (M2; NAT in M4).
+// Songbird eBPF XDP forwarding pipeline and TC egress check (M2; NAT in M4).
 // XDP entry runs parser (M2-02), anti-spoof (#22), DHCP/fragment checks
 // (ADR-0005, dataplane.md §5), local-in (M2-06), FIB lookup, conntrack,
 // bit-vector classifier and events (M2-03, M2-04).
@@ -13,6 +13,7 @@
 #include "fib.h"
 #include "conntrack.h"
 #include "local_in.h"
+#include "egress.h"
 
 // Force BTF emission for wire types referenced by bpf2go -type flags.
 const struct sb_meta          *_unused_sb_meta          __attribute__((unused));
@@ -168,8 +169,7 @@ int sb_tc_in(struct __sk_buff *skb) {
 
 SEC("tc")
 int sb_tc_egress(struct __sk_buff *skb) {
-    (void)skb;
-    return TC_ACT_OK;
+    return sb_egress_check(skb);
 }
 
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

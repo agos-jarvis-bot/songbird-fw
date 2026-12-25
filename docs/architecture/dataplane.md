@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.16-draft |
+| Version | 3.17-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`. A Flow whose route changes is classified again (§9).
 - **3.16**: a RST or FIN with a guessed number does not end a Flow (§9).
 - **3.15**: attaching XDP switches off the offloads that hide VLAN tags and fails if the network card does not allow it (§5).
 - **3.14**: the active generation is one number, `gen_seq`; its lowest bit selects the slot (§8).
@@ -91,7 +92,7 @@ The key technical constraint: a packet redirected with `XDP_REDIRECT` **does not
 
 - **XDP** (ingress, physical NIC): parsing, prefilter, connection tracking, Policy decision → `XDP_DROP` or `XDP_PASS`.
 - **Kernel**: routing (static routes installed by the Network Driver via netlink), ARP, MTU and ICMP errors, local sockets.
-- **TC** (ingress and egress, any netdevice including VLAN and `ppp0`): DNAT, reverse SNAT, SNAT, local-out tracking.
+- **TC** (ingress and egress, any netdevice including VLAN and `ppp0`): DNAT, reverse SNAT, SNAT, local-out tracking, and the last check before a packet leaves (§6.4).
 
 A fast path with `XDP_REDIRECT` for established Flows without NAT between physical NICs is deferred until the benchmark shows it is needed (R-047).
 
@@ -128,7 +129,7 @@ flowchart LR
 
     PASS --> TCI["TC ingress<br/>DNAT, reverse SNAT"]
     TCI --> K["Kernel stack<br/>routing, ARP, local sockets"]
-    K --> TCE["TC egress<br/>SNAT masquerade,<br/>local-out CT entry"]
+    K --> TCE["TC egress<br/>egress check,<br/>SNAT masquerade,<br/>local-out CT entry"]
     TCE --> OUT["Egress Interface<br/>also VLAN / ppp0"]
 ```
 
@@ -138,7 +139,7 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 
 ## 5. Parsing
 
-- **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With the offloads `rx-vlan-hw-parse` (802.1Q, `rxvlan` in ethtool) or `rx-vlan-stag-hw-parse` (802.1ad) active, the NIC takes the tag out of the frame and VLAN traffic would get the Policies of the parent. The Dataplane Driver switches both off before it attaches XDP, reads them back, and does not attach if one is still on. **Limits**: a later change by another program is not noticed, and `veth` keeps the tag beside the packet even with the offload off, when the sender has `txvlan` on; the check in TC (§6) must cover both.
+- **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With the offloads `rx-vlan-hw-parse` (802.1Q, `rxvlan` in ethtool) or `rx-vlan-stag-hw-parse` (802.1ad) active, the NIC takes the tag out of the frame and VLAN traffic would get the Policies of the parent. The Dataplane Driver switches both off before it attaches XDP, reads them back, and does not attach if one is still on. **Limits**: a later change by another program is not noticed, and `veth` keeps the tag beside the packet even with the offload off, when the sender has `txvlan` on; for forwarded traffic the egress check (§6.4) covers both.
 - **Logical Interfaces**: map `{physical ifindex, vlan id} → logical Interface id`, maintained by the Network Driver. All later lookups use the logical id. A frame that matches no entry is dropped with reason `unmanaged-interface`, ARP included. A frame with two tags matches none, because the parent of a VLAN is always a Physical Interface.
 - **PPPoE** (WAN on FTTH): session frames (ethertype `0x8864`) are parsed to the inner IPv4 header, and `{physical ifindex, session id} → logical id` (`ppp0`). Whether XDP metadata reaches TC on `ppp0` is **not verified**; the fallback is to classify PPPoE traffic in TC ingress on `ppp0` (see §15, ADR-0007).
 - **IPv4**: header length from `ihl * 4`. Non-initial fragments follow [ADR-0005](../../adr/0005-ipv4-fragments.md): dropped and counted when forwarded; passed to the kernel for reassembly, rate-limited, when addressed to the firewall itself.
@@ -203,6 +204,24 @@ A new Flow, forwarded or local-in, is accepted only if its source is behind the 
 - **Exempt**: DHCP to the firewall (the client has no address yet), and ICMP errors about an active Flow, which any router on the path may send, often from a private address.
 - **Limit**: hosts behind the same Interface can still use each other's addresses.
 - **VLANs**: the check relies on the right logical Interface, so the VLAN tag must be visible to XDP (§5).
+
+### 6.4 Egress check
+
+XDP decides, but the kernel forwards (§3). If XDP does not see a packet, or judges it by the wrong Interface, the kernel would still route it. `sb_tc_egress` therefore compares the decision with what really happened. A forwarded packet (`ingress_ifindex` ≠ 0) leaves a managed network card only if
+
+- its Flow is in `ct_main` or `ct_pending`,
+- the active Policies permit the Flow: XDP has normally asked them already; if `policy_gen` is old here, they are asked now (§9), and
+- the Interfaces where the kernel received it and where it leaves are `in_if` and `out_if` of its CT entry.
+
+Everything else is dropped with reason `egress-check`. In normal operation this hardly ever happens (only when another CPU deletes the Flow between the two programs), so repeated Events mean that something is wrong with the configuration of the host.
+
+- **What it stops**: traffic from a network card that is not in the configuration, a card where XDP is missing, a hidden VLAN tag (§5), a route of the kernel that differs from the one XDP saw, forwarded IPv6 (R-057).
+- **ICMP errors** about a Flow leave through the Interface where the embedded packet arrived.
+- **Fragments**: XDP drops forwarded non-initial fragments, so those seen here were made by the kernel for a smaller MTU. They pass between managed Interfaces; the first one is checked.
+- **Not checked**: packets sent by the firewall itself, and packets **to** the firewall, which do not leave. A hidden VLAN tag or an unmanaged card can still reach its services.
+- **Attached together with XDP**, to the physical card; it covers the VLANs of that card. `ppp0` needs its own attachment when PPPoE is implemented; until then forwarded PPPoE traffic is dropped here.
+- **Containers or VMs on the same host**, behind a bridge that is not in the configuration, cannot use the managed cards.
+- **Cost**: one CT lookup per forwarded packet, about 110 ns on the development VM. To be measured in M5.
 
 ## 7. Policy classifier
 
@@ -303,7 +322,7 @@ struct ct_key {               // 40 bytes
     __u8  proto, pad[3];
 };
 
-struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
+struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
     __u64 last_seen_ns;
     __u64 packets, bytes;     // per direction
     __u32 policy_gen;         // generation that accepted the Flow
@@ -317,6 +336,7 @@ struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
     __u16 in_if;              // logical Interface the packets of this direction arrive on
     struct ct_key peer;       // key of the other direction
     __u32 tcp_ack, fin_ack;   // numbers that a RST and the ACK of a FIN must carry
+    __u16 out_if;             // logical Interface the packets of this direction leave through
 };
 ```
 
@@ -330,6 +350,7 @@ struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
 - **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. A SYN of the other side is dropped.
 - **Flood protection** ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): a new Flow lives in a **separate, smaller map**, `ct_pending`, and moves to `ct_main` when its originator answers the other side (for TCP, with the right acknowledgement number). A flood of spoofed packets evicts only Flows that are not confirmed. A SYN proxy in XDP can be added later.
 - **Policy change** ([ADR-0004](../../adr/0004-active-flows-on-policy-change.md), R-054): at the next packet of a Flow whose `policy_gen` differs from the active generation, the ORIG tuple is re-classified. If it is still accepted, `policy_gen` and `rule_idx` are updated; otherwise the packet is dropped, both entries are deleted and `FLOW_END` is emitted with reason `policy-change`. Local-in Flows are re-checked against the new local-in configuration the same way.
+- **Route change**: a decision of the Policies is valid for one pair of Interfaces. When the route of a packet no longer leads to `out_if` of its entry, the ORIG tuple is re-classified with the new pair, as after a Policy change. If it is accepted, the Flow continues, and packets of the other direction must arrive on the new Interface; otherwise it ends with reason `policy-change`.
 
 ## 10. NAT (TC)
 
@@ -367,7 +388,7 @@ struct flow_event {          // 80 bytes, matches bpf/c/types.h and DD §3
 ```
 
 - **Matched Policy identifier**: the Event Collector translates `(policy_gen, ruleset_id, rule_idx)` into `(RuleSet name, Policy name)` using the name table of that generation. The Control Plane keeps the tables of the current and the previous generations long enough for in-flight events.
-- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`, `unmanaged-interface`, `not-routable`, `spoofed-source`.
+- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`, `unmanaged-interface`, `not-routable`, `spoofed-source`, `egress-check`.
 - **Rate limiting** (R-026.1): token bucket per CPU for drop events; drops are always counted; if `bpf_ringbuf_reserve` fails, `events_lost` is incremented.
 - **Counters**: `PERCPU_ARRAY` per Policy (packets, bytes, hits) and per drop reason. They feed `/health`, `/metrics` and the charts (R-032, R-051).
 - **Pseudonymisation** (R-037) is applied in Go by the Event Collector before writing to disk, not in BPF.

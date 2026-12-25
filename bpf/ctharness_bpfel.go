@@ -35,6 +35,8 @@ type ctharnessCtEntry struct {
 	Peer       ctharnessCtKey
 	TcpAck     uint32
 	FinAck     uint32
+	OutIf      uint16
+	Pad        [6]uint8
 }
 
 type ctharnessCtKey struct {

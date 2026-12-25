@@ -47,6 +47,8 @@ type songbirdCtEntry struct {
 	Peer       songbirdCtKey
 	TcpAck     uint32
 	FinAck     uint32
+	OutIf      uint16
+	Pad        [6]uint8
 }
 
 type songbirdCtKey struct {
@@ -114,6 +116,7 @@ const (
 	songbirdDropReasonSB_DROP_UNMANAGED_INTERFACE songbirdDropReason = 14
 	songbirdDropReasonSB_DROP_NOT_ROUTABLE        songbirdDropReason = 15
 	songbirdDropReasonSB_DROP_SPOOFED_SOURCE      songbirdDropReason = 16
+	songbirdDropReasonSB_DROP_EGRESS_CHECK        songbirdDropReason = 17
 )
 
 type songbirdEvRlVal struct {
