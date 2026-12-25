@@ -331,11 +331,11 @@ func TestDataplaneSweep(t *testing.T) {
 	if want := (songbirdCtTimeoutsVal{TcpEstNs: 1, TcpHsNs: 2, TcpCloseNs: 3, UdpNs: 4, UdpBiNs: 5, IcmpNs: 6}); raw != want {
 		t.Errorf("ct_timeouts is %+v, want %+v", raw, want)
 	}
-	if err := dp.SetFlowTimeouts(FlowTimeouts{UDP: time.Minute, UDPBidirectional: 5 * time.Minute}); err != nil {
+	if err := dp.SetFlowTimeouts(FlowTimeouts{UDP: time.Second, UDPBidirectional: 5 * time.Second}); err != nil {
 		t.Fatalf("SetFlowTimeouts: %v", err)
 	}
 	want := DefaultFlowTimeouts()
-	want.UDP, want.UDPBidirectional = time.Minute, 5*time.Minute
+	want.UDP, want.UDPBidirectional = time.Second, 5*time.Second
 	if got, err := dp.flowTimeouts(); err != nil || got != want {
 		t.Errorf("timeouts: %+v, %v; want %+v", got, err, want)
 	}
@@ -344,9 +344,10 @@ func TestDataplaneSweep(t *testing.T) {
 	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
 		t.Fatalf("clock_gettime: %v", err)
 	}
-	// Three Flows in each table: idle for 2, 4 and 6 minutes.
+	// Three Flows in each table: idle for 2, 4 and 6 seconds. Not longer, because the
+	// clock starts at boot and a CI machine is only minutes old.
 	for i := range 3 {
-		seen := uint64(ts.Nano()) - uint64(2*(i+1))*uint64(time.Minute) // #nosec G115 -- a small number of minutes
+		seen := uint64(ts.Nano()) - uint64(2*(i+1))*uint64(time.Second) // #nosec G115 -- a small number of seconds
 		k := songbirdCtKey{Saddr: mappedIPv4(10, 0, 0, byte(i)), Sport: 1, Proto: 17}
 		peer := songbirdCtKey{Daddr: k.Saddr, Dport: 1, Proto: 17}
 		e := songbirdCtEntry{LastSeenNs: seen, State: CTStateEstablished, Flags: CTFlagSeenReply, Peer: peer}
@@ -364,6 +365,6 @@ func TestDataplaneSweep(t *testing.T) {
 	events := 0
 	res, err := dp.Sweep(func(FlowEndEvent) { events++ })
 	if want := (SweepResult{Ended: 2, Entries: 4, Capacity: 200}); err != nil || res != want || events != 2 {
-		t.Errorf("Sweep: %+v, %d events, %v; want %+v and 2 events: one Flow of each table is older than 5 minutes", res, events, err, want)
+		t.Errorf("Sweep: %+v, %d events, %v; want %+v and 2 events: one Flow of each table is older than 5 seconds", res, events, err, want)
 	}
 }
