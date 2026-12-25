@@ -1,3 +1,5 @@
+//go:build linux
+
 package bpf
 
 import (
@@ -275,8 +277,12 @@ func (d *Dataplane) SetActiveGen(seq uint32) error {
 }
 
 // AttachXDP attaches sb_xdp_entry to ifindex using native XDP with automatic
-// fallback to generic XDP (ADR-0013).
+// fallback to generic XDP (ADR-0013). It first switches off the offloads that hide
+// VLAN tags, and fails if the network card does not allow it.
 func (d *Dataplane) AttachXDP(ifindex int) (link.Link, error) {
+	if err := showVLANTags(ifindex); err != nil {
+		return nil, err
+	}
 	l, err := link.AttachXDP(link.XDPOptions{
 		Program:   d.objs.SbXdpEntry,
 		Interface: ifindex,

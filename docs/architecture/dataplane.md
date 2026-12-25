@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.14-draft |
+| Version | 3.15-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.15**: attaching XDP switches off the offloads that hide VLAN tags and fails if the network card does not allow it (§5).
 - **3.14**: the active generation is one number, `gen_seq`; its lowest bit selects the slot (§8).
 - **3.13**: ports used again after a close start a new Flow (§9).
 - **3.12**: source check for new Flows (R-060, §6.3); reason `spoofed-source`, which also replaces `blocklist` for the addresses of the firewall (§6.2).
@@ -136,7 +137,7 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 
 ## 5. Parsing
 
-- **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With `rxvlan` offload active the NIC strips the tag: disable it (`ethtool -K <if> rxvlan off`) or read it with the kfunc `bpf_xdp_metadata_rx_vlan_tag` (kernel ≥ 6.8, driver-dependent).
+- **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With the offloads `rx-vlan-hw-parse` (802.1Q, `rxvlan` in ethtool) or `rx-vlan-stag-hw-parse` (802.1ad) active, the NIC takes the tag out of the frame and VLAN traffic would get the Policies of the parent. The Dataplane Driver switches both off before it attaches XDP, reads them back, and does not attach if one is still on. **Limits**: a later change by another program is not noticed, and `veth` keeps the tag beside the packet even with the offload off, when the sender has `txvlan` on; the check in TC (§6) must cover both.
 - **Logical Interfaces**: map `{physical ifindex, vlan id} → logical Interface id`, maintained by the Network Driver. All later lookups use the logical id. A frame that matches no entry is dropped with reason `unmanaged-interface`, ARP included. A frame with two tags matches none, because the parent of a VLAN is always a Physical Interface.
 - **PPPoE** (WAN on FTTH): session frames (ethertype `0x8864`) are parsed to the inner IPv4 header, and `{physical ifindex, session id} → logical id` (`ppp0`). Whether XDP metadata reaches TC on `ppp0` is **not verified**; the fallback is to classify PPPoE traffic in TC ingress on `ppp0` (see §15, ADR-0007).
 - **IPv4**: header length from `ihl * 4`. Non-initial fragments follow [ADR-0005](../../adr/0005-ipv4-fragments.md): dropped and counted when forwarded; passed to the kernel for reassembly, rate-limited, when addressed to the firewall itself.
@@ -200,7 +201,7 @@ A new Flow, forwarded or local-in, is accepted only if its source is behind the 
 - **Only the first packet** needs the lookup. Later packets belong to the Flow only on the same Interface (§9), so established Flows pay nothing. Local-in has no Flow yet, so there every packet is checked, fragments included.
 - **Exempt**: DHCP to the firewall (the client has no address yet), and ICMP errors about an active Flow, which any router on the path may send, often from a private address.
 - **Limit**: hosts behind the same Interface can still use each other's addresses.
-- **VLANs**: the check relies on the right logical Interface, so the VLAN tag must be visible to XDP (`rxvlan off`, §5).
+- **VLANs**: the check relies on the right logical Interface, so the VLAN tag must be visible to XDP (§5).
 
 ## 7. Policy classifier
 

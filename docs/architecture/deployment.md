@@ -101,7 +101,7 @@ Notes:
 
 ## 5. Network ownership in 0.1 (interim)
 
-Songbird manages **only the Interfaces named in its configuration**: addresses, VLAN sub-interfaces, static routes (R-001.5), sysctls on those Interfaces, `rxvlan` offload (ADR-0013). Everything else on the host is left untouched. Two practical consequences for the stock VM:
+Songbird manages **only the Interfaces named in its configuration**: addresses, VLAN sub-interfaces, static routes (R-001.5), sysctls on those Interfaces, the two offloads that hide VLAN tags (`dataplane.md` §5, ADR-0013). Everything else on the host is left untouched. Two practical consequences for the stock VM:
 
 - Do **not** let netplan/networkd configure the Interfaces Songbird owns: the install docs ship a netplan snippet that marks them `unmanaged`. (0.1's ownership rule is: Songbird owns what its YAML names.)
 - Out-of-band access: keep the hypervisor console reachable. A bad first Apply can lock SSH out of the managed Interfaces; console access is the 0.1 recovery path (the R-031 wizard arrives in 0.3).
