@@ -196,7 +196,7 @@ SNAT is not applied to local-out Flows: their source is already an Interface add
 
 A new Flow, forwarded or local-in, is accepted only if its source is behind the Interface it arrived on (R-060): a second `bpf_fib_lookup`, towards the source, must return the same logical Interface. Otherwise the packet is dropped with reason `spoofed-source`. The kernel's `rp_filter` stays off, because it would drop without an Event.
 
-- **Only the first packet** needs the lookup. Later packets belong to the Flow only on the same Interface (§9), so established Flows pay nothing. Local-in has no Flow yet, so there every packet is checked.
+- **Only the first packet** needs the lookup. Later packets belong to the Flow only on the same Interface (§9), so established Flows pay nothing. Local-in has no Flow yet, so there every packet is checked, fragments included.
 - **Exempt**: DHCP to the firewall (the client has no address yet), and ICMP errors about an active Flow, which any router on the path may send, often from a private address.
 - **Limit**: hosts behind the same Interface can still use each other's addresses.
 - **VLANs**: the check relies on the right logical Interface, so the VLAN tag must be visible to XDP (`rxvlan off`, §5).
