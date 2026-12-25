@@ -188,9 +188,28 @@ func TestSuiteS4Sweep(t *testing.T) {
 			if n := b.mainEntries(); (len(evs) == 1) != c.ends || (n == 0) != c.ends {
 				t.Errorf("case %d, %s: %d events and %d entries left, want it to end: %v", i, c.name, len(evs), n, c.ends)
 			}
+			if _, left, err := sweepCTMain(b.objs.CtMain, uint64(sweepNow), DefaultFlowTimeouts(), nil); !c.ends && (left != 2 || err != nil) {
+				t.Errorf("case %d, %s: %d entries reported as left, %v; want 2", i, c.name, left, err)
+			}
 			if c.ends && len(evs) == 1 && (evs[0].Packets != 5 || evs[0].Bytes != 500) {
 				t.Errorf("case %d, %s: event has %d packets and %d bytes, want the sum of both directions: 5 and 500", i, c.name, evs[0].Packets, evs[0].Bytes)
 			}
+		}
+	})
+
+	t.Run("L1-CT-088/only-one-entry-knows-about-the-reply", func(t *testing.T) {
+		// Two CPUs that write the flags at once can lose one of them.
+		b := newCTBench(t)
+		f := sweepFlow{1, 17, 2 * time.Minute, 2 * time.Minute, CTStateEstablished, CTStateEstablished}
+		b.put(f)
+		ck, _ := f.keys()
+		ce, _ := f.entries()
+		ce.Flags = 0
+		if err := b.objs.CtMain.Put(ck, ce); err != nil {
+			t.Fatalf("put: %v", err)
+		}
+		if evs := b.sweep(nil); len(evs) != 0 {
+			t.Errorf("the Flow ended after 2 minutes; with a reply, UDP has 3")
 		}
 	})
 
@@ -238,22 +257,56 @@ func TestSuiteS4Sweep(t *testing.T) {
 			flows int // of testCTEntries/2 that fit
 			ended int
 		}{
-			{"half full", testCTEntries / 4, 0},
+			{"half full", testCTEntries / 4, testCTEntries / 4 / 64},
 			{"full", testCTEntries / 2, testCTEntries / 4},
 		} {
 			b := newCTBench(t)
 			for i := range c.flows {
 				idle := 10 * time.Minute
-				if i%2 == 0 {
-					idle = 30 * time.Minute
+				switch {
+				case i%64 == 0:
+					idle = 2 * time.Hour // ends in the first pass
+				case i%2 == 0:
+					idle = 30 * time.Minute // ends only in the second one
 				}
 				b.put(tcpFlow(i, idle))
 			}
 			if evs := b.sweep(nil); len(evs) != c.ended {
-				t.Errorf("%s: %d Flows ended, want %d: those idle for 30 minutes", c.name, len(evs), c.ended)
+				t.Errorf("%s: %d Flows ended, want %d", c.name, len(evs), c.ended)
 			}
 		}
 	})
+}
+
+// TestSweepManyBatches sweeps a table that does not fit in one batch.
+func TestSweepManyBatches(t *testing.T) {
+	const flows = 3 * sweepBatch
+	dp, err := Load(Options{MaxFlows: 2 * flows})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = dp.Close() })
+	for i := range flows {
+		seen := uint64(sweepNow)
+		if i%2 == 0 {
+			seen = uint64(sweepNow - 2*time.Hour)
+		}
+		addr := mappedIPv4(10, 1, byte(i>>8), byte(i)) // #nosec G115 -- the two low bytes of the index
+		k, peer := songbirdCtKey{Saddr: addr, Proto: 6}, songbirdCtKey{Daddr: addr, Proto: 6}
+		for key, v := range map[songbirdCtKey]songbirdCtEntry{
+			k:    {LastSeenNs: seen, State: CTStateEstablished, Peer: peer},
+			peer: {LastSeenNs: seen, State: CTStateEstablished, Flags: CTFlagReply, Peer: k},
+		} {
+			if err := dp.objs.CtMain.Put(key, v); err != nil {
+				t.Fatalf("put: %v", err)
+			}
+		}
+	}
+	seen := map[[16]byte]int{}
+	ended, left, err := sweepCTMain(dp.objs.CtMain, uint64(sweepNow), DefaultFlowTimeouts(), func(e FlowEndEvent) { seen[e.Src]++ })
+	if err != nil || ended != flows/2 || left != flows || len(seen) != flows/2 {
+		t.Errorf("%d Flows ended, %d of them different, %d entries left, %v; want %d Flows and %d entries", ended, len(seen), left, err, flows/2, flows)
+	}
 }
 
 // TestDataplaneSweep sweeps both tables of the real data plane with its clock and its
