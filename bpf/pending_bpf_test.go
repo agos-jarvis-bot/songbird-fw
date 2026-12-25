@@ -451,6 +451,79 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		b.want("data of the established Flow", elsewhere(6, buildTCPSeq(50050, 443, tcpACK, 101, 7001)), xdpPass)
 	})
 
+	reused := func(sport uint16) (ctharnessCtKey, []byte) {
+		return ctharnessCtKey{
+			Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50),
+			Sport: htons(sport), Dport: htons(443), Proto: 6,
+		}, buildTCPSeq(sport, 443, tcpSYN, 900, 0)
+	}
+	for _, c := range []struct {
+		name    string
+		packets uint64 // of the first Flow, both directions
+		end     func(b *ctBench, sport uint16)
+	}{
+		{"L1-CT-030/ports-used-again-after-a-normal-close", 5, func(b *ctBench, sport uint16) {
+			b.establish(sport)
+			b.want("FIN of the client", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpFIN|tcpACK, 101, 7001)), xdpPass)
+			b.want("FIN of the server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpFIN|tcpACK, 7001, 102)), xdpPass)
+		}},
+		{"L1-CT-031/ports-used-again-after-a-reset", 4, func(b *ctBench, sport uint16) {
+			b.establish(sport)
+			b.want("RST of the server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpRST, 7001, 0)), xdpPass)
+		}},
+		{"L1-CT-032/ports-used-again-after-a-refusal", 2, func(b *ctBench, sport uint16) {
+			b.want("SYN", b.out(benchClient, 6, buildTCPSeq(sport, 443, tcpSYN, 100, 0)), xdpPass)
+			b.want("RST of the server", b.in(benchClient, 6, buildTCPSeq(443, sport, tcpRST|tcpACK, 0, 101)), xdpPass)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newCTBench(t)
+			c.end(b, 50060)
+			_ = readAllRingbufEvents(t, b.rd)
+			key, syn := reused(50060)
+			b.want("SYN of the second connection", b.out(benchClient, 6, syn), xdpPass)
+			evs := readAllRingbufEvents(t, b.rd)
+			if len(evs) != 2 || evs[0].Kind != EventKindFlowEnd || evs[1].Kind != EventKindFlowNew {
+				t.Fatalf("want FLOW_END of the first Flow, then FLOW_NEW, got %+v", evs)
+			}
+			if evs[0].Packets != c.packets || evs[0].Reason != 0 || evs[0].Sport != htons(50060) || evs[0].InIf != 1 {
+				t.Errorf("FLOW_END: packets=%d reason=%d sport=%d in_if=%d, want %d packets of the originator's tuple",
+					evs[0].Packets, evs[0].Reason, htons(evs[0].Sport), evs[0].InIf, c.packets)
+			}
+			if m, p := b.mainEntries(), b.count(b.objs.CtPending); m != 0 || p != 2 {
+				t.Errorf("ct_main=%d ct_pending=%d, want the new Flow in ct_pending only", m, p)
+			}
+			b.want("SYN-ACK", b.in(benchClient, 6, buildTCPSeq(443, 50060, tcpSYN|tcpACK, 8000, 901)), xdpPass)
+			b.want("ACK", b.out(benchClient, 6, buildTCPSeq(50060, 443, tcpACK, 901, 8001)), xdpPass)
+			var e ctharnessCtEntry
+			if err := b.objs.CtMain.Lookup(key, &e); err != nil || e.State != CTStateEstablished {
+				t.Errorf("second connection: err=%v state=%d, want ESTABLISHED (not the 10 s of a closed Flow)", err, e.State)
+			}
+		})
+	}
+
+	t.Run("L1-CT-033/only-the-originator-can-use-the-ports-again", func(t *testing.T) {
+		// Anyone on the WAN can send RST and SYN with the address of the server. They
+		// must neither open a connection to the client nor remove his Flow.
+		b := newCTBench(t)
+		b.establish(50070)
+		b.want("forged RST", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpRST, 1, 0)), xdpPass)
+		b.want("SYN from the side of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpSYN, 1, 0)), xdpDrop)
+		b.want("data of the client", b.data(50070), xdpPass)
+		b.want("data of the server", b.in(benchClient, 6, buildTCPSeq(443, 50070, tcpACK, 7001, 101)), xdpPass)
+	})
+
+	t.Run("L1-CT-034/a-syn-does-not-end-an-open-connection", func(t *testing.T) {
+		b := newCTBench(t)
+		b.establish(50080)
+		_, syn := reused(50080)
+		b.want("stray SYN", b.out(benchClient, 6, syn), xdpPass) // the server answers with a challenge ACK
+		if n := b.mainEntries(); n != 2 {
+			t.Fatalf("ct_main holds %d entries, want the open connection", n)
+		}
+		b.want("data", b.data(50080), xdpPass)
+	})
+
 	t.Run("L1-CT-020/pending-flows-end-with-an-event", func(t *testing.T) {
 		b := newCTBench(t)
 		b.want("SYN", b.out(benchClient, 6, buildTCPSeq(50007, 443, tcpSYN, 100, 0)), xdpPass)

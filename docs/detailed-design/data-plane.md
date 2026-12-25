@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.11-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.12-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -199,6 +199,8 @@ Transitions (new Flows only; established packets update `last_seen_ns` and count
 | ACK of the originator with `ack_seq - (isn + 1)` ≤ 65 535, for either number | `SYN_RECV` | `ESTABLISHED` (`FIN_WAIT` if it carries FIN) | move both directions `ct_pending → ct_main` |
 | Any other packet of a pending Flow | `SYN_SENT`, `SYN_RECV` | unchanged | passes; a repeated SYN is not a new Flow |
 | RST, or FIN+FIN/ACK | any | `CLOSE` | entry stays until `tmo_tcp_close_ns`, then sweep emits `FLOW_END` |
+| SYN of the originator | `CLOSE` | — | the old Flow ends (`FLOW_END`, reason `none`), then the SYN is a new Flow: Policy, source check, `ct_pending` |
+| SYN of the other side | `CLOSE` | `CLOSE` | dropped with `ct-invalid`: on a WAN anyone can forge a RST and a SYN of the server |
 | UDP first packet accepted | — | `ESTABLISHED` | in `ct_pending`, `tmo_udp_ns`; first reply sets `SEEN_REPLY` → `tmo_udp_bi_ns`; next packet of the originator moves it to `ct_main` |
 | ICMP echo request accepted | — | `ESTABLISHED` | as UDP, with `tmo_icmp_ns` |
 | ICMP/ICMPv6 **error** packet | — | (no state) | parse inner header, look up the **embedded (non-inverted)** tuple in `ct_main`, then in `ct_pending` (both store both directions); match **and** outer destination = embedded source → treat as RELATED (pass, count on that Flow, `last_seen_ns` unchanged); otherwise → normal policy path |
@@ -318,3 +320,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.9-draft | 2026-12-25 | Hermes (for Agos review) | `ct_entry.in_if` (was padding): a packet belongs to a Flow only on the Interface of its direction (§3, §6); the first and the latest SYN-ACK can be confirmed; after a RST only a SYN restarts a pending Flow; ICMP errors re-classify a Flow after a policy change. |
 | 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `sb_xdp_entry` drops what it cannot decide about instead of passing it to the kernel; reasons `unmanaged-interface` and `not-routable` (§10). |
 | 0.1.11-draft | 2026-12-25 | Hermes (for Agos review) | Source check of new Flows (R-060) in `bpf/c/fib.h`; reason `spoofed-source` (§10). |
+| 0.1.12-draft | 2026-12-25 | Hermes (for Agos review) | A SYN of the originator on a `CLOSE` Flow starts a new Flow; a SYN of the other side is dropped (§6). |
