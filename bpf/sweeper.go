@@ -62,13 +62,13 @@ func (t FlowTimeouts) TimeoutFor(state, proto, flags uint8) time.Duration {
 		default:
 			return t.TCPEstablished
 		}
-	case 17: // UDP
+	case 1: // ICMP
+		return t.ICMP
+	default: // UDP, and protocols without states of their own
 		if flags&CTFlagSeenReply != 0 {
 			return t.UDPBidirectional
 		}
 		return t.UDP
-	default: // ICMP and others
-		return t.ICMP
 	}
 }
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.19-draft |
+| Version | 3.20-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.20**: Policies for SCTP, for ICMP codes and for every other IP protocol are enforced; before, a rule for them never matched (§7.2).
 - **3.19**: the sweep also ends lone entries, and shortens the timeouts when the table fills up (§9).
 - **3.18**: a full connection table does not break connections; it has room for 1 048 576 Flows, before for half of them ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md), §9).
 - **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`. A Flow whose route changes is classified again (§9).
@@ -254,7 +255,7 @@ Same approach as Polycube / pcn-iptables, now per RuleSet:
 | Dimension | BPF structure | Precomputation (Go) |
 |---|---|---|
 | Source / destination | `LPM_TRIE`, key `{prefixlen, ruleset_id, dir, pad, addr[16]}` (`dir`: `0=src`, `1=dst`, DD §2) → bitmap. The `ruleset_id` and `dir` are part of the prefix, so one trie serves both directions and all RuleSets | LPM returns only the longest prefix, so each prefix's bitmap also contains the Policies of the prefixes that include it. The predefined Address `any` is the IPv4 entry `::ffff:0:0/96`. Ranges are decomposed into CIDRs; groups are the union of their members; InterfaceAddresses is resolved to the Interface's subnets |
-| Service | `ARRAY[65536]` per protocol (TCP, UDP) → `u16 port_class`, then `ARRAY[ruleset][class]` → bitmap | Equivalence classes computed over **all** Policies, so the 64 K arrays are shared by every RuleSet; ICMP uses the same technique on `type`; `any` sets the bit for every class |
+| Service | `ARRAY[65536]` per protocol (TCP, UDP, SCTP, ICMP), `ARRAY[256]` by protocol number for the rest → `u16 port_class`, then `ARRAY[ruleset][class]` → bitmap | Equivalence classes computed over **all** Policies, so the 64 K arrays are shared by every RuleSet; ICMP uses the same technique on type and code; every other protocol that a Policy names is a class of its own; `any` sets the bit for every class |
 
 Cost per **new** Flow: about 5 lookups and an AND on 16 words, independent of the number of Policies up to the per-RuleSet limit. Established Flows skip the classifier (§9).
 
@@ -320,7 +321,7 @@ Decided in [ADR-0003](../../adr/0003-own-conntrack.md): **own conntrack in BPF m
 ```c
 struct ct_key {               // 40 bytes
     __u8  saddr[16], daddr[16];
-    __be16 sport, dport;      // ICMP: id + type
+    __be16 sport, dport;      // ICMP: echo id, type and code
     __u8  proto, pad[3];
 };
 
@@ -346,7 +347,7 @@ struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
 - **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies, if it arrives on the Interface through which the Flow leaves (`in_if` of its entry). A packet with the right addresses from another Interface does not belong to the Flow and takes the normal Policy path.
 - **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main`, then in `ct_pending` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
-- **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
+- **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP and protocols without states of their own 60 s (180 s bidirectional); ICMP 30 s.
 - **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver (`Dataplane.Sweep`, DD §6), which also emits `FLOW_END` with counters.
 - **Closing** (TCP): a RST counts only with the exact number its receiver expects, a FIN only when its receiver has acknowledged it (DD §6). Other RST and FIN packets pass, but do not change the timeout.
 - **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. The same happens to an expired Flow that is not swept yet. A SYN of the other side is dropped.

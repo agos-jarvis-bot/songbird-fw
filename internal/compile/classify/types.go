@@ -31,25 +31,42 @@ const (
 	ActionAccept Action = 1
 )
 
-// Common IP protocol numbers.
+// IP protocol numbers. TCP, UDP and SCTP have ports; ICMP has a type and a code,
+// which take their place (ICMPPort).
 const (
-	ProtoAny  uint8 = 0
-	ProtoICMP uint8 = 1
-	ProtoTCP  uint8 = 6
-	ProtoUDP  uint8 = 17
+	ProtoICMP = 1
+	ProtoTCP  = 6
+	ProtoUDP  = 17
+	ProtoSCTP = 132
+
+	// ProtoAny in a ServiceEntry matches every protocol. It is not 0, because 0 is
+	// a protocol number too (IPv6 hop-by-hop options).
+	ProtoAny = 256
 )
 
-// PortRange is an inclusive port (or ICMP type) range [Min, Max].
+// HasPorts reports whether packets of proto carry a number that a ServiceEntry can
+// match: a destination port, or the type and code of ICMP.
+func HasPorts(proto uint16) bool {
+	return proto == ProtoTCP || proto == ProtoUDP || proto == ProtoSCTP || proto == ProtoICMP
+}
+
+// PortRange is an inclusive range [Min, Max] of ports, or of ICMP types and codes.
 type PortRange struct {
 	Min uint16
 	Max uint16
 }
 
-// ServiceEntry matches a protocol and (optionally) one or more port/type ranges.
-// Proto == ProtoAny matches any protocol and port. An empty Ports slice matches
-// any port for that protocol.
+// ICMPPort is the number that stands for an ICMP type and code.
+func ICMPPort(typ, code uint8) uint16 { return uint16(typ)<<8 | uint16(code) }
+
+// ICMPType is the range of an ICMP type with every code.
+func ICMPType(typ uint8) PortRange { return PortRange{Min: ICMPPort(typ, 0), Max: ICMPPort(typ, 255)} }
+
+// ServiceEntry matches a protocol and (optionally) one or more port ranges.
+// ProtoAny matches every protocol and port. An empty Ports slice matches every
+// port of that protocol; protocols without ports must leave it empty.
 type ServiceEntry struct {
-	Proto uint8
+	Proto uint16
 	Ports []PortRange
 }
 
@@ -98,7 +115,7 @@ type Packet struct {
 	Src         [16]byte // 128-bit normalised (IPv4-mapped ::ffff:a.b.c.d)
 	Dst         [16]byte
 	Proto       uint8
-	Dport       uint16 // TCP/UDP destination port, or ICMP type (0..255)
+	Dport       uint16 // destination port, or ICMPPort; ignored for other protocols
 	IsDNAT      bool
 	DNATRuleIdx uint16
 }

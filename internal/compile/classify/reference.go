@@ -31,7 +31,7 @@ func ReferenceClassify(rulesets []RuleSet, pkt Packet) Verdict {
 		if !matchPrefixes(r.Dst, dstAddr) {
 			continue
 		}
-		if !matchServices(r.Services, pkt.Proto, pkt.Dport) {
+		if !matchServices(r.Services, uint16(pkt.Proto), pkt.Dport) {
 			continue
 		}
 		v := Verdict{
@@ -65,7 +65,7 @@ func matchPrefixes(prefixes []netip.Prefix, addr netip.Addr) bool {
 	return false
 }
 
-func matchServices(svcs []ServiceEntry, proto uint8, dport uint16) bool {
+func matchServices(svcs []ServiceEntry, proto, dport uint16) bool {
 	if len(svcs) == 0 {
 		return true
 	}

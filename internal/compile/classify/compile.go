@@ -2,8 +2,10 @@ package classify
 
 import (
 	"fmt"
+	"maps"
 	"math/bits"
 	"net/netip"
+	"slices"
 	"sort"
 )
 
@@ -23,14 +25,22 @@ type Compiled struct {
 	LPM           []LPMEntry
 	PortClassTCP  [65536]uint16
 	PortClassUDP  [65536]uint16
-	PortClassICMP [256]uint16
-	OtherClass    uint16 // class for non-TCP/UDP/ICMP protocols (only ProtoAny rules)
+	PortClassSCTP [65536]uint16
+	PortClassICMP [65536]uint16 // index: ICMPPort
+	ProtoClass    [256]uint16   // protocols without ports; index: protocol number
 	NumClasses    uint16
 	SvcBitmap     map[uint32]Bitmap // key = uint32(rulesetID)*MaxPortClasses + uint32(class)
 	DNATMask      map[uint16]Bitmap
 	RuleAction    map[uint16]Bitmap // bit i == 1 => ActionAccept
 	NumRules      map[uint16]uint16
 	CounterBase   map[uint16]uint32
+}
+
+// portTable is the class table of one protocol while it is built.
+type portTable struct {
+	proto uint16
+	cuts  map[int]struct{} // first port of every interval, and 65536
+	class []uint16
 }
 
 // Compile turns effective RuleSets into the bit-vector classifier tables
@@ -49,16 +59,18 @@ func Compile(rulesets []RuleSet) (*Compiled, error) {
 		CounterBase:   make(map[uint16]uint32, len(rulesets)),
 	}
 
-	// 1. Collect port/type split points for global equivalence classes.
-	tcpCuts := make(map[int]struct{})
-	udpCuts := make(map[int]struct{})
-	icmpCuts := make(map[int]struct{})
-	tcpCuts[0] = struct{}{}
-	tcpCuts[65536] = struct{}{}
-	udpCuts[0] = struct{}{}
-	udpCuts[65536] = struct{}{}
-	icmpCuts[0] = struct{}{}
-	icmpCuts[256] = struct{}{}
+	// 1. Collect the split points of the ports, and the protocols without ports that
+	// a rule names, for global equivalence classes.
+	tables := []*portTable{
+		{proto: ProtoTCP, class: c.PortClassTCP[:]},
+		{proto: ProtoUDP, class: c.PortClassUDP[:]},
+		{proto: ProtoSCTP, class: c.PortClassSCTP[:]},
+		{proto: ProtoICMP, class: c.PortClassICMP[:]},
+	}
+	for _, t := range tables {
+		t.cuts = map[int]struct{}{0: {}, 65536: {}}
+	}
+	named := map[uint16]struct{}{}
 
 	var totalEffective uint32
 	for _, rs := range rulesets {
@@ -75,72 +87,76 @@ func Compile(rulesets []RuleSet) (*Compiled, error) {
 
 		for _, r := range rs.Rules {
 			for _, s := range r.Services {
-				switch s.Proto {
-				case ProtoTCP:
-					for _, pr := range s.Ports {
-						tcpCuts[int(pr.Min)] = struct{}{}
-						tcpCuts[int(pr.Max)+1] = struct{}{}
+				if s.Proto > ProtoAny {
+					return nil, fmt.Errorf("ruleset %d: %d is not an IP protocol", rs.ID, s.Proto)
+				}
+				if !HasPorts(s.Proto) {
+					if len(s.Ports) > 0 {
+						return nil, fmt.Errorf("ruleset %d: protocol %d has no ports", rs.ID, s.Proto)
 					}
-				case ProtoUDP:
-					for _, pr := range s.Ports {
-						udpCuts[int(pr.Min)] = struct{}{}
-						udpCuts[int(pr.Max)+1] = struct{}{}
+					if s.Proto != ProtoAny {
+						named[s.Proto] = struct{}{}
 					}
-				case ProtoICMP:
+					continue
+				}
+				for _, t := range tables {
+					if t.proto != s.Proto {
+						continue
+					}
 					for _, pr := range s.Ports {
-						lo := min(int(pr.Min), 255)
-						hi := min(int(pr.Max), 255)
-						icmpCuts[lo] = struct{}{}
-						icmpCuts[hi+1] = struct{}{}
+						t.cuts[int(pr.Min)] = struct{}{}
+						t.cuts[int(pr.Max)+1] = struct{}{}
 					}
 				}
 			}
 		}
 	}
 
-	// Assign class IDs:
-	//   class 0 = OtherClass (non-TCP/UDP/ICMP protocols, matches ProtoAny only)
-	//   then TCP intervals, UDP intervals, ICMP intervals.
-	c.OtherClass = 0
-	nextClass := uint16(1)
-
-	type interval struct {
-		proto uint8
-		lo    int
-		hi    int // inclusive
+	// Class 0 is never assigned: the kernel uses it when a table is missing, and no
+	// rule may match then. Then one class per interval of ports, one per named
+	// protocol, and one for all the protocols that no rule names.
+	type service struct {
+		proto uint16 // unnamed for the protocols that no rule names
+		port  uint16 // any port of the interval
 		class uint16
 	}
-	var intervals []interval
-
-	addIntervals := func(proto uint8, cuts map[int]struct{}, table []uint16) error {
-		pts := make([]int, 0, len(cuts))
-		for p := range cuts {
-			pts = append(pts, p)
+	const unnamed = ProtoAny + 1 // equal to no ServiceEntry, so only ProtoAny matches it
+	var services []service
+	nextClass := uint16(1)
+	add := func(proto, port uint16) (uint16, error) {
+		if int(nextClass) >= MaxPortClasses {
+			return 0, fmt.Errorf("port equivalence classes exceed %d", MaxPortClasses)
 		}
-		sort.Ints(pts)
+		class := nextClass
+		nextClass++
+		services = append(services, service{proto: proto, port: port, class: class})
+		return class, nil
+	}
+	for _, t := range tables {
+		pts := slices.Sorted(maps.Keys(t.cuts))
 		for i := 0; i+1 < len(pts); i++ {
-			if int(nextClass) >= MaxPortClasses {
-				return fmt.Errorf("port equivalence classes exceed %d", MaxPortClasses)
+			class, err := add(t.proto, uint16(pts[i])) // #nosec G115 -- below 65536
+			if err != nil {
+				return nil, err
 			}
-			cls := nextClass
-			nextClass++
-			lo, hi := pts[i], pts[i+1]-1
-			for p := lo; p <= hi; p++ {
-				table[p] = cls
+			for p := pts[i]; p < pts[i+1]; p++ {
+				t.class[p] = class
 			}
-			intervals = append(intervals, interval{proto: proto, lo: lo, hi: hi, class: cls})
 		}
-		return nil
 	}
-
-	if err := addIntervals(ProtoTCP, tcpCuts, c.PortClassTCP[:]); err != nil {
+	other, err := add(unnamed, 0)
+	if err != nil {
 		return nil, err
 	}
-	if err := addIntervals(ProtoUDP, udpCuts, c.PortClassUDP[:]); err != nil {
-		return nil, err
+	for p := range c.ProtoClass {
+		c.ProtoClass[p] = other
 	}
-	if err := addIntervals(ProtoICMP, icmpCuts, c.PortClassICMP[:]); err != nil {
-		return nil, err
+	for _, p := range slices.Sorted(maps.Keys(named)) {
+		class, err := add(p, 0)
+		if err != nil {
+			return nil, err
+		}
+		c.ProtoClass[p] = class
 	}
 	c.NumClasses = nextClass
 
@@ -149,9 +165,6 @@ func Compile(rulesets []RuleSet) (*Compiled, error) {
 		var dnatMask, ruleAction Bitmap
 		srcOwn := map[netip.Prefix]Bitmap{AnyPrefix: {}}
 		dstOwn := map[netip.Prefix]Bitmap{AnyPrefix: {}}
-
-		// OtherClass (0) bitmap for this ruleset.
-		var otherBM Bitmap
 
 		for idx, r := range rs.Rules {
 			if r.IsDNAT {
@@ -189,13 +202,10 @@ func Compile(rulesets []RuleSet) (*Compiled, error) {
 				}
 			}
 
-			// Services: check each class interval + OtherClass.
-			if matchServices(r.Services, 255, 0) {
-				otherBM.Set(idx)
-			}
-			for _, iv := range intervals {
-				if matchServices(r.Services, iv.proto, uint16(iv.lo)) { // #nosec G115 -- iv.lo <= 65535
-					key := uint32(rs.ID)*MaxPortClasses + uint32(iv.class)
+			// Services: one packet stands for each class.
+			for _, sv := range services {
+				if matchServices(r.Services, sv.proto, sv.port) {
+					key := uint32(rs.ID)*MaxPortClasses + uint32(sv.class)
 					bm := c.SvcBitmap[key]
 					bm.Set(idx)
 					c.SvcBitmap[key] = bm
@@ -203,7 +213,6 @@ func Compile(rulesets []RuleSet) (*Compiled, error) {
 			}
 		}
 
-		c.SvcBitmap[uint32(rs.ID)*MaxPortClasses+uint32(c.OtherClass)] = otherBM
 		c.DNATMask[rs.ID] = dnatMask
 		c.RuleAction[rs.ID] = ruleAction
 
@@ -259,16 +268,18 @@ func (c *Compiled) Classify(pkt Packet) Verdict {
 	srcBM := c.longestMatch(rsID, 0, netip.AddrFrom16(pkt.Src))
 	dstBM := c.longestMatch(rsID, 1, netip.AddrFrom16(pkt.Dst))
 
-	cls := c.OtherClass
+	var cls uint16
 	switch pkt.Proto {
 	case ProtoTCP:
 		cls = c.PortClassTCP[pkt.Dport]
 	case ProtoUDP:
 		cls = c.PortClassUDP[pkt.Dport]
+	case ProtoSCTP:
+		cls = c.PortClassSCTP[pkt.Dport]
 	case ProtoICMP:
-		if pkt.Dport < 256 {
-			cls = c.PortClassICMP[pkt.Dport]
-		}
+		cls = c.PortClassICMP[pkt.Dport]
+	default:
+		cls = c.ProtoClass[pkt.Proto]
 	}
 	svcBM := c.SvcBitmap[uint32(rsID)*MaxPortClasses+uint32(cls)]
 	dnatMask := c.DNATMask[rsID]

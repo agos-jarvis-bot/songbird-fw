@@ -122,6 +122,18 @@ func TestDNATMaskPostTranslation(t *testing.T) {
 	}
 }
 
+func TestCompileRejectsServices(t *testing.T) {
+	for name, s := range map[string]ServiceEntry{
+		"GRE with a port":          {Proto: 47, Ports: []PortRange{{Min: 1, Max: 1}}},
+		"every protocol, one port": {Proto: ProtoAny, Ports: []PortRange{{Min: 80, Max: 80}}},
+		"not a protocol number":    {Proto: 300},
+	} {
+		if _, err := Compile([]RuleSet{{InIf: 1, OutIf: 2, Rules: []Rule{{Services: []ServiceEntry{s}}}}}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // TestBitmapVsReferenceRandom runs 100,000 random packets in CI-fast to verify
 // exact equivalence between the compiled bitmap tables and the reference oracle.
 func TestBitmapVsReferenceRandom(t *testing.T) {
@@ -157,7 +169,7 @@ func GenerateRandomRuleSets(rng *rand.Rand, nRulesets, maxRules int) []RuleSet {
 	portSets := []PortRange{
 		{22, 22}, {53, 53}, {80, 80}, {443, 443}, {8000, 8080}, {1024, 65535},
 	}
-	protos := []uint8{ProtoTCP, ProtoUDP, ProtoICMP}
+	protos := []uint16{ProtoTCP, ProtoUDP, ProtoICMP, ProtoSCTP, 47, 50, 0, 255}
 
 	out := make([]RuleSet, nRulesets)
 	for i := range nRulesets {
@@ -175,13 +187,12 @@ func GenerateRandomRuleSets(rng *rand.Rand, nRulesets, maxRules int) []RuleSet {
 			if rng.IntN(3) != 0 {
 				p := protos[rng.IntN(len(protos))]
 				var pr []PortRange
-				if rng.IntN(3) != 0 {
-					if p == ProtoICMP {
-						typ := uint16(rng.IntN(16)) // #nosec G115 -- 0..15
-						pr = []PortRange{{typ, typ}}
-					} else {
-						pr = []PortRange{portSets[rng.IntN(len(portSets))]}
-					}
+				switch {
+				case rng.IntN(3) == 0 || !HasPorts(p):
+				case p == ProtoICMP:
+					pr = []PortRange{ICMPType(uint8(rng.IntN(16)))} // #nosec G115 -- 0..15
+				default:
+					pr = []PortRange{portSets[rng.IntN(len(portSets))]}
 				}
 				svcs = []ServiceEntry{{Proto: p, Ports: pr}}
 			}
@@ -214,7 +225,7 @@ func GenerateRandomPacket(rng *rand.Rand, rulesets []RuleSet) Packet {
 		{192, 168, 1, 10}, {192, 168, 9, 1}, {172, 20, 1, 1}, {198, 51, 100, 42}, {203, 0, 113, 7},
 	}
 	ports := []uint16{0, 8, 22, 53, 80, 443, 8050, 50000}
-	protos := []uint8{ProtoTCP, ProtoUDP, ProtoICMP, 47}
+	protos := []uint8{ProtoTCP, ProtoUDP, ProtoICMP, ProtoSCTP, 47, 50, 0, 255, 2, 89}
 
 	var inIf, outIf uint16
 	var maxRules int
@@ -231,7 +242,7 @@ func GenerateRandomPacket(rng *rand.Rand, rulesets []RuleSet) Packet {
 	proto := protos[rng.IntN(len(protos))]
 	dport := ports[rng.IntN(len(ports))]
 	if proto == ProtoICMP {
-		dport = uint16(rng.IntN(16)) // #nosec G115 -- 0..15
+		dport = ICMPPort(uint8(rng.IntN(16)), uint8(rng.IntN(4))) // #nosec G115 -- 0..15
 	}
 
 	isDNAT := false

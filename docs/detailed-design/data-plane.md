@@ -55,8 +55,9 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `local_in_map` | ARRAY | `__u32 logical_if` | `struct local_in_cfg` (12 B, `dataplane.md` §6.1) | 256 | no (note: evaluate moving into GEN in M3 for atomic `allowAccess` swap) |
 | `rulesets` | HASH | `{__u16 in_if, out_if}` | `__u16 ruleset_id` | 256 (ADR-0006) | GEN |
 | `lpm_policy` | LPM_TRIE | `{__u32 prefixlen; __u16 ruleset_id; __u8 dir; __u8 pad; __u8 addr[16]}` (24 B, no padding; `dir`: `0=src`, `1=dst`) | `struct bitmap` (128 B) | 262 144 | GEN |
-| `port_class_tcp` / `port_class_udp` | ARRAY | `__u32 port` (`0..65535`, zero-extended from `dport`) | `__u16 port_class` | 65 536 | GEN |
-| `port_class_icmp` | ARRAY | `__u32 icmp_type` (`0..255`) | `__u16 port_class` | 256 | GEN |
+| `port_class_tcp` / `port_class_udp` / `port_class_sctp` | ARRAY | `__u32 port` (`0..65535`, zero-extended from `dport`) | `__u16 port_class` | 65 536 | GEN |
+| `port_class_icmp` | ARRAY | `__u32` (`type << 8 \| code`) | `__u16 port_class` | 65 536 | GEN |
+| `proto_class` | ARRAY | `__u32 proto` (`0..255`): protocols without ports | `__u16 port_class` | 256 | GEN |
 | `rule_action` | ARRAY | `__u32 ruleset_id` | `struct bitmap` (bit = `1` accept, `0` drop) | 256 (`MAX_RULESETS`) | GEN |
 | `svc_bitmap` | ARRAY | `__u32 idx` (`(__u32)ruleset_id * MAX_PORT_CLASSES + class`) | `struct bitmap` | 262 144 (`MAX_RULESETS × MAX_PORT_CLASSES`) | GEN |
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
@@ -96,7 +97,7 @@ struct bitmap { __u64 w[SB_BITMAP_WORDS]; };          // 128 B
 
 struct ct_key {                     // 40 B
     __u8  saddr[16], daddr[16];     // IPv4-mapped ::ffff:a.b.c.d (dataplane.md §5)
-    __be16 sport, dport;            // ICMP: id + type
+    __be16 sport, dport;            // ICMP: echo id (or 0), type << 8 | code; 0 without ports
     __u8  proto, pad[3];
 };
 
@@ -148,7 +149,7 @@ From ADR-0006 and `System.session` defaults (RA R-045.2). Values the user can ch
 #define MAX_RULES_PER_RULESET   1024
 #define MAX_EFFECTIVE_POLICIES  65536   // sum across RuleSets after Zone expansion (ADR-0006)
 #define MAX_PORT_CLASSES        1024    // svc_bitmap = MAX_RULESETS * MAX_PORT_CLASSES
-#define MAX_PORT_ENTRIES        65536   // port_class_tcp / port_class_udp
+#define MAX_PORT_ENTRIES        65536   // port_class_tcp, _udp, _sctp, _icmp
 #define MAX_IF_LOGICAL          256
 #define MAX_LPM_POLICY          262144
 #define MAX_BLOCKLIST           262144
@@ -192,7 +193,7 @@ Crash-resilience: maps and links are pinned under `/sys/fs/bpf/songbird/`; on re
 
 ## 6. Conntrack state machine
 
-States (`tcp_state`): `SYN_SENT=1, SYN_RECV=2, ESTABLISHED=3, FIN_WAIT=4, CLOSE=5`. UDP/ICMP use `ESTABLISHED` with their own timeouts; `SEEN_REPLY` flag distinguishes 60 s vs 180 s UDP.
+States (`tcp_state`): `SYN_SENT=1, SYN_RECV=2, ESTABLISHED=3, FIN_WAIT=4, CLOSE=5`. Every other protocol uses `ESTABLISHED`: ICMP with its own timeout, the rest with those of UDP; `SEEN_REPLY` flag distinguishes 60 s vs 180 s UDP.
 
 Transitions (new Flows only; established packets update `last_seen_ns` and counters):
 
@@ -239,7 +240,8 @@ Effective lists are built by the Compiler (Zone expansion, dataplane.md §7.1). 
 ```
 bm_src = lpm_policy[{longest_prefix(saddr), ruleset_id}]
 bm_dst = lpm_policy[{longest_prefix(daddr), ruleset_id}]
-class  = port_class_<proto>[(__u32)dport]
+class  = port_class_<proto>[(__u32)dport]    // TCP, UDP, SCTP, ICMP (type << 8 | code)
+       or proto_class[proto]               // every other protocol
 bm_svc = svc_bitmap[(__u32)ruleset_id * MAX_PORT_CLASSES + class]
 allowed = ~dnat_mask[(__u32)ruleset_id]      // dnat Policies match only what they translated
 if (meta.flags & SB_META_F_DNAT) allowed |= bit(cand.rule_idx)
@@ -248,7 +250,7 @@ __u16 rule_idx = first_set_bit(match)        // de Bruijn on each word, first no
 ```
 
 - **LPM folding (Compiler)**: the bitmap of prefix `P` must include the bits of every prefix that contains `P` (LPM returns only the longest). The Compiler computes, for each RuleSet, the bitmap of each prefix as the union of its own bits and all its ancestors', plus a `::/0` entry with the "any" bits. Address ranges are split into CIDRs first; Address Groups are flattened (flat groups, R-013).
-- **Port classes (Compiler)**: global equivalence classes over all Policies' destination ports (single ports and ranges merge into classes); two 64 KiB arrays map port → class; ICMP uses `type` in the low byte of the same mechanism. A `Service` with several protocol entries contributes to each protocol's class set (R-010).
+- **Port classes (Compiler)**: global equivalence classes over all Policies' destination ports (single ports and ranges merge into classes); one array per protocol with ports maps port → class. ICMP uses the same technique with `type << 8 | code`. Every other protocol that a Policy names (`ip` with a `protocolNumber`) has a class of its own; the ones that no Policy names share one, which only the Service `any` matches. Class 0 is never assigned, so a missing table matches nothing. A `Service` with several protocol entries contributes to each protocol's class set (R-010).
 - **first_set_bit**: for each of the 16 words (unrolled), if non-zero return `64*word + debruijn64(word & -word)`; the de Bruijn table is a 64-entry `ARRAY`.
 - **No match** → `XDP_DROP`, `counters_drop[DEFAULT_DENY]++`, event subject to rate limiting (§9).
 
@@ -348,3 +350,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). `ct_entry` gets `out_if` (112 B); a Flow is re-classified when its route changes (§3, §6). |
 | 0.1.16-draft | 2026-12-25 | Hermes (for Agos review) | [ADR-0023](../../adr/0023-full-table-does-not-break-connections.md): `ct_main` is a HASH with 2 097 152 entries and never evicts; flag `CONFIRMED`; counter `SB_MISC_CT_FULL` (§2, §3, §4, §6). |
 | 0.1.17-draft | 2026-12-25 | Hermes (for Agos review) | Sweeper: batches, second look before deleting, lone entries, shorter timeouts when `ct_main` fills up; `Dataplane.Sweep` and `SetFlowTimeouts` (§6). |
+| 0.1.18-draft | 2026-12-25 | Hermes (for Agos review) | Policies for every IP protocol: `port_class_sctp` and `proto_class` added, `port_class_icmp` indexed by type and code (§2, §7); SCTP ports in the CT key; protocols other than TCP and ICMP have the timeouts of UDP (§6). |

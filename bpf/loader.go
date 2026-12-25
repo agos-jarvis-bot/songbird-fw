@@ -304,8 +304,18 @@ func (d *Dataplane) LoadGeneration(seq uint32, comp *classify.Compiled) error {
 	}); err != nil {
 		return err
 	}
+	if err := install("gen_port_class_sctp", d.objs.GenPortClassSctp, func(m *ebpf.Map) error {
+		return putPortTable(m, comp.PortClassSCTP[:])
+	}); err != nil {
+		return err
+	}
 	if err := install("gen_port_class_icmp", d.objs.GenPortClassIcmp, func(m *ebpf.Map) error {
 		return putPortTable(m, comp.PortClassICMP[:])
+	}); err != nil {
+		return err
+	}
+	if err := install("gen_proto_class", d.objs.GenProtoClass, func(m *ebpf.Map) error {
+		return putPortTable(m, comp.ProtoClass[:])
 	}); err != nil {
 		return err
 	}

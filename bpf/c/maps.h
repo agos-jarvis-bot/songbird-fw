@@ -191,7 +191,23 @@ struct {
     __array(values, struct port_class_inner);
 } gen_port_class_udp SEC(".maps");
 
-struct port_class_icmp_inner {
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __uint(max_entries, 2);
+    __type(key, __u32);
+    __array(values, struct port_class_inner);
+} gen_port_class_sctp SEC(".maps");
+
+// Index: type << 8 | code.
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __uint(max_entries, 2);
+    __type(key, __u32);
+    __array(values, struct port_class_inner);
+} gen_port_class_icmp SEC(".maps");
+
+// Every other protocol. Index: IP protocol number.
+struct proto_class_inner {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 256);
     __type(key, __u32);
@@ -202,8 +218,8 @@ struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
     __uint(max_entries, 2);
     __type(key, __u32);
-    __array(values, struct port_class_icmp_inner);
-} gen_port_class_icmp SEC(".maps");
+    __array(values, struct proto_class_inner);
+} gen_proto_class SEC(".maps");
 
 struct rule_action_inner {
     __uint(type, BPF_MAP_TYPE_ARRAY);
