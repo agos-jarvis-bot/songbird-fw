@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | DD-DP – Data Plane detailed design |
-| **Version** | 0.1.9-draft (milestone M0 deliverable, aligned with M2 code) |
+| **Version** | 0.1.10-draft (milestone M0 deliverable, aligned with M2 code) |
 | **Status** | Draft for team review |
 | **Codes against** | [dataplane.md](../architecture/dataplane.md) (design and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0002](../../adr/0002-forwarding-model.md), [ADR-0003](../../adr/0003-own-conntrack.md), [ADR-0004](../../adr/0004-active-flows-on-policy-change.md), [ADR-0005](../../adr/0005-ipv4-fragments.md), [ADR-0006](../../adr/0006-capacity-limits.md), [ADR-0021](../../adr/0021-dnat-matched-after-translation.md), [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md) |
@@ -248,7 +248,7 @@ Per-packet cost bound (new Flow, no DNAT): 2 LPM + 1 ARRAY + 1 ARRAY + 1 HASH(ru
 
 ## 9. Events and rate limiting
 
-Emission points (R-026): `FLOW_NEW` on accepted new Flows (after CT insert), `FLOW_DROP` on every drop with reason (including parse drops, anti-spoof, non-initial fragments, DHCP denied, and `no-ruleset`), `FLOW_END` on policy-change revocation from BPF (with aggregated packet/byte counters and reason `policy-change`, ADR-0004 / R-054) and on timeout expiry from the Go sweeper (reason `0` = `timeout`).
+Emission points (R-026): `FLOW_NEW` on accepted new Flows (after CT insert), `FLOW_DROP` on every drop with reason (including parse drops, anti-spoof, non-initial fragments, DHCP denied, `no-ruleset`, `unmanaged-interface` and `not-routable`; a dropped frame that is not IP is only counted), `FLOW_END` on policy-change revocation from BPF (with aggregated packet/byte counters and reason `policy-change`, ADR-0004 / R-054) and on timeout expiry from the Go sweeper (reason `0` = `timeout`).
 
 Rate limiting (R-026.1): per-CPU token bucket in the 1-entry `PERCPU_ARRAY` `ev_rl` (`{__u64 tokens; __u64 last_refill_ns}`): refill `EV_TOKENS_PER_SEC` per second, burst 4×; drops and new-Flow events cost 1 token; when empty, increment `counters_misc[SB_MISC_EVENTS_LOST]` instead. `bpf_ringbuf_reserve` failure also increments `SB_MISC_EVENTS_LOST`. Established-flow packets never emit.
 
@@ -269,6 +269,8 @@ Rate limiting (R-026.1): per-CPU token bucket in the 1-entry `PERCPU_ARRAY` `ev_
 11 fragment-dropped     (R-053)
 12 ct-invalid
 13 policy-change        (ADR-0004, R-054)
+14 unmanaged-interface  (unknown Interface or VLAN, or two VLAN tags)
+15 not-routable         (no route, broadcast, multicast, unknown address of the firewall)
 ```
 
 Go mirrors this enum in one generated file; adding a reason is a schema-of-record change (both sides, one PR).
@@ -313,3 +315,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.7-draft | 2026-12-23 | Hermes (for Agos review) | RELATED (§6): the outer destination of an ICMP error must be the source of the embedded packet; an ICMP error no longer refreshes `last_seen_ns`. |
 | 0.1.8-draft | 2026-12-23 | Hermes (for Agos review) | [ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md): `ct_pending` replaces `ct_syn` and holds every new Flow until its originator confirms it (§2, §4, §6); expiry in BPF looks at both directions; the sweeper covers both maps. |
 | 0.1.9-draft | 2026-12-25 | Hermes (for Agos review) | `ct_entry.in_if` (was padding): a packet belongs to a Flow only on the Interface of its direction (§3, §6); the first and the latest SYN-ACK can be confirmed; after a RST only a SYN restarts a pending Flow; ICMP errors re-classify a Flow after a policy change. |
+| 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `sb_xdp_entry` drops what it cannot decide about instead of passing it to the kernel; reasons `unmanaged-interface` and `not-routable` (§10). |

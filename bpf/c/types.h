@@ -59,6 +59,8 @@ enum drop_reason {
     SB_DROP_FRAGMENT_DROPPED    = 11,
     SB_DROP_CT_INVALID          = 12,
     SB_DROP_POLICY_CHANGE       = 13,
+    SB_DROP_UNMANAGED_INTERFACE = 14,
+    SB_DROP_NOT_ROUTABLE        = 15,
 };
 
 // Conntrack states (detailed-design/data-plane.md §6).
