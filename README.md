@@ -70,7 +70,7 @@ Before you merge a change, ask what it opens and closes. `diff` compares what tw
 ```text
 CLOSES
   lan1 -> wan
-    from lan1-subnet (192.168.0.0/24) except k8s-api (192.168.0.25) to any: icmp/8
+    from any except k8s-api (192.168.0.25) to any: icmp/8
     before: accepted by lan-web-dns (rulesets/internal-to-untrusted.yaml:18); now: no rule matches
 ```
 

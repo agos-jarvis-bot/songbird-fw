@@ -592,7 +592,7 @@ What the YAML does not say, the answer says too, as a note or as a question back
 - **Ways.** Every ordered pair of Interfaces is one way. Connections to a published address and to the firewall itself are ways of their own, because the client does not see where they end.
 - **Boxes.** On each way, a Policy is a box: a set of sources, one of destinations, one of services, and a result. The first box that contains a packet decides, as in the Data Plane.
 - **Classes.** The edges of all boxes of both configurations cut each dimension into classes. Two addresses of one class are in the same boxes, so one comparison answers for the whole class. With 1,024 Policies that share nothing (the limit of ADR-0006), a comparison takes about 1.5 s.
-- **Result.** Classes with the same change are joined again and written with the names of the configuration: "`lan1-subnet` except `k8s-api`".
+- **Result.** Classes with the same change are joined again and written with the names of the configuration: "any except `k8s-api`".
 
 What counts as a difference:
 
