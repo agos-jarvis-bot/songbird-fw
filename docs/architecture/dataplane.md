@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.11-draft |
+| Version | 3.12-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.12**: source check for new Flows (R-060, §6.3); reason `spoofed-source`, which also replaces `blocklist` for the addresses of the firewall (§6.2).
 - **3.11**: XDP never passes a packet it cannot decide about: unknown Interface or VLAN, no route, broadcast and multicast are dropped (§5, §6); DHCP is exempt from Policies only when it is addressed to the firewall.
 - **3.10**: a packet belongs to a Flow only if it arrives on the Interface of its direction (§9, `ct_entry.in_if`).
 - **3.9**: every new Flow starts in `ct_pending` and moves to `ct_main` when its originator confirms it ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md), §9); a Flow lives as long as either side sends.
@@ -186,9 +187,18 @@ Example: with `https` and `ssh` allowed on LAN and not on WAN, a LAN client reac
 
 XDP sees only ingress, so locally originated Flows must be tracked on egress. The TC egress program (not yet wired in M2; tracked in M4/M5), on a packet with no CT entry and a local source address (`saddr` in `local_addrs`), will create a CT entry pair with no Policy evaluation (the `LOCAL_OUT` flag is not yet allocated in `ct_entry.flags`, DD §3). The reply arriving on the WAN then matches the CT in XDP. Without this, the DNS forwarder, GitOps Sync, ACME and Alerting would see their replies dropped by Default Deny.
 
-**Anti-spoof invariant (verified in #22):** XDP ingress **must** drop any incoming packet whose source address is in `local_addrs` *before* forwarding, regardless of kernel `rp_filter`. Without that ingress guard, a forwarded packet spoofing one of the firewall's own addresses would reach TC egress and be mistaken for `local-out`. In M2 the drop emits `FLOW_DROP` reusing reason `blocklist` until the wire enum (DD §10) is extended. Genuine asymmetric `local-out` (firewall sourcing from one local Interface's IP out another Interface) still matches `local_addrs` in TC egress.
+**Anti-spoof invariant (verified in #22):** XDP ingress **must** drop any incoming packet whose source address is in `local_addrs` *before* forwarding, regardless of kernel `rp_filter`. Without that ingress guard, a forwarded packet spoofing one of the firewall's own addresses would reach TC egress and be mistaken for `local-out`. The drop has reason `spoofed-source`. Genuine asymmetric `local-out` (firewall sourcing from one local Interface's IP out another Interface) still matches `local_addrs` in TC egress.
 
 SNAT is not applied to local-out Flows: their source is already an Interface address.
+
+### 6.3 Source check
+
+A new Flow, forwarded or local-in, is accepted only if its source is behind the Interface it arrived on (R-060): a second `bpf_fib_lookup`, towards the source, must return the same logical Interface. Otherwise the packet is dropped with reason `spoofed-source`. The kernel's `rp_filter` stays off, because it would drop without an Event.
+
+- **Only the first packet** needs the lookup. Later packets belong to the Flow only on the same Interface (§9), so established Flows pay nothing. Local-in has no Flow yet, so there every packet is checked.
+- **Exempt**: DHCP to the firewall (the client has no address yet), and ICMP errors about an active Flow, which any router on the path may send, often from a private address.
+- **Limit**: hosts behind the same Interface can still use each other's addresses.
+- **VLANs**: the check relies on the right logical Interface, so the VLAN tag must be visible to XDP (`rxvlan off`, §5).
 
 ## 7. Policy classifier
 
@@ -350,7 +360,7 @@ struct flow_event {          // 80 bytes, matches bpf/c/types.h and DD §3
 ```
 
 - **Matched Policy identifier**: the Event Collector translates `(policy_gen, ruleset_id, rule_idx)` into `(RuleSet name, Policy name)` using the name table of that generation. The Control Plane keeps the tables of the current and the previous generations long enough for in-flight events.
-- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`, `unmanaged-interface`, `not-routable`.
+- **Drop reasons** (wire enum in `detailed-design/data-plane.md` §10 / `bpf/c/types.h`): `none`, `malformed`, `ipv6-unsupported`, `blocklist`, `no-ruleset`, `default-deny`, `policy-drop`, `local-in-denied`, `dnat-route-mismatch`, `dnat-shadowed`, `snat-exhausted`, `fragment-dropped`, `ct-invalid`, `policy-change`, `unmanaged-interface`, `not-routable`, `spoofed-source`.
 - **Rate limiting** (R-026.1): token bucket per CPU for drop events; drops are always counted; if `bpf_ringbuf_reserve` fails, `events_lost` is incremented.
 - **Counters**: `PERCPU_ARRAY` per Policy (packets, bytes, hits) and per drop reason. They feed `/health`, `/metrics` and the charts (R-032, R-051).
 - **Pseudonymisation** (R-037) is applied in Go by the Event Collector before writing to disk, not in BPF.

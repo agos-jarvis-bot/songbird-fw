@@ -154,6 +154,8 @@ type ctharnessSbTestIfs struct {
 	_     structs.HostLayout
 	InIf  uint16
 	OutIf uint16
+	SrcIf uint16
+	Pad   uint16
 }
 
 // Names of all BPF objects in the ELF.

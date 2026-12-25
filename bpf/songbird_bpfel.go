@@ -111,6 +111,7 @@ const (
 	songbirdDropReasonSB_DROP_POLICY_CHANGE       songbirdDropReason = 13
 	songbirdDropReasonSB_DROP_UNMANAGED_INTERFACE songbirdDropReason = 14
 	songbirdDropReasonSB_DROP_NOT_ROUTABLE        songbirdDropReason = 15
+	songbirdDropReasonSB_DROP_SPOOFED_SOURCE      songbirdDropReason = 16
 )
 
 type songbirdEvRlVal struct {

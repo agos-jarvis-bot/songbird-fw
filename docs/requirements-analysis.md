@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | RA – Requirements Analysis |
-| **Version** | 2.0.7-draft |
+| **Version** | 2.0.8-draft |
 | **Status** | Draft for team review |
 | **Supersedes** | 2.0.2-draft. Earlier versions are kept as Git tags, see §12 |
 | **License** | AGPL-3.0 |
@@ -215,6 +215,7 @@ Ordered by identifier. **Scope**: U/G. **Type**: F/N. **Pri**: M/S/C.
 | R-045.2 | G | N | M | Performance | Flow timeouts shall be configurable, with defaults: TCP established 3600 s, TCP handshake 30 s, TCP closing 10 s, UDP 60 s (180 s bidirectional), ICMP 30 s. | **T-U** – default values present in compiled state; **T-I** – idle UDP Flow expires after the configured time. |
 | **R-053** | G | F | M | Security | Policies shall be able to drop IPv4 packets that are not initial fragments, as a configurable behaviour (default: drop). | **T-I** – fragmented UDP datagram; with default settings non-initial fragments are dropped and counted. *(Resolves `dataplane.md` open question 4.)* |
 | **R-054** | G | F | S | Security | When a Policy change no longer permits an active Flow, the Flow shall be terminated at its next packet. | **T-I** – long-lived TCP Flow; change Policy to drop; next segment is dropped and a `FLOW_END` event with reason `policy-change` is emitted. *(Resolves `dataplane.md` open question 3; FortiGate default behaviour.)* |
+| **R-060** | G | F | M | Security | The system shall accept a new Flow, forwarded or addressed to the firewall, only if the route to its source address leaves through the Interface on which its first packet arrived; otherwise it shall drop the packet and record a Traffic Log event. | **T-I** – with Policies that accept everything, a guest-VLAN host using a LAN address, a WAN host using a LAN address and a LAN host using an Internet address are dropped with reason `spoofed-source`; the same hosts with their own addresses are accepted. |
 | **R-015** | U | F | M | Usability | The user interface shall present Interfaces as a hierarchical tree, with Logical Interfaces nested under their Physical Interface. | **T-S** – with `eth0` and `eth0.10`, `eth0.20` present, the tree shows two children under `eth0`. |
 | R-015.1 | U | F | M | Usability | The Interface tree shall reflect the addition or removal of a Logical Interface within 5 s of the kernel event. | **T-S** – add a VLAN sub-interface via netlink; the tree shows it within 5 s (measured by browser automation). |
 
@@ -225,6 +226,8 @@ Ordered by identifier. **Scope**: U/G. **Type**: F/N. **Pri**: M/S/C.
 > **R-014.3 and R-014.4 are new in v2**: v1 defined Service Groups (RGFM11) but never stated they are usable in Policies, and never stated the first-match semantics on which the whole classifier design relies.
 
 > **Note (v2.0.6):** R-045 (+ R-045.1, R-045.2), R-053 and R-054 accepted from §7 with their proposed priorities (open issue #2).
+>
+> **Note (v2.0.8):** R-060 (anti-spoofing) added and accepted by Agos on 2026-12-25, for release 0.1. It is always active; see open issue #15 for several WANs.
 
 ### 6.3 Network services
 
@@ -486,6 +489,7 @@ Listed to make the scope boundary explicit. Each may be reconsidered in a future
 |---|---|---|---|
 | 1 | Acceptance and numeric targets of R-047/R-048/R-049, and the reference platform C-003. | Team | Deferred on 2026-10-21: decide after a first benchmark of the PoC on the intended hardware (ADR-0006, ADR-0007); the three requirements stay in §7 until then. |
 | 11 | Interpretation of R-020.5 "key not stored alongside data" on hardware without a TPM (ADR-0009). | Team | Kept open: investigate a solution (e.g. key derived from an admin passphrase at boot, or an external key file) before 0.3. |
+| 15 | R-060 drops valid traffic when the packets of a host arrive on one Interface and the route to it leaves through another (two Internet lines with asymmetric routing). | Team | Decide on an exception per Interface when multi-WAN is designed. |
 
 ### Resolved
 
@@ -517,7 +521,7 @@ Every reviewed version is kept as a Git tag. Versions up to 2.0.2 are tagged in 
 | 2.0.1-draft | `ra-v2.0.1` | `1a85095` |
 | 2.0.2-draft | `ra-v2.0.2` (not tagged in archived repo) | `47fa3fe` |
 
-*(Note: `songbird-fw` does not yet carry `ra-v2.0.3`…`ra-v2.0.7` Git tags; tags are only created at reviewed baselines.)*
+*(Note: `songbird-fw` does not yet carry `ra-v2.0.3`…`ra-v2.0.8` Git tags; tags are only created at reviewed baselines.)*
 
 | Version | Date | Author | Summary |
 |---|---|---|---|
@@ -530,3 +534,4 @@ Every reviewed version is kept as a Git tag. Versions up to 2.0.2 are tagged in 
 | 2.0.5-draft | 2026-10-19 | Hermes (for team review) | Schema open questions closed by the team: DHCP in `systemServices.dhcp` (R-017 reworded, new R-017.6 coherence rule, open issue 13 resolved); one object per file on export, any layout on import (new R-020.7); palette of 16 Colours (R-055.1); empty RuleSet allowed; no source port on Services. |
 | 2.0.6-draft | 2026-10-21 | Claude (for team review) | §7 proposals decided (open issues 2 and 14 resolved). Accepted and moved to §6: R-045, R-045.1, R-045.2, R-053, R-054 (§6.2), R-059 (§6.3), R-052 promoted S → M (§6.4), R-050, R-051 (§6.7). R-047…R-049 deferred until the benchmark (open issue 1). R-058 no longer conditional on R-059. Open issue 13 moved to *Resolved*. |
 | 2.0.7-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md), supersedes ADR-0010): glossary *DNAT*, R-003 (translated destination and service, SNAT and DNAT combinable) and R-012.5 (original destination on the incoming side) reworded. |
+| 2.0.8-draft | 2026-12-25 | Hermes (for Agos review) | New R-060 (Must): a new Flow is accepted only from the Interface its source address is behind (§6.2); open issue 15 added. |

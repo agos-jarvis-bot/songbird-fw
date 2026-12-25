@@ -98,6 +98,9 @@ func NewForwardingTopology(t *testing.T, opts Options) *Topology {
 
 	if opts.VLAN {
 		vid := strconv.Itoa(VLANID)
+		// veth keeps the tag beside the packet instead of in it, so XDP on fw-lan
+		// would take VLAN traffic for LAN traffic. A real cable carries the tag.
+		top.Exec(t, top.ClientNS, "ethtool", "-K", "cli0", "txvlan", "off")
 		top.Exec(t, top.ClientNS, "ip", "link", "add", "link", "cli0", "name", "cli0."+vid, "type", "vlan", "id", vid)
 		top.Exec(t, top.ClientNS, "ip", "addr", "add", ClientVLANIP+"/24", "dev", "cli0."+vid)
 		top.Exec(t, top.ClientNS, "ip", "link", "set", "cli0."+vid, "up")
