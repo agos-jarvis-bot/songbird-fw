@@ -25,7 +25,7 @@ eBPF maps have a fixed size set at creation, and the bitmap classifier has a fix
 | DNAT entries (after port-range expansion) | 16 384 | Port ranges in `dnat` Policies | Validator rejects a configuration that exceeds it |
 | Ring buffer | 8 MB | R-026.1 | Rate limiting still applies |
 
-**Memory estimate for conntrack**: key 40 bytes + entry 104 bytes + per-element overhead, twice per Flow, is on the order of **400 MB for 1 M Flows**. This must be measured on the reference platform; if it is too much for the target hardware, the Flow limit becomes a configurable value with a lower default.
+**Memory estimate for conntrack**: key 40 bytes + entry 112 bytes + per-element overhead, twice per Flow, is on the order of **430 MB for 1 M Flows**. This must be measured on the reference platform; if it is too much for the target hardware, the Flow limit becomes a configurable value with a lower default.
 
 ## Consequences
 

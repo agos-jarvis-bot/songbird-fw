@@ -28,7 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
-- **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`.
+- **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`. A Flow whose route changes is classified again (§9).
 - **3.16**: a RST or FIN with a guessed number does not end a Flow (§9).
 - **3.15**: attaching XDP switches off the offloads that hide VLAN tags and fails if the network card does not allow it (§5).
 - **3.14**: the active generation is one number, `gen_seq`; its lowest bit selects the slot (§8).
@@ -210,10 +210,10 @@ A new Flow, forwarded or local-in, is accepted only if its source is behind the 
 XDP decides, but the kernel forwards (§3). If XDP does not see a packet, or judges it by the wrong Interface, the kernel would still route it. `sb_tc_egress` therefore compares the decision with what really happened. A forwarded packet (`ingress_ifindex` ≠ 0) leaves a managed network card only if
 
 - its Flow is in `ct_main` or `ct_pending`,
-- the Interface where the kernel received it is `in_if` of its direction, and
-- the Interface where it leaves is `in_if` of the other direction.
+- the active Policies permit the Flow: XDP has normally asked them already; if `policy_gen` is old here, they are asked now (§9), and
+- the Interfaces where the kernel received it and where it leaves are `in_if` and `out_if` of its CT entry.
 
-Everything else is dropped with reason `egress-check`. In normal operation this never happens, so such an Event means that something is wrong with the configuration of the host.
+Everything else is dropped with reason `egress-check`. In normal operation this hardly ever happens (only when another CPU deletes the Flow between the two programs), so repeated Events mean that something is wrong with the configuration of the host.
 
 - **What it stops**: traffic from a network card that is not in the configuration, a card where XDP is missing, a hidden VLAN tag (§5), a route of the kernel that differs from the one XDP saw, forwarded IPv6 (R-057).
 - **ICMP errors** about a Flow leave through the Interface where the embedded packet arrived.
@@ -221,7 +221,7 @@ Everything else is dropped with reason `egress-check`. In normal operation this 
 - **Not checked**: packets sent by the firewall itself, and packets **to** the firewall, which do not leave. A hidden VLAN tag or an unmanaged card can still reach its services.
 - **Attached together with XDP**, to the physical card; it covers the VLANs of that card. `ppp0` needs its own attachment when PPPoE is implemented; until then forwarded PPPoE traffic is dropped here.
 - **Containers or VMs on the same host**, behind a bridge that is not in the configuration, cannot use the managed cards.
-- **Cost**: two CT lookups per forwarded packet, about 130 ns on the development VM. To be measured in M5; storing the output Interface in `ct_entry` would save one of them.
+- **Cost**: one CT lookup per forwarded packet, about 110 ns on the development VM. To be measured in M5.
 
 ## 7. Policy classifier
 
@@ -322,7 +322,7 @@ struct ct_key {               // 40 bytes
     __u8  proto, pad[3];
 };
 
-struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
+struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
     __u64 last_seen_ns;
     __u64 packets, bytes;     // per direction
     __u32 policy_gen;         // generation that accepted the Flow
@@ -336,6 +336,7 @@ struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
     __u16 in_if;              // logical Interface the packets of this direction arrive on
     struct ct_key peer;       // key of the other direction
     __u32 tcp_ack, fin_ack;   // numbers that a RST and the ACK of a FIN must carry
+    __u16 out_if;             // logical Interface the packets of this direction leave through
 };
 ```
 
@@ -349,6 +350,7 @@ struct ct_entry {             // 104 bytes, matches bpf/c/types.h and DD §3
 - **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. A SYN of the other side is dropped.
 - **Flood protection** ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.md)): a new Flow lives in a **separate, smaller map**, `ct_pending`, and moves to `ct_main` when its originator answers the other side (for TCP, with the right acknowledgement number). A flood of spoofed packets evicts only Flows that are not confirmed. A SYN proxy in XDP can be added later.
 - **Policy change** ([ADR-0004](../../adr/0004-active-flows-on-policy-change.md), R-054): at the next packet of a Flow whose `policy_gen` differs from the active generation, the ORIG tuple is re-classified. If it is still accepted, `policy_gen` and `rule_idx` are updated; otherwise the packet is dropped, both entries are deleted and `FLOW_END` is emitted with reason `policy-change`. Local-in Flows are re-checked against the new local-in configuration the same way.
+- **Route change**: a decision of the Policies is valid for one pair of Interfaces. When the route of a packet no longer leads to `out_if` of its entry, the ORIG tuple is re-classified with the new pair, as after a Policy change. If it is accepted, the Flow continues, and packets of the other direction must arrive on the new Interface; otherwise it ends with reason `policy-change`.
 
 ## 10. NAT (TC)
 

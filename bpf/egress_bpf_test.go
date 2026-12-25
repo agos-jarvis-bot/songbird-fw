@@ -3,25 +3,27 @@
 package bpf
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cilium/ebpf"
-	"github.com/cilium/ebpf/rlimit"
+
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
 )
 
 // egressBench runs sb_tc_egress alone. The packet leaves through the loopback device
 // (ifindex 1, Interface 2); it arrived on ifindex 7 (Interface 1) unless iif says
 // something else.
 type egressBench struct {
-	t    *testing.T
-	objs songbirdObjects
+	t  *testing.T
+	dp *Dataplane
 }
 
 func (b *egressBench) run(iif uint32, frame []byte) uint32 {
 	b.t.Helper()
 	var ctx [48]uint32 // struct __sk_buff
 	ctx[9] = iif       // ingress_ifindex
-	ret, err := b.objs.SbTcEgress.Run(&ebpf.RunOptions{Data: frame, Context: ctx})
+	ret, err := b.dp.objs.SbTcEgress.Run(&ebpf.RunOptions{Data: frame, Context: ctx})
 	if err != nil {
 		b.t.Fatalf("run: %v", err)
 	}
@@ -36,9 +38,9 @@ func (b *egressBench) flow(m *ebpf.Map, proto uint8, sport, dport, inIf, outIf u
 	for _, e := range []struct {
 		key songbirdCtKey
 		val songbirdCtEntry
-	}{{orig, songbirdCtEntry{InIf: inIf, Peer: reply}}, {reply, songbirdCtEntry{InIf: outIf, Peer: orig}}} {
+	}{{orig, songbirdCtEntry{InIf: inIf, OutIf: outIf, Peer: reply}}, {reply, songbirdCtEntry{InIf: outIf, OutIf: inIf, Flags: CTFlagReply, Peer: orig}}} {
 		var err error
-		if m == b.objs.CtPending {
+		if m == b.dp.objs.CtPending {
 			err = m.Put(e.key, songbirdCtPendingEntry{E: e.val})
 		} else {
 			err = m.Put(e.key, e.val)
@@ -51,24 +53,22 @@ func (b *egressBench) flow(m *ebpf.Map, proto uint8, sport, dport, inIf, outIf u
 
 func newEgressBench(t *testing.T) *egressBench {
 	t.Helper()
-	if err := rlimit.RemoveMemlock(); err != nil {
-		t.Fatalf("remove memlock: %v", err)
+	dp, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
 	}
-	b := &egressBench{t: t}
-	if err := loadSongbirdObjects(&b.objs, nil); err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	t.Cleanup(func() { _ = b.objs.Close() })
+	t.Cleanup(func() { _ = dp.Close() })
+	b := &egressBench{t: t, dp: dp}
 	for k, lid := range map[songbirdIfLogicalKey]uint16{{PhysIfindex: 7}: 1, {PhysIfindex: 1}: 2, {PhysIfindex: 8}: 3, {PhysIfindex: 1, VlanId: 100}: 4} {
-		if err := b.objs.IfLogical.Put(k, lid); err != nil {
+		if err := b.dp.objs.IfLogical.Put(k, lid); err != nil {
 			t.Fatalf("put if_logical: %v", err)
 		}
 	}
-	b.flow(b.objs.CtMain, 6, 50000, 443, 1, 2)
-	b.flow(b.objs.CtPending, 17, 50001, 53, 1, 2)
-	b.flow(b.objs.CtMain, 6, 50002, 443, 1, 3) // accepted for Interface 3
-	b.flow(b.objs.CtMain, 6, 50003, 443, 1, 4) // accepted for the VLAN of the loopback device
-	b.flow(b.objs.CtMain, 6, 443, 50004, 2, 1) // opened by the other side
+	b.flow(b.dp.objs.CtMain, 6, 50000, 443, 1, 2)
+	b.flow(b.dp.objs.CtPending, 17, 50001, 53, 1, 2)
+	b.flow(b.dp.objs.CtMain, 6, 50002, 443, 1, 3) // accepted for Interface 3
+	b.flow(b.dp.objs.CtMain, 6, 50003, 443, 1, 4) // accepted for the VLAN of the loopback device
+	b.flow(b.dp.objs.CtMain, 6, 443, 50004, 2, 1) // opened by the other side
 	return b
 }
 
@@ -127,13 +127,73 @@ func TestSuiteS4EgressCheck(t *testing.T) {
 		})
 	}
 
-	t.Run("L1-EGR-040/one-direction-is-missing", func(t *testing.T) {
+	client := songbirdCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(50000), Dport: htons(443), Proto: 6}
+	server := songbirdCtKey{Saddr: client.Daddr, Daddr: client.Saddr, Sport: client.Dport, Dport: client.Sport, Proto: 6}
+	t.Run("L1-EGR-040/entry-of-the-other-direction-is-missing", func(t *testing.T) {
 		b := newEgressBench(t)
-		if err := b.objs.CtMain.Delete(songbirdCtKey{Saddr: mappedIPv4(192, 0, 2, 50), Daddr: mappedIPv4(10, 0, 1, 10), Sport: htons(443), Dport: htons(50000), Proto: 6}); err != nil {
+		if err := b.dp.objs.CtMain.Delete(server); err != nil {
 			t.Fatalf("delete: %v", err)
 		}
-		if got := b.run(7, eth(ipv4(6, tcp(50000)))); got != drop {
-			t.Errorf("got %d, want drop: the Interface it should leave through is unknown", got)
+		if got := b.run(7, eth(ipv4(6, tcp(50000)))); got != pass {
+			t.Errorf("got %d, want pass: the entry of this direction knows both Interfaces", got)
 		}
 	})
+
+	// XDP normally asks new Policies before the packet comes here. It does not on a
+	// card where it is missing.
+	for _, c := range []struct {
+		name  string
+		outIf uint16 // Interface that the new Policies permit
+		frame []byte
+		want  uint32
+	}{
+		{"L1-EGR-041/new-policies-permit-the-flow", 2, eth(ipv4(6, tcp(50000))), pass},
+		{"L1-EGR-042/new-policies-forbid-the-flow", 3, eth(ipv4(6, tcp(50000))), drop},
+		{"L1-EGR-044/new-policies-permit-a-pending-flow", 2, eth(ipv4(17, buildUDP(50001, 53, []byte("q")))), pass},
+		{"L1-EGR-045/new-policies-forbid-a-pending-flow", 3, eth(ipv4(17, buildUDP(50001, 53, []byte("q")))), drop},
+		{"L1-EGR-043/new-policies-forbid-the-flow-of-an-icmp-error", 3, buildICMPError(benchRouter, benchServer, 3, 1, buildIPv4(benchServer, benchClient, 6, 5, 0, buildTCP(443, 50000, tcpACK))), drop},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newEgressBench(t)
+			if c.want == drop { // the same packet passes under the old Policies
+				if got := b.run(7, c.frame); got != pass {
+					t.Fatalf("before the change: got %d, want pass", got)
+				}
+			}
+			comp, err := classify.Compile([]classify.RuleSet{{ID: 0, InIf: 1, OutIf: c.outIf, Rules: []classify.Rule{{Action: classify.ActionAccept}}}})
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			if err := b.dp.LoadGeneration(1, comp); err != nil {
+				t.Fatalf("LoadGeneration: %v", err)
+			}
+			if err := b.dp.SetActiveGen(1); err != nil {
+				t.Fatalf("SetActiveGen: %v", err)
+			}
+			if got := b.run(7, c.frame); got != c.want {
+				t.Errorf("got %d, want %d (0 = pass, 2 = drop)", got, c.want)
+			}
+			for _, k := range []songbirdCtKey{client, server} {
+				var e songbirdCtPendingEntry
+				var err error
+				if strings.Contains(c.name, "pending") {
+					k.Proto = 17
+					if k.Sport == client.Sport {
+						k.Sport, k.Dport = htons(50001), htons(53)
+					} else {
+						k.Sport, k.Dport = htons(53), htons(50001)
+					}
+					err = b.dp.objs.CtPending.Lookup(k, &e)
+				} else {
+					err = b.dp.objs.CtMain.Lookup(k, &e.E)
+				}
+				if c.want == pass && (err != nil || e.E.PolicyGen != 1) {
+					t.Errorf("entry: %v, generation %d, want 1", err, e.E.PolicyGen)
+				}
+				if c.want == drop && err == nil {
+					t.Errorf("the Flow is still in the table")
+				}
+			}
+		})
+	}
 }

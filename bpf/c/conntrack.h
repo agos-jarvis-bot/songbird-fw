@@ -266,8 +266,10 @@ static __noinline int sb_ct_end_closed(const struct ct_key *key,
     return 0;
 }
 
-// Re-classify an active Flow after a Policy generation change (ADR-0004, R-054).
-// Returns 1 if still accepted (entries updated), 0 if dropped (entries deleted).
+// Ask the Policies about an active Flow again, because they have changed (ADR-0004,
+// R-054) or because the route has: rc holds the Interfaces of the current packet, and
+// a Policy decision is only valid for the pair of Interfaces it was made for.
+// Returns 1 if accepted (entries updated), 0 if dropped (entries deleted).
 static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
                                        const struct ct_key *cur_key,
                                        struct ct_entry *cur_entry) {
@@ -291,11 +293,14 @@ static __noinline int sb_ct_reclassify(const struct sb_reclass_ctx *rc,
     sb_classify_tuple(sb_gen_slot(rc->gen_seq), &cin, &cres);
 
     if (cres.action == SB_ACTION_ACCEPT) {
+        cur_entry->out_if = rc->out_if;
         cur_entry->policy_gen = rc->gen_seq;
         cur_entry->ruleset_id = cres.ruleset_id;
         cur_entry->rule_idx = cres.rule_idx;
         struct ct_entry *pe = sb_ct_lookup(&cur_entry->peer, rc->pending);
         if (pe) {
+            // The other direction must now arrive where this one leaves.
+            pe->in_if = rc->out_if;
             pe->policy_gen = rc->gen_seq;
             pe->ruleset_id = cres.ruleset_id;
             pe->rule_idx = cres.rule_idx;
@@ -456,8 +461,7 @@ static __always_inline void sb_ct_pending_tcp(const struct sb_parsed_pkt *pkt,
 // the Flow (R-045); only its table differs.
 static __noinline int sb_ct_pending(const struct sb_parsed_pkt *pkt,
                                     const struct ct_key *key,
-                                    struct ct_pending_entry *p,
-                                    __u16 out_if) {
+                                    struct ct_pending_entry *p) {
     if (!pkt || !key || !p) {
         return 0;
     }
@@ -474,7 +478,8 @@ static __noinline int sb_ct_pending(const struct sb_parsed_pkt *pkt,
         tmp->e.packets = 0;
         tmp->e.bytes = 0;
         tmp->e.flags ^= SB_CT_F_REPLY;
-        tmp->e.in_if = out_if;
+        tmp->e.in_if = p->e.out_if;
+        tmp->e.out_if = p->e.in_if;
         tmp->e.tcp_ack = 0;
         tmp->e.fin_ack = 0;
         tmp->e.peer = *key;
@@ -543,6 +548,7 @@ static __noinline int sb_ct_new(const struct sb_parsed_pkt *pkt,
     tmp->e.ruleset_id = cres.ruleset_id;
     tmp->e.state = key->proto == IPPROTO_TCP ? SB_CT_SYN_SENT : SB_CT_ESTABLISHED;
     tmp->e.in_if = rc->in_if;
+    tmp->e.out_if = rc->out_if;
     tmp->e.peer = reply_key;
     if (key->proto == IPPROTO_TCP) {
         tmp->e.tcp_ack = sb_tcp_end(pkt);
@@ -553,6 +559,7 @@ static __noinline int sb_ct_new(const struct sb_parsed_pkt *pkt,
     tmp->e.bytes = 0;
     tmp->e.flags = SB_CT_F_REPLY;
     tmp->e.in_if = rc->out_if;
+    tmp->e.out_if = rc->in_if;
     tmp->e.peer = *key;
     tmp->e.tcp_ack = 0;
     bpf_map_update_elem(&ct_pending, &reply_key, tmp, BPF_ANY);
@@ -613,14 +620,14 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         }
     }
     if (e) {
-        if (e->policy_gen != gen_seq && !sb_ct_reclassify(&rc, &key, e)) {
+        if ((e->policy_gen != gen_seq || e->out_if != out_if) && !sb_ct_reclassify(&rc, &key, e)) {
             return XDP_DROP;
         }
         e->last_seen_ns = now;
         e->packets++;
         e->bytes += pkt_len;
         if (rc.pending) {
-            sb_ct_pending(pkt, &key, p, out_if);
+            sb_ct_pending(pkt, &key, p);
             return XDP_PASS;
         }
 
@@ -651,15 +658,10 @@ static __always_inline int sb_ct_process(struct xdp_md *ctx,
         if (e && e->policy_gen != gen_seq) {
             // The Policies changed: ask them about the Flow, not about the error,
             // which may come from any router on the path.
-            const struct ct_entry *pe = sb_ct_lookup(&e->peer, rc.pending);
-            if (!pe) {
-                e = 0;
-            } else {
-                rc.in_if = e->in_if;
-                rc.out_if = pe->in_if;
-                if (!sb_ct_reclassify(&rc, &key, e)) {
-                    return XDP_DROP;
-                }
+            rc.in_if = e->in_if;
+            rc.out_if = e->out_if;
+            if (!sb_ct_reclassify(&rc, &key, e)) {
+                return XDP_DROP;
             }
         }
         if (e) {

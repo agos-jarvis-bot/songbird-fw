@@ -62,8 +62,8 @@ Generation-scoped maps live inside an outer `ARRAY_OF_MAPS` with 2 slots (§5); 
 | `ruleset_meta` | ARRAY | `__u32 ruleset_id` | `{__u32 counter_base; __u32 gen; __u16 n_rules; __u16 flags}` (12 B, no padding) | 256 (`MAX_RULESETS`) | GEN |
 | `rule_names` | HASH | `{__u16 ruleset_id; __u16 rule_idx}` (4 B) | `{char ruleset[64]; char policy[64]}` | 65 536 (`MAX_EFFECTIVE_POLICIES`, ADR-0006) | GEN |
 | `ct_main` | LRU_HASH | `struct ct_key` | `struct ct_entry` | 1 048 576 | no |
-| `ct_pending` | LRU_HASH | `struct ct_key` | `struct ct_pending_entry` (112 B: `ct_entry` + `srv_isn`, `srv_isn_last`) | 131 072 | no |
-| `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_pending_entry` (112 B; avoids allocating on BPF stack) | 1 | no |
+| `ct_pending` | LRU_HASH | `struct ct_key` | `struct ct_pending_entry` (120 B: `ct_entry` + `srv_isn`, `srv_isn_last`) | 131 072 | no |
+| `ct_scratch` | PERCPU_ARRAY | `__u32 0` | `struct ct_pending_entry` (120 B; avoids allocating on BPF stack) | 1 | no |
 | `ct_timeouts` | ARRAY | `__u32 0` | `struct ct_timeouts_val` (48 B; `0` = default) | 1 | no |
 | `frag_v4` | LRU_HASH | `{__u8 saddr[16], daddr[16]; __u16 id; __u8 proto; __u8 pad}` (36 B) | `__u8 verdict` | 65 536 | no |
 | `dnat_candidates` | HASH | `{__u16 in_if; __u8 proto; __u8 pad; __u8 addr[16]; __be16 port}`; `addr` all zeroes = any address, `port` 0 = any port (dataplane.md §7.4) | `{__u16 dnat_id, ruleset_id, rule_idx; __be16 new_port; __u8 new_addr[16]}` (24 B, no padding) | 16 384 (ADR-0006) | GEN |
@@ -100,7 +100,7 @@ struct ct_key {                     // 40 B
     __u8  proto, pad[3];
 };
 
-struct ct_entry {                   // 104 B, matches bpf/c/types.h
+struct ct_entry {                   // 112 B, matches bpf/c/types.h
     __u64 last_seen_ns;             //  0
     __u64 packets;                  //  8  per direction
     __u64 bytes;                    // 16  per direction
@@ -116,7 +116,9 @@ struct ct_entry {                   // 104 B, matches bpf/c/types.h
     struct ct_key peer;             // 56  key of the other direction (re-classify / delete both)
     __u32 tcp_ack;                  // 96  TCP: number a RST to the sender of this direction must carry (§6)
     __u32 fin_ack;                  // 100 TCP: ACK of this direction that confirms the FIN of the other; 0 = none
-};                                  // 104, no implicit padding
+    __u16 out_if;                   // 104 logical Interface the packets of this direction leave through (§6)
+    __u8  pad[6];                   // 106
+};                                  // 112, no implicit padding
 
 struct flow_event {                 // 80 B, ring buffer record (R-026)
     __u64 ts_ns;                    //  0
@@ -135,7 +137,7 @@ struct flow_event {                 // 80 B, ring buffer record (R-026)
 };                                  // 80, no implicit padding
 ```
 
-`ct_entry` is 104 B, as in ADR-0006's memory estimate (~400 MB for 1 M Flows, to be confirmed by the M5 benchmark); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). `rule_idx` is `__u16` everywhere (`sb_meta`, `ct_entry`, `flow_event`, `rule_names`, `dnat_candidates`, §7). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section and every map key/value struct in §2 (including `sb_meta` = 32), the Go side asserts the same sizes on the `bpf2go`-generated types, and the M2-01 `L1-CFG` map-load test verifies every map creates cleanly in the kernel.
+`ct_entry` is 112 B, as in ADR-0006's memory estimate (~430 MB for 1 M Flows, to be confirmed by the M5 benchmark); `flow_event` is 80 B (8 MiB ring buffer ≈ 100 000 records). `rule_idx` is `__u16` everywhere (`sb_meta`, `ct_entry`, `flow_event`, `rule_names`, `dnat_candidates`, §7). Sizes include C alignment: **no struct has implicit padding**. Layout is a contract: the build must emit `_Static_assert(sizeof(...))` and `offsetof` checks for every struct in this section and every map key/value struct in §2 (including `sb_meta` = 32), the Go side asserts the same sizes on the `bpf2go`-generated types, and the M2-01 `L1-CFG` map-load test verifies every map creates cleanly in the kernel.
 
 ## 4. Constants
 
@@ -216,9 +218,9 @@ Flood protection ([ADR-0022](../../adr/0022-flows-confirmed-by-their-originator.
 
 Closing: a closed connection expires after 10 s of silence instead of 3600 s, so closing one from outside cuts it if it is idle. Whoever knows the addresses and ports can send a packet, but not the numbers. A RST must carry exactly the number its receiver expects, as in RFC 5961: a window of 64 KiB could be hit with 65 536 packets. A FIN can be ahead of the last ACK, because data may be on the way; it counts when the receiver acknowledges it, which happens only for a genuine one. `tcp_ack` is taken from packets of the receiver itself, which must arrive on its Interface. While it is not known (`0`: the server has not answered yet, or the entry was evicted and restored), no RST counts. **Limit**: a RST sent right behind data that is not acknowledged yet is missed, and the Flow ends with the timeout of its state.
 
-Interface check: an entry matches a packet only if `in_if` is the logical Interface the packet arrived on. A packet from another Interface is treated as if there were no Flow: a TCP packet that is not a SYN is dropped as `ct-invalid`, everything else is classified. ICMP errors are exempt, because any router on the path can send them; when `policy_gen` is stale, the Flow they refer to is re-classified with the Interfaces stored in its two entries.
+Interface check: an entry matches a packet only if `in_if` is the logical Interface the packet arrived on. A packet from another Interface is treated as if there were no Flow: a TCP packet that is not a SYN is dropped as `ct-invalid`, everything else is classified. ICMP errors are exempt, because any router on the path can send them; when `policy_gen` is stale, the Flow they refer to is re-classified with the Interfaces stored in its entry.
 
-Policy change (ADR-0004, R-054): a packet of a Flow with `policy_gen != gen_seq` has its ORIG tuple re-classified against the active generation. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`) and forward. Not accepted → emit `FLOW_END` with reason `policy-change` (`13`) and aggregated packet/byte counters, delete both entries (via `peer`), and drop the packet. Flows in `ct_pending` follow the same rule. Non-initial IPv4 fragments (`SB_PKT_F_NON_FIRST_FRAG`) addressed to an IP owned by the ingress Interface are passed to the kernel for reassembly (ADR-0005); forwarded or cross-interface fragments are dropped with `fragment-dropped`. DHCP requests (`UDP 68→67`, `SB_PKT_F_DHCP`) are checked in `sb_xdp_entry` against `local_in_cfg.dhcp_active`.
+Policy change (ADR-0004, R-054) and route change (dataplane.md §9): a packet of a Flow with `policy_gen != gen_seq`, or whose route leads to another Interface than `out_if`, has its ORIG tuple re-classified against the active generation, with the Interfaces of this packet. Still accepted → update `policy_gen`, `rule_idx`, `ruleset_id` in both entries (the other one via `peer`), `out_if` here and `in_if` there, and forward. Without the comparison of `out_if`, one packet that takes another route right after a Policy change would decide for the old route too. Not accepted → emit `FLOW_END` with reason `policy-change` (`13`) and aggregated packet/byte counters, delete both entries (via `peer`), and drop the packet. Flows in `ct_pending` follow the same rule. Non-initial IPv4 fragments (`SB_PKT_F_NON_FIRST_FRAG`) addressed to an IP owned by the ingress Interface are passed to the kernel for reassembly (ADR-0005); forwarded or cross-interface fragments are dropped with `fragment-dropped`. DHCP requests (`UDP 68→67`, `SB_PKT_F_DHCP`) are checked in `sb_xdp_entry` against `local_in_cfg.dhcp_active`.
 
 ## 7. Classifier mechanics
 
@@ -333,4 +335,4 @@ Every task ends with its suite green on CI-bpf; S3 fuzz equivalence (1 024 000 p
 | 0.1.12-draft | 2026-12-25 | Hermes (for Agos review) | A SYN of the originator on a `CLOSE` Flow starts a new Flow; a SYN of the other side is dropped (§6). |
 | 0.1.13-draft | 2026-12-25 | Hermes (for Agos review) | `gen_ctl.active_gen` removed: the slot is `gen_seq & 1`, so a packet cannot mix two generations; `gen_rulesets` is cleared first and installed last (§2, §5). |
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | RST and FIN end a Flow only with the numbers of the connection: `ct_entry` gets `tcp_ack` and `fin_ack` (104 B); a SYN of the other side is dropped in every state after the handshake (§3, §6). |
-| 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). |
+| 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | `sb_tc_egress` is the egress check, attached together with XDP; reason `egress-check` (§1, §8, §10). `ct_entry` gets `out_if` (112 B); a Flow is re-classified when its route changes (§3, §6). |

@@ -46,14 +46,30 @@ static __always_inline enum sb_tuple sb_skb_tuple(struct __sk_buff *skb, __u32 o
     return SB_TUPLE_FULL;
 }
 
+// Entry of key, if the Policies still permit its Flow. Normally XDP has just asked
+// them; it has not on a card where it is missing (R-054).
 static __always_inline const struct ct_entry *sb_egress_entry(const struct ct_key *key) {
-    const struct ct_entry *e = sb_ct_lookup(key, 0);
+    struct sb_reclass_ctx rc = {};
+    struct ct_entry *e = sb_ct_lookup(key, 0);
     if (!e) {
         e = sb_ct_lookup(key, 1);
+        if (e) {
+            rc.pending = 1;
+        } else {
+            // Another CPU may have moved the Flow to ct_main between the two lookups.
+            e = sb_ct_lookup(key, 0);
+        }
     }
     if (!e) {
-        // Another CPU may have moved the Flow to ct_main between the two lookups.
-        e = sb_ct_lookup(key, 0);
+        return 0;
+    }
+    rc.gen_seq = sb_gen_seq();
+    if (e->policy_gen != rc.gen_seq) {
+        rc.in_if = e->in_if;
+        rc.out_if = e->out_if;
+        if (!sb_ct_reclassify(&rc, key, e)) {
+            return 0;
+        }
     }
     return e;
 }
@@ -77,11 +93,7 @@ static __noinline int sb_egress_accepted(struct __sk_buff *skb, __u32 off,
     }
     const struct ct_entry *e = sb_egress_entry(key);
     if (e) {
-        if (e->in_if != in_if) {
-            return 0;
-        }
-        const struct ct_entry *pe = sb_egress_entry(&e->peer);
-        return pe && pe->in_if == out_if;
+        return e->in_if == in_if && e->out_if == out_if;
     }
 
     // ICMP error about a Flow (R-045.1): it goes back to the sender of the embedded

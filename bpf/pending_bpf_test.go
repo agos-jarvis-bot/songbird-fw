@@ -598,3 +598,89 @@ func TestSuiteS4PendingFlows(t *testing.T) {
 		}
 	})
 }
+
+// TestSuiteS4RouteChange changes the Interface through which the packets of a Flow
+// leave. A decision of the Policies is only valid for the pair of Interfaces it was
+// made for, and the other direction must then arrive on the new Interface.
+// Verifies-part: R-045, R-054
+func TestSuiteS4RouteChange(t *testing.T) {
+	const sport = uint16(50300)
+	https := []classify.Rule{{Name: "https", Services: []classify.ServiceEntry{{Proto: classify.ProtoTCP, Ports: []classify.PortRange{{Min: 443, Max: 443}}}}, Action: classify.ActionAccept}}
+	compile := func(t *testing.T, pairs ...[2]uint16) *classify.Compiled {
+		t.Helper()
+		var rs []classify.RuleSet
+		for i, p := range pairs {
+			rs = append(rs, classify.RuleSet{ID: uint16(i), InIf: p[0], OutIf: p[1], Rules: https}) // #nosec G115 -- small index
+		}
+		comp, err := classify.Compile(rs)
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		return comp
+	}
+	client := func(b *ctBench, inIf, outIf uint16, flags uint8, seq, ack uint32) uint32 {
+		return runCT(b.t, &b.objs, inIf, outIf, buildEth(0x0800, buildIPv4(benchClient, benchServer, 6, 5, 0, buildTCPSeq(sport, 443, flags, seq, ack))))
+	}
+	server := func(b *ctBench, inIf, outIf uint16, flags uint8, seq, ack uint32) uint32 {
+		return runCT(b.t, &b.objs, inIf, outIf, buildEth(0x0800, buildIPv4(benchServer, benchClient, 6, 5, 0, buildTCPSeq(443, sport, flags, seq, ack))))
+	}
+
+	t.Run("L1-CT-060/route-to-the-server-moves", func(t *testing.T) {
+		b := newCTBench(t)
+		b.activate(2, compile(t, [2]uint16{1, 2}, [2]uint16{1, 3}))
+		b.establish(sport)
+		b.want("client, new route", client(b, 1, 3, tcpACK, 101, 7001), xdpPass)
+		b.want("server, new Interface", server(b, 3, 1, tcpACK, 7001, 101), xdpPass)
+		b.want("server, old Interface", server(b, 2, 1, tcpACK, 7001, 101), xdpDrop)
+	})
+	t.Run("L1-CT-061/route-to-the-client-moves", func(t *testing.T) {
+		b := newCTBench(t)
+		b.activate(2, compile(t, [2]uint16{1, 2}, [2]uint16{4, 2}))
+		b.establish(sport)
+		b.want("server, new route", server(b, 2, 4, tcpACK, 7001, 101), xdpPass)
+		b.want("client, new Interface", client(b, 4, 2, tcpACK, 101, 7001), xdpPass)
+		b.want("client, old Interface", client(b, 1, 2, tcpACK, 101, 7001), xdpDrop)
+	})
+	t.Run("L1-CT-062/new-route-is-forbidden", func(t *testing.T) {
+		b := newCTBench(t)
+		b.establish(sport)
+		_ = readAllRingbufEvents(t, b.rd)
+		b.want("client, new route", client(b, 1, 3, tcpACK, 101, 7001), xdpDrop)
+		if n := b.mainEntries(); n != 0 {
+			t.Errorf("ct_main holds %d entries, want 0", n)
+		}
+		evs := readAllRingbufEvents(t, b.rd)
+		if len(evs) != 1 || evs[0].Kind != EventKindFlowEnd || evs[0].Reason != uint16(songbirdDropReasonSB_DROP_POLICY_CHANGE) || evs[0].InIf != 1 {
+			t.Errorf("got %+v, want one FLOW_END with reason policy-change", evs)
+		}
+	})
+	t.Run("L1-CT-063/policies-change-while-the-route-is-elsewhere", func(t *testing.T) {
+		b := newCTBench(t)
+		b.establish(sport)
+		b.activate(2, compile(t, [2]uint16{1, 3})) // 1 -> 2 is forbidden now
+		b.want("client, through Interface 3", client(b, 1, 3, tcpACK, 101, 7001), xdpPass)
+		b.want("client, back to Interface 2", client(b, 1, 2, tcpACK, 101, 7001), xdpDrop)
+	})
+	t.Run("L1-CT-064/route-moves-during-the-handshake", func(t *testing.T) {
+		b := newCTBench(t)
+		b.activate(2, compile(t, [2]uint16{1, 2}, [2]uint16{1, 3}))
+		b.want("SYN", client(b, 1, 2, tcpSYN, 100, 0), xdpPass)
+		// The entry of the server is evicted and restored by the next packet, which
+		// takes another route.
+		k := ctharnessCtKey{Saddr: mappedIPv4(192, 0, 2, 50), Daddr: mappedIPv4(10, 0, 1, 10), Sport: htons(443), Dport: htons(sport), Proto: 6}
+		if err := b.objs.CtPending.Delete(k); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		b.want("SYN again, new route", client(b, 1, 3, tcpSYN, 100, 0), xdpPass)
+		var e ctharnessCtPendingEntry
+		if err := b.objs.CtPending.Lookup(k, &e); err != nil || e.E.InIf != 3 || e.E.OutIf != 1 {
+			t.Errorf("restored entry: %v, Interface %d -> %d, want 3 -> 1", err, e.E.InIf, e.E.OutIf)
+		}
+		b.want("SYN-ACK, old Interface", server(b, 2, 1, tcpSYN|tcpACK, 7000, 101), xdpDrop)
+		b.want("SYN-ACK, new Interface", server(b, 3, 1, tcpSYN|tcpACK, 7000, 101), xdpPass)
+		b.want("ACK", client(b, 1, 3, tcpACK, 101, 7001), xdpPass)
+		if n := b.mainEntries(); n != 2 {
+			t.Errorf("ct_main holds %d entries, want 2", n)
+		}
+	})
+}
