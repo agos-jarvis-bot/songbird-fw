@@ -108,6 +108,7 @@ Songbird writes the design down before the code, so most of the project is reada
 | [Detailed design: control plane](docs/detailed-design/control-plane.md), [data plane](docs/detailed-design/data-plane.md) | What exactly does the code implement? |
 | [Test Plan](docs/test-plan.md) | Which test proves which requirement? |
 | [Go primer](docs/guides/go-primer.md) | How do I read this code if I don't know Go? |
+| [Story & Timeline](https://docs.songbird-fw.org/story/) | What happened so far, and which docs drove each change? |
 
 ## Contributing
 
