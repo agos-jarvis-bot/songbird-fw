@@ -4,7 +4,7 @@
 // Evaluates:
 //   bm_src  = lpm_policy[{ruleset_id, dir=0, saddr}]
 //   bm_dst  = lpm_policy[{ruleset_id, dir=1, daddr}]
-//   class   = port_class_<proto>[dport] (or 0 for other protocols)
+//   class   = port_class_<proto>[dport], or proto_class[proto] for protocols without ports
 //   bm_svc  = svc_bitmap[ruleset_id * MAX_PORT_CLASSES + class]
 //   allowed = ~dnat_mask[ruleset_id] | (is_dnat ? bit(dnat_rule_idx) : 0)
 //   match   = bm_src & bm_dst & bm_svc & allowed
@@ -27,7 +27,7 @@ struct sb_class_input {
     __u8  daddr[16];            // 16
     __u16 in_if;                // 32
     __u16 out_if;               // 34
-    __u16 dport;                // 36  host byte order (or ICMP type 0..255)
+    __u16 dport;                // 36  host byte order; ICMP: type << 8 | code
     __u16 dnat_rule_idx;        // 38
     __u8  proto;                // 40
     __u8  is_dnat;              // 41
@@ -62,6 +62,17 @@ static __always_inline __u32 sb_ctz64(__u64 v) {
     __u64 lsb = v & (~v + 1ULL);
     __u32 idx = (__u32)((lsb * 0x03f79d71b4cb0a89ULL) >> 58);
     return sb_debruijn64[idx & 63];
+}
+
+// Class of a service in one of the class tables. A table that is not loaded gives
+// class 0, which no Policy uses, so nothing matches.
+static __always_inline __u16 sb_service_class(void *tables, const __u32 *slot, const __u32 *key) {
+    void *table = bpf_map_lookup_elem(tables, slot);
+    if (!table) {
+        return 0;
+    }
+    __u16 *class = bpf_map_lookup_elem(table, key);
+    return class ? *class : 0;
 }
 
 // Classify one normalised tuple against generation `slot` (0 or 1).
@@ -128,27 +139,20 @@ static __noinline void sb_classify_tuple(__u32 slot,
         return;
     }
 
-    // 3. Port equivalence class lookup -> svc_bitmap.
-    __u16 pclass = 0; // class 0 = non-TCP/UDP/ICMP protocols (ProtoAny only)
-    __u32 port_key = (__u32)in->dport;
+    // 3. Equivalence class of the service -> svc_bitmap.
+    __u16 pclass;
+    __u32 class_key = (__u32)in->dport;
     if (in->proto == IPPROTO_TCP) {
-        void *m_pt = bpf_map_lookup_elem(&gen_port_class_tcp, &slot);
-        if (m_pt) {
-            __u16 *pc = bpf_map_lookup_elem(m_pt, &port_key);
-            if (pc) pclass = *pc;
-        }
+        pclass = sb_service_class(&gen_port_class_tcp, &slot, &class_key);
     } else if (in->proto == IPPROTO_UDP) {
-        void *m_pu = bpf_map_lookup_elem(&gen_port_class_udp, &slot);
-        if (m_pu) {
-            __u16 *pc = bpf_map_lookup_elem(m_pu, &port_key);
-            if (pc) pclass = *pc;
-        }
-    } else if (in->proto == IPPROTO_ICMP && port_key < 256) {
-        void *m_pi = bpf_map_lookup_elem(&gen_port_class_icmp, &slot);
-        if (m_pi) {
-            __u16 *pc = bpf_map_lookup_elem(m_pi, &port_key);
-            if (pc) pclass = *pc;
-        }
+        pclass = sb_service_class(&gen_port_class_udp, &slot, &class_key);
+    } else if (in->proto == IPPROTO_ICMP) {
+        pclass = sb_service_class(&gen_port_class_icmp, &slot, &class_key);
+    } else if (in->proto == IPPROTO_SCTP) {
+        pclass = sb_service_class(&gen_port_class_sctp, &slot, &class_key);
+    } else {
+        class_key = in->proto;
+        pclass = sb_service_class(&gen_proto_class, &slot, &class_key);
     }
 
     void *m_svc = bpf_map_lookup_elem(&gen_svc_bitmap, &slot);

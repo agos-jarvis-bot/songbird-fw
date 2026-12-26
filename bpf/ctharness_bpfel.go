@@ -182,8 +182,10 @@ const (
 	ctharnessMapGenHeader            = "gen_header"
 	ctharnessMapGenLpmPolicy         = "gen_lpm_policy"
 	ctharnessMapGenPortClassIcmp     = "gen_port_class_icmp"
+	ctharnessMapGenPortClassSctp     = "gen_port_class_sctp"
 	ctharnessMapGenPortClassTcp      = "gen_port_class_tcp"
 	ctharnessMapGenPortClassUdp      = "gen_port_class_udp"
+	ctharnessMapGenProtoClass        = "gen_proto_class"
 	ctharnessMapGenRuleAction        = "gen_rule_action"
 	ctharnessMapGenRuleNames         = "gen_rule_names"
 	ctharnessMapGenRulesetMeta       = "gen_ruleset_meta"
@@ -287,8 +289,10 @@ type ctharnessMapSpecs struct {
 	GenHeader         *ebpf.MapSpec `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.MapSpec `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.MapSpec `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.MapSpec `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.MapSpec `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.MapSpec `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.MapSpec `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.MapSpec `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.MapSpec `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.MapSpec `ebpf:"gen_ruleset_meta"`
@@ -368,8 +372,10 @@ type ctharnessMaps struct {
 	GenHeader         *ebpf.Map `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.Map `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.Map `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.Map `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.Map `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.Map `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.Map `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.Map `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.Map `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.Map `ebpf:"gen_ruleset_meta"`
@@ -402,8 +408,10 @@ func (m *ctharnessMaps) Close() error {
 		m.GenHeader,
 		m.GenLpmPolicy,
 		m.GenPortClassIcmp,
+		m.GenPortClassSctp,
 		m.GenPortClassTcp,
 		m.GenPortClassUdp,
+		m.GenProtoClass,
 		m.GenRuleAction,
 		m.GenRuleNames,
 		m.GenRulesetMeta,

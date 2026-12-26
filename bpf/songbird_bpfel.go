@@ -259,8 +259,10 @@ const (
 	songbirdMapGenHeader            = "gen_header"
 	songbirdMapGenLpmPolicy         = "gen_lpm_policy"
 	songbirdMapGenPortClassIcmp     = "gen_port_class_icmp"
+	songbirdMapGenPortClassSctp     = "gen_port_class_sctp"
 	songbirdMapGenPortClassTcp      = "gen_port_class_tcp"
 	songbirdMapGenPortClassUdp      = "gen_port_class_udp"
+	songbirdMapGenProtoClass        = "gen_proto_class"
 	songbirdMapGenRuleAction        = "gen_rule_action"
 	songbirdMapGenRuleNames         = "gen_rule_names"
 	songbirdMapGenRulesetMeta       = "gen_ruleset_meta"
@@ -368,8 +370,10 @@ type songbirdMapSpecs struct {
 	GenHeader         *ebpf.MapSpec `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.MapSpec `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.MapSpec `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.MapSpec `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.MapSpec `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.MapSpec `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.MapSpec `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.MapSpec `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.MapSpec `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.MapSpec `ebpf:"gen_ruleset_meta"`
@@ -449,8 +453,10 @@ type songbirdMaps struct {
 	GenHeader         *ebpf.Map `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.Map `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.Map `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.Map `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.Map `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.Map `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.Map `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.Map `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.Map `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.Map `ebpf:"gen_ruleset_meta"`
@@ -482,8 +488,10 @@ func (m *songbirdMaps) Close() error {
 		m.GenHeader,
 		m.GenLpmPolicy,
 		m.GenPortClassIcmp,
+		m.GenPortClassSctp,
 		m.GenPortClassTcp,
 		m.GenPortClassUdp,
+		m.GenProtoClass,
 		m.GenRuleAction,
 		m.GenRuleNames,
 		m.GenRulesetMeta,

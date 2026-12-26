@@ -47,7 +47,7 @@ static __always_inline __u64 sb_ct_tmo_ns(__u8 state, __u8 proto, __u8 flags) {
         }
         return (cfg && cfg->tcp_est_ns) ? cfg->tcp_est_ns : SB_TMO_TCP_EST_NS;
     }
-    if (proto == IPPROTO_UDP) {
+    if (proto != IPPROTO_ICMP) {  // UDP, and protocols without states of their own
         if (flags & SB_CT_F_SEEN_REPLY) {
             return (cfg && cfg->udp_bi_ns) ? cfg->udp_bi_ns : SB_TMO_UDP_BI_NS;
         }
@@ -127,9 +127,10 @@ static __always_inline void sb_ct_build_reply(const struct ct_key *orig, struct 
     __builtin_memcpy(rep->daddr, orig->saddr, 16);
     rep->proto = orig->proto;
     if (orig->proto == IPPROTO_ICMP) {
-        // ICMP Echo Request (type 8) -> Echo Reply (type 0).
+        // ICMP Echo Request (type 8) -> Echo Reply (type 0), same code.
+        __u16 dport = bpf_ntohs(orig->dport);
         rep->sport = orig->sport;
-        rep->dport = (bpf_ntohs(orig->dport) == 8) ? bpf_htons(0) : orig->dport;
+        rep->dport = (dport >> 8) == 8 ? sb_icmp_dport(0, (__u8)dport) : orig->dport;
     } else {
         rep->sport = orig->dport;
         rep->dport = orig->sport;
@@ -151,17 +152,15 @@ static __always_inline void sb_ct_tuple_key(const struct iphdr *ip, const void *
     sb_ipv4_to_mapped(ip->saddr, key->saddr);
     sb_ipv4_to_mapped(ip->daddr, key->daddr);
     key->proto = ip->protocol;
-    if (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP) {
+    if (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP || ip->protocol == IPPROTO_SCTP) {
         const __be16 *ports = l4;
         key->sport = ports[0];
         key->dport = ports[1];
     } else if (ip->protocol == IPPROTO_ICMP) {
         const __u8 *ih = l4;
-        key->dport = bpf_htons((__u16)ih[0]);
+        key->dport = sb_icmp_dport(ih[0], ih[1]);
         if (ih[0] == 8 || ih[0] == 0) {
             __builtin_memcpy(&key->sport, l4 + 4, 2);
-        } else {
-            key->sport = bpf_htons((__u16)ih[1]);
         }
     }
 }
@@ -565,7 +564,7 @@ static __noinline int sb_ct_pending(const struct sb_parsed_pkt *pkt,
             q->e.flags |= SB_CT_F_SEEN_REPLY;
         }
     } else if (p->e.flags & SB_CT_F_SEEN_REPLY) {
-        // UDP, ICMP echo: the originator sends again after a reply.
+        // Every other protocol: the originator sends again after a reply.
         sb_ct_confirm(p, q, key);
     }
     return 0;

@@ -13,6 +13,7 @@ import (
 	"github.com/cilium/ebpf/rlimit"
 
 	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
+	"github.com/songbird-fw/songbird-fw/internal/compile/classify/classifytest"
 )
 
 const classBatchMax = 1024
@@ -80,8 +81,14 @@ func loadGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *classharnessO
 	install("gen_port_class_udp", objs.GenPortClassUdp, func(m *ebpf.Map) {
 		putPortTable(m, comp.PortClassUDP[:])
 	})
+	install("gen_port_class_sctp", objs.GenPortClassSctp, func(m *ebpf.Map) {
+		putPortTable(m, comp.PortClassSCTP[:])
+	})
 	install("gen_port_class_icmp", objs.GenPortClassIcmp, func(m *ebpf.Map) {
 		putPortTable(m, comp.PortClassICMP[:])
+	})
+	install("gen_proto_class", objs.GenProtoClass, func(m *ebpf.Map) {
+		putPortTable(m, comp.ProtoClass[:])
 	})
 
 	install("gen_svc_bitmap", objs.GenSvcBitmap, func(m *ebpf.Map) {
@@ -295,6 +302,28 @@ func TestSuiteS3Classifier(t *testing.T) {
 		}
 	})
 
+	t.Run("L1-CLASS-007/every-protocol", func(t *testing.T) {
+		seq := uint32(100)
+		for _, c := range classifytest.ProtocolCases() {
+			// A drop rule that the tables lose lets the packet through to "accept any";
+			// an accept rule that matches too much lets it through as well.
+			for _, first := range []classify.Action{classify.ActionDrop, classify.ActionAccept} {
+				rs := c.RuleSets(first)
+				comp, err := classify.Compile(rs)
+				if err != nil {
+					t.Fatalf("%s: Compile: %v", c.Name, err)
+				}
+				seq++
+				loadGeneration(t, spec, &objs, seq, comp)
+				setActiveGen(t, &objs, seq)
+				got, want := classifyOne(c.Packet), c.Want(first)
+				if got.Action != want || got != classify.ReferenceClassify(rs, c.Packet) {
+					t.Errorf("%s, first rule %d: got %+v, want action %d", c.Name, first, got, want)
+				}
+			}
+		}
+	})
+
 	t.Run("L1-CLASS-004/atomic-generation-swap", func(t *testing.T) {
 		pkt := classify.Packet{InIf: 1, OutIf: 2, Src: classify.IPv4Mapped(10, 0, 0, 1), Dst: classify.IPv4Mapped(10, 0, 0, 2), Proto: classify.ProtoTCP, Dport: 443}
 		rsA := []classify.RuleSet{{ID: 0, InIf: 1, OutIf: 2, Rules: []classify.Rule{{Action: classify.ActionAccept}}}}
@@ -439,8 +468,8 @@ func fuzzCompileNarrowRuleSets(rng *rand.Rand, nRules int) ([]classify.RuleSet, 
 func fuzzNarrowRuleSets(rng *rand.Rand, nRules, portPool int) []classify.RuleSet {
 	tcpPorts := fuzzRandomPortRanges(rng, portPool, 0, 65535)
 	udpPorts := fuzzRandomPortRanges(rng, portPool, 0, 65535)
-	icmpPorts := fuzzRandomPortRanges(rng, portPool, 0, 255)
-	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP}
+	sctpPorts := fuzzRandomPortRanges(rng, 8, 0, 65535)
+	icmpPorts := fuzzRandomPortRanges(rng, portPool, 0, 65535)
 	broadStart := max(0, nRules-4)
 
 	rules := make([]classify.Rule, nRules)
@@ -451,14 +480,16 @@ func fuzzNarrowRuleSets(rng *rand.Rand, nRules, portPool int) []classify.RuleSet
 		}
 		var svcs []classify.ServiceEntry
 		if rng.IntN(10) != 0 {
-			proto := protos[rng.IntN(len(protos))]
+			proto := fuzzServiceProtos[rng.IntN(len(fuzzServiceProtos))]
 			var ports []classify.PortRange
 			switch proto {
 			case classify.ProtoTCP:
 				ports = []classify.PortRange{tcpPorts[rng.IntN(len(tcpPorts))]}
 			case classify.ProtoUDP:
 				ports = []classify.PortRange{udpPorts[rng.IntN(len(udpPorts))]}
-			default:
+			case classify.ProtoSCTP:
+				ports = []classify.PortRange{sctpPorts[rng.IntN(len(sctpPorts))]}
+			case classify.ProtoICMP:
 				ports = []classify.PortRange{icmpPorts[rng.IntN(len(icmpPorts))]}
 			}
 			svcs = []classify.ServiceEntry{{Proto: proto, Ports: ports}}
@@ -493,8 +524,7 @@ func fuzzBroadRule(rng *rand.Rand) classify.Rule {
 	}
 	var svcs []classify.ServiceEntry
 	if rng.IntN(3) == 0 {
-		protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP}
-		svcs = []classify.ServiceEntry{{Proto: protos[rng.IntN(len(protos))]}}
+		svcs = []classify.ServiceEntry{{Proto: fuzzServiceProtos[rng.IntN(len(fuzzServiceProtos))]}}
 	}
 	act := classify.ActionDrop
 	if rng.IntN(2) == 0 {
@@ -564,15 +594,18 @@ func fuzzAddrInPrefix(rng *rand.Rand, p netip.Prefix) [16]byte {
 	)
 }
 
+// Protocols that rules name, and those of packets: a few more. 0 and 255 were once
+// used as "any" and as "every other protocol".
+var (
+	fuzzServiceProtos = []uint16{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP, classify.ProtoSCTP, 47, 50, 0, 255}
+	fuzzPacketProtos  = []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP, classify.ProtoSCTP, 47, 50, 0, 255, 2, 89}
+)
+
 func fuzzRandomProto(rng *rand.Rand) uint8 {
-	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP, 47}
-	return protos[rng.IntN(len(protos))]
+	return fuzzPacketProtos[rng.IntN(len(fuzzPacketProtos))]
 }
 
-func fuzzRandomDport(rng *rand.Rand, proto uint8) uint16 {
-	if proto == classify.ProtoICMP {
-		return uint16(rng.IntN(256)) // #nosec G115 -- 0..255
-	}
+func fuzzRandomDport(rng *rand.Rand) uint16 {
 	return uint16(rng.IntN(65536)) // #nosec G115 -- 0..65535
 }
 
@@ -595,20 +628,17 @@ func fuzzNarrowPacket(rng *rand.Rand, rs classify.RuleSet) classify.Packet {
 		}
 		if len(r.Services) > 0 {
 			svc := r.Services[rng.IntN(len(r.Services))]
-			pkt.Proto = svc.Proto
-			if pkt.Proto == classify.ProtoAny {
-				pkt.Proto = fuzzRandomProto(rng)
-			}
+			pkt.Proto = uint8(svc.Proto) // #nosec G115 -- one of fuzzServiceProtos
 			if len(svc.Ports) > 0 {
 				pr := svc.Ports[rng.IntN(len(svc.Ports))]
 				span := int(pr.Max) - int(pr.Min) + 1
 				pkt.Dport = pr.Min + uint16(rng.IntN(span)) // #nosec G115 -- span <= 65536
 			} else {
-				pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+				pkt.Dport = fuzzRandomDport(rng)
 			}
 		} else {
 			pkt.Proto = fuzzRandomProto(rng)
-			pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+			pkt.Dport = fuzzRandomDport(rng)
 		}
 		if r.IsDNAT {
 			if rng.IntN(8) != 0 {
@@ -632,7 +662,7 @@ func fuzzNarrowPacket(rng *rand.Rand, rs classify.RuleSet) classify.Packet {
 	if rng.IntN(10) == 0 {
 		pkt.InIf, pkt.OutIf = 99, 98
 	}
-	pkt.Dport = fuzzRandomDport(rng, pkt.Proto)
+	pkt.Dport = fuzzRandomDport(rng)
 	if len(rs.Rules) > 0 && rng.IntN(6) == 0 {
 		pkt.IsDNAT = true
 		pkt.DNATRuleIdx = uint16(rng.IntN(len(rs.Rules))) // #nosec G115 -- <= 1024
@@ -655,7 +685,6 @@ func fuzzRandomRuleSets(rng *rand.Rand, nRulesets, maxRules int) []classify.Rule
 		{Min: 22, Max: 22}, {Min: 53, Max: 53}, {Min: 80, Max: 80},
 		{Min: 443, Max: 443}, {Min: 8000, Max: 8080}, {Min: 1024, Max: 65535},
 	}
-	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP}
 
 	out := make([]classify.RuleSet, nRulesets)
 	for i := range nRulesets {
@@ -671,15 +700,18 @@ func fuzzRandomRuleSets(rng *rand.Rand, nRulesets, maxRules int) []classify.Rule
 			}
 			var svcs []classify.ServiceEntry
 			if rng.IntN(3) != 0 {
-				p := protos[rng.IntN(len(protos))]
+				p := fuzzServiceProtos[rng.IntN(len(fuzzServiceProtos))]
 				var pr []classify.PortRange
-				if rng.IntN(3) != 0 {
-					if p == classify.ProtoICMP {
-						typ := uint16(rng.IntN(16)) // #nosec G115 -- 0..15
-						pr = []classify.PortRange{{Min: typ, Max: typ}}
-					} else {
-						pr = []classify.PortRange{portSets[rng.IntN(len(portSets))]}
+				switch {
+				case rng.IntN(3) == 0 || !classify.HasPorts(p):
+				case p == classify.ProtoICMP:
+					typ, code := uint8(rng.IntN(16)), uint8(rng.IntN(4)) // #nosec G115 -- 0..15
+					pr = []classify.PortRange{classify.ICMPType(typ)}
+					if rng.IntN(2) == 0 {
+						pr = []classify.PortRange{{Min: classify.ICMPPort(typ, code), Max: classify.ICMPPort(typ, code)}}
 					}
+				default:
+					pr = []classify.PortRange{portSets[rng.IntN(len(portSets))]}
 				}
 				svcs = []classify.ServiceEntry{{Proto: p, Ports: pr}}
 			}
@@ -711,7 +743,6 @@ func fuzzRandomPacket(rng *rand.Rand, rulesets []classify.RuleSet) classify.Pack
 		{192, 168, 1, 10}, {192, 168, 9, 1}, {172, 20, 1, 1}, {198, 51, 100, 42}, {203, 0, 113, 7},
 	}
 	ports := []uint16{0, 8, 22, 53, 80, 443, 8050, 50000}
-	protos := []uint8{classify.ProtoTCP, classify.ProtoUDP, classify.ProtoICMP, 47}
 
 	var inIf, outIf uint16
 	var maxRules int
@@ -725,10 +756,10 @@ func fuzzRandomPacket(rng *rand.Rand, rulesets []classify.RuleSet) classify.Pack
 
 	s := addrs[rng.IntN(len(addrs))]
 	d := addrs[rng.IntN(len(addrs))]
-	proto := protos[rng.IntN(len(protos))]
+	proto := fuzzRandomProto(rng)
 	dport := ports[rng.IntN(len(ports))]
 	if proto == classify.ProtoICMP {
-		dport = uint16(rng.IntN(16)) // #nosec G115 -- 0..15
+		dport = classify.ICMPPort(uint8(rng.IntN(16)), uint8(rng.IntN(4))) // #nosec G115 -- 0..15
 	}
 
 	isDNAT := false

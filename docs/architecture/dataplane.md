@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 3.19-draft |
+| Version | 3.20-draft |
 | Status | Draft for team review |
 | Supersedes | `dataplane.md` v2 (Italian, exploratory, RGFM-style identifiers) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [components.md](components.md), [reconciliation.md](reconciliation.md) |
@@ -28,6 +28,7 @@ This document describes the internal design of the **Data Plane**: the eBPF prog
 
 ## Changes since v2
 
+- **3.20**: Policies for SCTP, for ICMP codes and for every other IP protocol are enforced; before, a rule for them never matched (§7.2).
 - **3.19**: the sweep also ends lone entries, and shortens the timeouts when the table fills up (§9).
 - **3.18**: a full connection table does not break connections; it has room for 1 048 576 Flows, before for half of them ([ADR-0023](../../adr/0023-full-table-does-not-break-connections.md), §9).
 - **3.17**: TC egress lets a forwarded packet leave only if XDP accepted its Flow for the Interfaces it really uses (§6.4); reason `egress-check`. A Flow whose route changes is classified again (§9).
@@ -144,7 +145,7 @@ The DNAT candidate lookup comes **before** the local-address check because the o
 - **VLAN**: XDP is attached to the **physical Interface**; VLAN sub-interfaces support only generic XDP. Up to two tags are read (802.1Q / 802.1ad). With the offloads `rx-vlan-hw-parse` (802.1Q, `rxvlan` in ethtool) or `rx-vlan-stag-hw-parse` (802.1ad) active, the NIC takes the tag out of the frame and VLAN traffic would get the Policies of the parent. The Dataplane Driver switches both off before it attaches XDP, reads them back, and does not attach if one is still on. **Limits**: a later change by another program is not noticed, and `veth` keeps the tag beside the packet even with the offload off, when the sender has `txvlan` on; for forwarded traffic the egress check (§6.4) covers both.
 - **Logical Interfaces**: map `{physical ifindex, vlan id} → logical Interface id`, maintained by the Network Driver. All later lookups use the logical id. A frame that matches no entry is dropped with reason `unmanaged-interface`, ARP included. A frame with two tags matches none, because the parent of a VLAN is always a Physical Interface.
 - **PPPoE** (WAN on FTTH): session frames (ethertype `0x8864`) are parsed to the inner IPv4 header, and `{physical ifindex, session id} → logical id` (`ppp0`). Whether XDP metadata reaches TC on `ppp0` is **not verified**; the fallback is to classify PPPoE traffic in TC ingress on `ppp0` (see §15, ADR-0007).
-- **IPv4**: header length from `ihl * 4`. Non-initial fragments follow [ADR-0005](../../adr/0005-ipv4-fragments.md): dropped and counted when forwarded; passed to the kernel for reassembly, rate-limited, when addressed to the firewall itself.
+- **IPv4**: header length from `ihl * 4`. The TCP, UDP, SCTP or ICMP header must fit into the total length of the IP packet, not only into the frame: Ethernet pads short frames, and ports are never read from the padding. Non-initial fragments follow [ADR-0005](../../adr/0005-ipv4-fragments.md): dropped and counted when forwarded; passed to the kernel for reassembly, rate-limited, when addressed to the firewall itself.
 - **IPv6 (interim)**: the Ethertype is recognised and the packet is **dropped and counted** with reason `ipv6-unsupported`. It is never passed, because passing would forward it unfiltered. When IPv6 is designed, this rule is replaced by the full parser (extension headers, NDP exceptions required by R-005).
 - **Always allowed before any Policy**: ARP; DHCP **addressed to the firewall** (255.255.255.255 or the address of the ingress Interface): requests (UDP 67) on Interfaces where the DHCP server is active, replies (UDP 68) for the DHCP client. The same ports to any other address are ordinary traffic. Consequence: the DHCP client of the firewall must set the broadcast flag, because a unicast offer is addressed to an address that is not configured yet.
 - **Address representation**: one 128-bit format; IPv4 mapped as `::ffff:a.b.c.d`. Kept although IPv6 is deferred, so that adding IPv6 does not change the layout of keys.
@@ -254,7 +255,7 @@ Same approach as Polycube / pcn-iptables, now per RuleSet:
 | Dimension | BPF structure | Precomputation (Go) |
 |---|---|---|
 | Source / destination | `LPM_TRIE`, key `{prefixlen, ruleset_id, dir, pad, addr[16]}` (`dir`: `0=src`, `1=dst`, DD §2) → bitmap. The `ruleset_id` and `dir` are part of the prefix, so one trie serves both directions and all RuleSets | LPM returns only the longest prefix, so each prefix's bitmap also contains the Policies of the prefixes that include it. The predefined Address `any` is the IPv4 entry `::ffff:0:0/96`. Ranges are decomposed into CIDRs; groups are the union of their members; InterfaceAddresses is resolved to the Interface's subnets |
-| Service | `ARRAY[65536]` per protocol (TCP, UDP) → `u16 port_class`, then `ARRAY[ruleset][class]` → bitmap | Equivalence classes computed over **all** Policies, so the 64 K arrays are shared by every RuleSet; ICMP uses the same technique on `type`; `any` sets the bit for every class |
+| Service | `ARRAY[65536]` per protocol (TCP, UDP, SCTP, ICMP), `ARRAY[256]` by protocol number for the rest → `u16 port_class`, then `ARRAY[ruleset][class]` → bitmap | Equivalence classes computed over **all** Policies, so the 64 K arrays are shared by every RuleSet; ICMP uses the same technique on type and code; every other protocol that a Policy names is a class of its own; `any` sets the bit for every class |
 
 Cost per **new** Flow: about 5 lookups and an AND on 16 words, independent of the number of Policies up to the per-RuleSet limit. Established Flows skip the classifier (§9).
 
@@ -320,7 +321,7 @@ Decided in [ADR-0003](../../adr/0003-own-conntrack.md): **own conntrack in BPF m
 ```c
 struct ct_key {               // 40 bytes
     __u8  saddr[16], daddr[16];
-    __be16 sport, dport;      // ICMP: id + type
+    __be16 sport, dport;      // ICMP: echo id, type and code
     __u8  proto, pad[3];
 };
 
@@ -346,7 +347,7 @@ struct ct_entry {             // 112 bytes, matches bpf/c/types.h and DD §3
 - **NAT state**: the REPLY key is the translated tuple, so `peer` of the ORIG entry already holds the DNAT target (`saddr`, `sport`) and the SNAT source (`daddr`, `dport`). `nat_addr`/`nat_port` keep the SNAT side for TC egress; a `both` Flow needs no extra field.
 - **Stateful** (R-045): a reply is accepted by CT state without re-evaluating Policies, if it arrives on the Interface through which the Flow leaves (`in_if` of its entry). A packet with the right addresses from another Interface does not belong to the Flow and takes the normal Policy path.
 - **RELATED** (R-045.1): for ICMP errors (dest-unreachable, frag-needed, time-exceeded) the embedded header is read and its non-inverted tuple is looked up in `ct_main`, then in `ct_pending` (both directions are stored). The error must be addressed to the sender of the embedded packet; otherwise it is not RELATED and takes the normal Policy path, so that knowing one Flow does not open a way to other hosts. It is counted on the Flow but does not refresh its timeout. Without RELATED, Path MTU Discovery breaks.
-- **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP 60 s (180 s bidirectional); ICMP 30 s.
+- **Timeouts** (R-045.2, configurable): TCP handshake 30 s, established 3600 s, closing 10 s; UDP and protocols without states of their own 60 s (180 s bidirectional); ICMP 30 s.
 - **Expiry**: lazy check at lookup (`now - last_seen > timeout` → new Flow), where `last_seen` is the newest of the two directions, plus a periodic sweep in the Dataplane Driver (`Dataplane.Sweep`, DD §6), which also emits `FLOW_END` with counters.
 - **Closing** (TCP): a RST counts only with the exact number its receiver expects, a FIN only when its receiver has acknowledged it (DD §6). Other RST and FIN packets pass, but do not change the timeout.
 - **Ports used again**: a SYN of the originator on a closed Flow ends it at once and starts a new Flow, with its own Policy decision and Events. The same happens to an expired Flow that is not swept yet. A SYN of the other side is dropped.

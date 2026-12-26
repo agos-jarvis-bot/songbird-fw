@@ -222,8 +222,56 @@ func TestSuiteS2Parser(t *testing.T) {
 
 		icmpPkt := buildEth(0x0800, buildIPv4(src, dst, 1, 5, 0, buildICMPEcho(8, 0, 0x1234)))
 		act, p = runBoth(t, &prod, &harness, icmpPkt)
-		if act != xdpPass || p.Action != parseActionOK || p.Proto != 1 || p.IcmpType != 8 || p.IcmpCode != 0 || ntohs(p.Sport) != 0x1234 || ntohs(p.Dport) != 8 {
+		if act != xdpPass || p.Action != parseActionOK || p.Proto != 1 || p.IcmpType != 8 || p.IcmpCode != 0 || ntohs(p.Sport) != 0x1234 || ntohs(p.Dport) != 8<<8 {
 			t.Fatalf("ICMP: act=%d action=%d proto=%d type=%d code=%d sport=%#x dport=%d", act, p.Action, p.Proto, p.IcmpType, p.IcmpCode, ntohs(p.Sport), ntohs(p.Dport))
+		}
+	})
+
+	t.Run("L1-PARSE-011/sctp-ports-and-icmp-code", func(t *testing.T) {
+		sctp := append([]byte{0x13, 0x88, 0x13, 0xc4}, make([]byte, 8)...) // 5000 -> 5060
+		act, p := runBoth(t, &prod, &harness, buildEth(0x0800, buildIPv4(src, dst, 132, 5, 0, sctp)))
+		if act != xdpPass || p.Proto != 132 || ntohs(p.Sport) != 5000 || ntohs(p.Dport) != 5060 {
+			t.Errorf("SCTP: act=%d proto=%d sport=%d dport=%d", act, p.Proto, ntohs(p.Sport), ntohs(p.Dport))
+		}
+		act, p = runBoth(t, &prod, &harness, buildEth(0x0800, buildIPv4(src, dst, 132, 5, 0, sctp[:11])))
+		if act != xdpDrop || p.DropReason != uint16(songbirdDropReasonSB_DROP_MALFORMED) {
+			t.Errorf("SCTP header of 11 bytes: act=%d reason=%d, want malformed", act, p.DropReason)
+		}
+		_, p = runBoth(t, &prod, &harness, buildEth(0x0800, buildIPv4(src, dst, 1, 5, 0, buildICMPEcho(3, 4, 0))))
+		if ntohs(p.Dport) != 3<<8|4 || p.Sport != 0 {
+			t.Errorf("ICMP 3/4: sport=%d dport=%#x, want 0 and 0x304", ntohs(p.Sport), ntohs(p.Dport))
+		}
+	})
+
+	// Ethernet frames have at least 60 bytes. What follows the IP packet is padding: it
+	// must not complete a header that is too short.
+	t.Run("L1-PARSE-012/padding-is-not-a-header", func(t *testing.T) {
+		tcpOptions := append(buildTCP(51234, 443, 0x02), 1, 1, 1, 1)
+		tcpOptions[12] = 6 << 4 // header of 24 bytes
+		for _, c := range []struct {
+			name   string
+			proto  uint8
+			header []byte
+		}{
+			{"TCP", 6, buildTCP(51234, 443, 0x02)},
+			{"TCP with options", 6, tcpOptions},
+			{"UDP", 17, buildUDP(53000, 53, nil)},
+			{"SCTP", 132, append([]byte{0x13, 0x88, 0x13, 0xc4}, make([]byte, 8)...)},
+			{"ICMP", 1, buildICMPEcho(8, 0, 7)},
+		} {
+			for n := range len(c.header) + 1 {
+				frame := buildEth(0x0800, buildIPv4(src, dst, c.proto, 5, 0, c.header[:n]))
+				frame = append(frame, c.header[n:]...)
+				frame = append(frame, make([]byte, max(0, 60-len(frame)))...)
+				act, p := runBoth(t, &prod, &harness, frame)
+				if n == len(c.header) {
+					if act != xdpPass || p.Action != parseActionOK {
+						t.Errorf("%s, whole header: act=%d reason=%d, want accepted", c.name, act, p.DropReason)
+					}
+				} else if act != xdpDrop || p.DropReason != uint16(songbirdDropReasonSB_DROP_MALFORMED) {
+					t.Errorf("%s, %d of %d bytes: act=%d reason=%d, want malformed", c.name, n, len(c.header), act, p.DropReason)
+				}
+			}
 		}
 	})
 

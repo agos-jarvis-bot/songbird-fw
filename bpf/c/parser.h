@@ -9,7 +9,7 @@
 //   - IPv4 with IHL >= 5 (including IHL > 5 options)
 //   - IPv4 non-initial fragments dropped with SB_DROP_FRAGMENT_DROPPED (ADR-0005, R-053)
 //   - 128-bit IPv4-mapped normalisation (::ffff:a.b.c.d)
-//   - L4 TCP / UDP (with DHCP pass-through) / ICMP
+//   - L4 TCP / UDP (with DHCP pass-through) / SCTP / ICMP
 
 #ifndef SONGBIRD_PARSER_H
 #define SONGBIRD_PARSER_H
@@ -55,8 +55,8 @@ enum sb_parse_action {
 struct sb_parsed_pkt {
     __u8   saddr[16];           //  0  IPv4-mapped ::ffff:a.b.c.d
     __u8   daddr[16];           // 16  IPv4-mapped ::ffff:a.b.c.d
-    __be16 sport;               // 32  TCP/UDP source port, ICMP echo id, or htons(icmp_code)
-    __be16 dport;               // 34  TCP/UDP dest port, or htons(icmp_type)
+    __be16 sport;               // 32  source port, ICMP echo id, or 0
+    __be16 dport;               // 34  destination port, or ICMP type and code
     __u16  vlan_ids[2];         // 36  outermost first
     __u16  pppoe_session_id;    // 40  network byte order -> host u16
     __u16  drop_reason;         // 42  enum drop_reason when action == SB_PARSE_DROP
@@ -88,6 +88,12 @@ struct sb_pppoe_hdr {
     __be16 length;
     __be16 ppp_proto;
 };
+
+// ICMP has no ports. Its type and code take the place of the destination port in
+// the CT key, in the classifier and in Events.
+static __always_inline __be16 sb_icmp_dport(__u8 type, __u8 code) {
+    return bpf_htons((__u16)((__u16)type << 8 | code));
+}
 
 struct sb_icmp_hdr {
     __u8   type;
@@ -249,7 +255,9 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->flags |= SB_PKT_F_FIRST_FRAG;
     }
 
-    // L4: TCP / UDP / ICMP.
+    // L4: TCP / UDP / SCTP / ICMP. A header must fit into the IP packet, not only into
+    // the frame: Ethernet pads short frames, and the padding is not part of the packet.
+    __u32 l4_len = bpf_ntohs(iph->tot_len) - ip_hdr_len;
     if (iph->protocol == IPPROTO_TCP) {
         struct tcphdr *th = l4;
         if ((void *)(th + 1) > data_end) {
@@ -263,7 +271,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
             return SB_PARSE_DROP;
         }
         __u32 tcp_hdr_len = (__u32)th->doff * 4;
-        if (l4 + tcp_hdr_len > data_end) {
+        if (l4 + tcp_hdr_len > data_end || l4_len < tcp_hdr_len) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
@@ -278,7 +286,7 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
         out->tcp_len = tot > hdrs ? tot - hdrs : 0;
     } else if (iph->protocol == IPPROTO_UDP) {
         struct udphdr *uh = l4;
-        if ((void *)(uh + 1) > data_end) {
+        if ((void *)(uh + 1) > data_end || l4_len < sizeof(*uh)) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
@@ -299,22 +307,30 @@ static __always_inline enum sb_parse_action sb_parse_xdp(struct xdp_md *ctx,
             out->action = SB_PARSE_OK;
             return SB_PARSE_OK;
         }
+    } else if (iph->protocol == IPPROTO_SCTP) {
+        // Common header (RFC 9260): ports, verification tag, checksum.
+        const __be16 *ports = l4;
+        if (l4 + 12 > data_end || l4_len < 12) {
+            out->action = SB_PARSE_DROP;
+            out->drop_reason = SB_DROP_MALFORMED;
+            return SB_PARSE_DROP;
+        }
+        out->sport = ports[0];
+        out->dport = ports[1];
     } else if (iph->protocol == IPPROTO_ICMP) {
         struct sb_icmp_hdr *ih = l4;
-        if ((void *)(ih + 1) > data_end) {
+        if ((void *)(ih + 1) > data_end || l4_len < sizeof(*ih)) {
             out->action = SB_PARSE_DROP;
             out->drop_reason = SB_DROP_MALFORMED;
             return SB_PARSE_DROP;
         }
         out->icmp_type = ih->type;
         out->icmp_code = ih->code;
-        out->dport = bpf_htons((__u16)ih->type);
+        out->dport = sb_icmp_dport(ih->type, ih->code);
         if (ih->type == 8 || ih->type == 0) {
             // Echo Request / Reply: store the 16-bit identifier in sport so
             // concurrent pings do not collide in conntrack (DD §3).
             __builtin_memcpy(&out->sport, &ih->rest, 2);
-        } else {
-            out->sport = bpf_htons((__u16)ih->code);
         }
     }
 

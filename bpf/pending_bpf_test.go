@@ -78,7 +78,7 @@ func newCTBench(t *testing.T) *ctBench {
 		Rules: []classify.Rule{
 			{Name: "https", Services: []classify.ServiceEntry{{Proto: classify.ProtoTCP, Ports: []classify.PortRange{{Min: 443, Max: 443}}}}, Action: classify.ActionAccept},
 			{Name: "dns", Services: []classify.ServiceEntry{{Proto: classify.ProtoUDP, Ports: []classify.PortRange{{Min: 53, Max: 53}}}}, Action: classify.ActionAccept},
-			{Name: "echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+			{Name: "echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{classify.ICMPType(8)}}}, Action: classify.ActionAccept},
 		},
 	}})
 	if err != nil {

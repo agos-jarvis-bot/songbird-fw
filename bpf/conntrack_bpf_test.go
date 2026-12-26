@@ -80,7 +80,9 @@ func loadCTGeneration(t *testing.T, spec *ebpf.CollectionSpec, objs *ctharnessOb
 	}
 	install("gen_port_class_tcp", objs.GenPortClassTcp, func(m *ebpf.Map) { putPortTable(m, comp.PortClassTCP[:]) })
 	install("gen_port_class_udp", objs.GenPortClassUdp, func(m *ebpf.Map) { putPortTable(m, comp.PortClassUDP[:]) })
+	install("gen_port_class_sctp", objs.GenPortClassSctp, func(m *ebpf.Map) { putPortTable(m, comp.PortClassSCTP[:]) })
 	install("gen_port_class_icmp", objs.GenPortClassIcmp, func(m *ebpf.Map) { putPortTable(m, comp.PortClassICMP[:]) })
+	install("gen_proto_class", objs.GenProtoClass, func(m *ebpf.Map) { putPortTable(m, comp.ProtoClass[:]) })
 	install("gen_svc_bitmap", objs.GenSvcBitmap, func(m *ebpf.Map) {
 		for k, bm := range comp.SvcBitmap {
 			if err := m.Put(k, ctharnessBitmap{W: bm}); err != nil {
@@ -524,7 +526,7 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		rsICMP := []classify.RuleSet{{
 			ID: 0, InIf: 1, OutIf: 2,
 			Rules: []classify.Rule{
-				{Name: "allow-icmp-echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+				{Name: "allow-icmp-echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{classify.ICMPType(8)}}}, Action: classify.ActionAccept},
 			},
 		}}
 		compICMP, err := classify.Compile(rsICMP)
@@ -538,8 +540,8 @@ func TestSuiteS4ConntrackAndEvents(t *testing.T) {
 		if runCT(t, &objs, 1, 2, echo1) != xdpPass || runCT(t, &objs, 1, 2, echo2) != xdpPass {
 			t.Fatalf("expected both ICMP echo flows accepted")
 		}
-		k1 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x1111), Dport: htons(8), Proto: 1}
-		k2 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x2222), Dport: htons(8), Proto: 1}
+		k1 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x1111), Dport: htons(8 << 8), Proto: 1}
+		k2 := ctharnessCtKey{Saddr: mappedIPv4(10, 0, 1, 10), Daddr: mappedIPv4(192, 0, 2, 50), Sport: htons(0x2222), Dport: htons(8 << 8), Proto: 1}
 		var e1, e2 ctharnessCtPendingEntry
 		if err := objs.CtPending.Lookup(k1, &e1); err != nil {
 			t.Fatalf("missing CT entry for ICMP id 0x1111: %v", err)

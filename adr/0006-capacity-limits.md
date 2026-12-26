@@ -19,7 +19,7 @@ eBPF maps have a fixed size set at creation, and the bitmap classifier has a fix
 | RuleSets | 256 | `ruleset_id` (`u16`), map sizes | After Zone expansion, 16 Interfaces give at most 240 directed pairs |
 | Total Policies | ≥ 4 096 | R-048 | Reached across RuleSets |
 | Total effective Policies (after Zone expansion) | 65 536 | `rule_names` and `counters_rule` map size (`MAX_EFFECTIVE_POLICIES`) | Sum of effective list lengths across all RuleSets; Validator/Compiler rejects an Apply that exceeds it (DM-36) |
-| Port equivalence classes | 1 024 | `svc_bitmap` (`256 × 1 024 = 262 144`) | Global classes across all Policies' destination ports / ICMP types |
+| Port equivalence classes | 1 024 | `svc_bitmap` (`256 × 1 024 = 262 144`) | Global classes across all Policies' destination ports, ICMP types and codes, and other protocols |
 | Concurrent Flows | 1 048 576 | R-048 | Two CT entries each: 2 097 152. What happens beyond: [ADR-0023](0023-full-table-does-not-break-connections.md) |
 | Flows not confirmed yet (`ct_pending`) | 65 536 | Flood protection, [ADR-0022](0022-flows-confirmed-by-their-originator.md) | Two entries each: 131 072 |
 | DNAT entries (after port-range expansion) | 16 384 | Port ranges in `dnat` Policies | Validator rejects a configuration that exceeds it |

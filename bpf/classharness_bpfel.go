@@ -179,8 +179,10 @@ const (
 	classharnessMapGenHeader            = "gen_header"
 	classharnessMapGenLpmPolicy         = "gen_lpm_policy"
 	classharnessMapGenPortClassIcmp     = "gen_port_class_icmp"
+	classharnessMapGenPortClassSctp     = "gen_port_class_sctp"
 	classharnessMapGenPortClassTcp      = "gen_port_class_tcp"
 	classharnessMapGenPortClassUdp      = "gen_port_class_udp"
+	classharnessMapGenProtoClass        = "gen_proto_class"
 	classharnessMapGenRuleAction        = "gen_rule_action"
 	classharnessMapGenRuleNames         = "gen_rule_names"
 	classharnessMapGenRulesetMeta       = "gen_ruleset_meta"
@@ -285,8 +287,10 @@ type classharnessMapSpecs struct {
 	GenHeader         *ebpf.MapSpec `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.MapSpec `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.MapSpec `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.MapSpec `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.MapSpec `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.MapSpec `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.MapSpec `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.MapSpec `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.MapSpec `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.MapSpec `ebpf:"gen_ruleset_meta"`
@@ -367,8 +371,10 @@ type classharnessMaps struct {
 	GenHeader         *ebpf.Map `ebpf:"gen_header"`
 	GenLpmPolicy      *ebpf.Map `ebpf:"gen_lpm_policy"`
 	GenPortClassIcmp  *ebpf.Map `ebpf:"gen_port_class_icmp"`
+	GenPortClassSctp  *ebpf.Map `ebpf:"gen_port_class_sctp"`
 	GenPortClassTcp   *ebpf.Map `ebpf:"gen_port_class_tcp"`
 	GenPortClassUdp   *ebpf.Map `ebpf:"gen_port_class_udp"`
+	GenProtoClass     *ebpf.Map `ebpf:"gen_proto_class"`
 	GenRuleAction     *ebpf.Map `ebpf:"gen_rule_action"`
 	GenRuleNames      *ebpf.Map `ebpf:"gen_rule_names"`
 	GenRulesetMeta    *ebpf.Map `ebpf:"gen_ruleset_meta"`
@@ -403,8 +409,10 @@ func (m *classharnessMaps) Close() error {
 		m.GenHeader,
 		m.GenLpmPolicy,
 		m.GenPortClassIcmp,
+		m.GenPortClassSctp,
 		m.GenPortClassTcp,
 		m.GenPortClassUdp,
+		m.GenProtoClass,
 		m.GenRuleAction,
 		m.GenRuleNames,
 		m.GenRulesetMeta,

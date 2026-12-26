@@ -39,7 +39,8 @@ static __always_inline enum sb_tuple sb_skb_tuple(struct __sk_buff *skb, __u32 o
         return SB_TUPLE_FRAGMENT;
     }
     if (bpf_skb_load_bytes(skb, off + (__u32)ip->ihl * 4, l4, sizeof(l4)) &&
-        (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP || ip->protocol == IPPROTO_ICMP)) {
+        (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP || ip->protocol == IPPROTO_SCTP ||
+         ip->protocol == IPPROTO_ICMP)) {
         return SB_TUPLE_NONE;
     }
     sb_ct_tuple_key(ip, l4, key);
@@ -106,7 +107,7 @@ static __noinline int sb_egress_accepted(struct __sk_buff *skb, __u32 off,
     if (ip.protocol != IPPROTO_ICMP) {
         return 0;
     }
-    __u16 type = bpf_ntohs(key->dport);
+    __u16 type = bpf_ntohs(key->dport) >> 8;
     if (type != 3 && type != 11 && type != 12) {
         return 0;
     }

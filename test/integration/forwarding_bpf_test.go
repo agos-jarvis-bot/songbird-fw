@@ -102,13 +102,13 @@ func TestSuiteS5ForwardingAndFiltering(t *testing.T) {
 			Rules: []classify.Rule{
 				{Name: "allow-tcp-8080", Services: []classify.ServiceEntry{{Proto: classify.ProtoTCP, Ports: []classify.PortRange{{Min: 8080, Max: 8080}}}}, Action: classify.ActionAccept},
 				{Name: "allow-udp-9090", Services: []classify.ServiceEntry{{Proto: classify.ProtoUDP, Ports: []classify.PortRange{{Min: 9090, Max: 9090}}}}, Action: classify.ActionAccept},
-				{Name: "allow-icmp-echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+				{Name: "allow-icmp-echo", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{classify.ICMPType(8)}}}, Action: classify.ActionAccept},
 			},
 		},
 		{
 			ID: 1, InIf: ifLanVLAN, OutIf: ifWan,
 			Rules: []classify.Rule{
-				{Name: "allow-vlan-icmp", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{{Min: 8, Max: 8}}}}, Action: classify.ActionAccept},
+				{Name: "allow-vlan-icmp", Services: []classify.ServiceEntry{{Proto: classify.ProtoICMP, Ports: []classify.PortRange{classify.ICMPType(8)}}}, Action: classify.ActionAccept},
 			},
 		},
 	}
