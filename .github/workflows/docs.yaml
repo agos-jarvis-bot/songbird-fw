@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: ["docs/**", "adr/**", "schema/**", "README.md", "LICENSE", "mkdocs.yml", "scripts/build_docs.py", "scripts/adr_index.py", "scripts/traceability.py", "requirements-docs.txt", ".github/workflows/docs.yaml"]
+    paths: ["docs/**", "adr/**", "schema/**", "README.md", "LICENSE", "mkdocs.yml", "scripts/build_docs.py", "scripts/adr_index.py", "scripts/traceability.py", "scripts/build_story.py", "requirements-docs.txt", ".github/workflows/docs.yaml"]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -69,6 +71,11 @@ jobs:
       # Stages the sources, fails if adr/README.md is stale, then builds with Zensical.
       - name: Build
         run: python scripts/build_docs.py --build --require-generated
+
+      - name: Build interactive story
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/build_story.py --output site/story/index.html
 
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
