@@ -49,6 +49,22 @@ zone-z2.yaml:4: zone-overlap: Zone/z2: Interface 'lan' already belongs to Zone '
 3 objects, 1 errors
 ```
 
+Ask it what happens to a connection, and which rule decides:
+
+```console
+$ go run ./cmd/songbird explain schema/examples/valid --src 192.168.0.50 --dst 1.1.1.1 --service tcp/443 --to wan
+192.168.0.50 -> 1.1.1.1 tcp/443, arrives on lan1, leaves through wan
+
+RuleSet internal-to-untrusted (internal -> untrusted)
+   block-printers-internet  drop    source is not printers
+=> lan-web-dns              accept  matches
+
+ACCEPTED by lan-web-dns (rulesets/internal-to-untrusted.yaml:18)
+The source address is replaced with the one of wan.
+```
+
+The tests ask `explain` and the eBPF classifier about the same random packets, and they must agree.
+
 The other commands and the full rule list are in the [schema README](schema/README.md).
 
 ## Where the packet goes
@@ -61,7 +77,7 @@ XDP decides, the kernel routes, TC rewrites addresses. Connection tracking is So
 
 | Part | State | Code |
 |---|---|---|
-| Configuration schema, validator, formatter | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
+| Configuration schema, validator, formatter, `explain` | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
 | eBPF filtering: parser, classifier, connection tracking, events | Working in tests, on every pull request; nothing loads it on a real machine yet | [`bpf/`](bpf/), [`test/`](test/) |
 | Daemon that applies a configuration, with rollback | Next (M3) | |
 | NAT | Then (M4) | |

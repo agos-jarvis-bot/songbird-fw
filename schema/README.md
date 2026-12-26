@@ -104,6 +104,8 @@ go run ./cmd/songbird validate schema/examples/invalid/04-tcp-no-port   # findin
 # yaml-language-server: $schema=../../schema/songbird.schema.json
 ```
 
+`songbird explain <dir> --src <address> --dst <address> --service tcp/443` says which rule decides about a connection and why; without a packet it lists the RuleSets of every pair of Interfaces in evaluation order (`songbird explain --help`).
+
 `songbird fmt <src> <dst>` writes the same configuration in the canonical form of ADR-0012 (one object per file, one directory per kind, strings double-quoted; comments are not kept); `songbird fmt --check <dir>` tells whether a directory already is canonical. `songbird validate` (RA R-052) checks every document against the schemas in this directory, which the binary embeds, so there is one copy, and then the rules of the table above. It prints `file:line: rule: Kind/name: message (path)` per finding and exits 1 if there is one.
 
 ## The corpus is suite S1

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | RA – Requirements Analysis |
-| **Version** | 2.0.8-draft |
+| **Version** | 2.0.9-draft |
 | **Status** | Draft for team review |
 | **Supersedes** | 2.0.2-draft. Earlier versions are kept as Git tags, see §12 |
 | **License** | AGPL-3.0 |
@@ -268,6 +268,7 @@ Ordered by identifier. **Scope**: U/G. **Type**: F/N. **Pri**: M/S/C.
 | R-020.6 | G | F | M | Reliability | Apply shall be atomic: if any part of a new Configuration fails to activate, the system shall restore the previous running state completely. | **T-I** – Configuration where the last block is deliberately unapplicable (e.g. duplicate address); after Apply, Data Plane and kernel state equal a snapshot taken before. |
 | R-020.7 | G | F | M | Maintainability | The export shall write one object per file, named after the object, in one directory per kind, so that Git diffs and conflicts are confined to the object that changed. The import shall accept any file layout, including files containing several objects. | **T-U** – export of the example Configuration produces exactly one file per object in the documented layout; importing that tree, and importing the same objects concatenated in a single multi-document file, yield the same Configuration (R-020.1). |
 | **R-052** | G | F | M | Maintainability | The system shall provide a command-line tool `songbird validate <dir>` that validates a Configuration directory against the Schema and exits non-zero on error, usable in CI pipelines independently of the appliance. | **T-U** – corpus test as R-020.2 through the CLI. |
+| **R-061** | G | F | S | Usability, Maintainability | The system shall provide a command-line tool `songbird explain <dir>` that says, for the first packet of a connection given by its addresses and service, whether the Configuration accepts it, which Policy decides, and why each Policy before it does not match, independently of the appliance. Its answer shall agree with the Data Plane. | **T-U** – one question per possible outcome on a sample Configuration; random Configurations and packets give the same verdict and the same Policy as the reference classifier and as the eBPF classifier. |
 | **R-021** | U | F | S | Interoperability, Flexibility | Every Configuration change saved through the user interface shall produce a Git commit in the local Repository with a structured message (author, timestamp, summary of changed objects). | **T-S** – after a UI change, `git log -1` shows the commit with the expected message structure and the diff touches only the changed objects. |
 | R-021.1 | G | F | S | Interoperability | If a remote Repository is configured, each commit shall be pushed automatically. | **T-S** – remote bare repo receives the commit within 10 s. |
 | R-021.2 | G | F | S | Reliability | If push fails, the system shall retry every 60 s and shall display a notification banner in the user interface until the push succeeds. | **T-S** – make the remote unreachable; banner appears; restore the remote; push succeeds at the next retry and the banner disappears. |
@@ -285,6 +286,8 @@ Ordered by identifier. **Scope**: U/G. **Type**: F/N. **Pri**: M/S/C.
 | **R-042** | U | F | S | Usability | The user interface shall provide a diff view to resolve conflicts between local and remote Configuration during a pull. | **T-S** – create a conflicting change on both sides; Pull shows a side-by-side diff; choosing a resolution yields a valid, applied Configuration. |
 
 > **Note (v2.0.6):** R-052 accepted from §7 and promoted from S to M: it is in the 0.1 scope and is the tool behind the 0.1 exit criterion on the schema corpus (open issue #2).
+>
+> **Note (v2.0.9):** R-061 added and accepted by Agos on 2026-12-23 as the first part of the policy tool, for release 0.1.
 
 > **Note (v2):** v1 marked R-040/041/042 as "Security"; they are usability features of the GitOps workflow. Scope corrected from G to U (they describe UI actions).
 
@@ -535,3 +538,4 @@ Every reviewed version is kept as a Git tag. Versions up to 2.0.2 are tagged in 
 | 2.0.6-draft | 2026-10-21 | Claude (for team review) | §7 proposals decided (open issues 2 and 14 resolved). Accepted and moved to §6: R-045, R-045.1, R-045.2, R-053, R-054 (§6.2), R-059 (§6.3), R-052 promoted S → M (§6.4), R-050, R-051 (§6.7). R-047…R-049 deferred until the benchmark (open issue 1). R-058 no longer conditional on R-059. Open issue 13 moved to *Resolved*. |
 | 2.0.7-draft | 2026-12-15 | Hermes (for Agos review) | DNAT matched after translation ([ADR-0021](../adr/0021-dnat-matched-after-translation.md), supersedes ADR-0010): glossary *DNAT*, R-003 (translated destination and service, SNAT and DNAT combinable) and R-012.5 (original destination on the incoming side) reworded. |
 | 2.0.8-draft | 2026-12-25 | Hermes (for Agos review) | New R-060 (Must): a new Flow is accepted only from the Interface its source address is behind (§6.2); open issue 15 added. |
+| 2.0.9-draft | 2026-12-25 | Hermes (for Agos review) | New R-061 (Should): `songbird explain` (§6.4). |
