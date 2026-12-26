@@ -35,21 +35,18 @@ type Packet struct {
 // Packets that are decided before any rule is asked are left out.
 func Random(t testing.TB, rng *rand.Rand, n int) Case {
 	t.Helper()
-	objects, published := randomObjects(rng)
-	m, err := compile.NewModel(configtest.Tree(t, objects...))
-	if err != nil {
-		t.Fatalf("NewModel: %v", err)
-	}
+	m, published := RandomModel(t, rng)
 	ids := map[string]uint16{}
 	for i, itf := range m.Interfaces {
 		ids[itf.Name] = uint16(i + 1) // #nosec G115 -- a few interfaces
 	}
 	var c Case
+	var err error
 	if c.RuleSets, err = m.Classifier(ids); err != nil {
 		t.Fatalf("Classifier: %v", err)
 	}
 	for range n {
-		q := randomQuery(rng, published)
+		q := RandomQuery(rng, published)
 		a, err := policy.Explain(m, q)
 		if errors.Is(err, policy.ErrQuery) {
 			continue
@@ -62,6 +59,18 @@ func Random(t testing.TB, rng *rand.Rand, n int) Case {
 		c.Packets = append(c.Packets, packet(ids, c.RuleSets, a))
 	}
 	return c
+}
+
+// RandomModel builds a random configuration. It also returns how many ports are
+// published, from 8000 up. The Interfaces always have the same names.
+func RandomModel(t testing.TB, rng *rand.Rand) (*compile.Model, int) {
+	t.Helper()
+	objects, published := randomObjects(rng)
+	m, err := compile.NewModel(configtest.Tree(t, objects...))
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	return m, published
 }
 
 func packet(ids map[string]uint16, rulesets []classify.RuleSet, a *policy.Answer) Packet {
@@ -106,11 +115,11 @@ func packet(ids map[string]uint16, rulesets []classify.RuleSet, a *policy.Answer
 
 func pick[T any](rng *rand.Rand, from []T) T { return from[rng.IntN(len(from))] }
 
-// randomQuery takes most values from the ones that the rules use, or from next to them.
-func randomQuery(rng *rand.Rand, published int) policy.Query {
+// RandomQuery takes most values from the ones that the rules use, or from next to them.
+func RandomQuery(rng *rand.Rand, published int) policy.Query {
 	hosts := []string{
 		"10.0.1.10", "10.0.1.11", "10.0.1.99", "10.0.2.10", "10.0.2.77", "10.0.3.10", "10.0.3.20", "10.0.3.21",
-		"203.0.113.2", "203.0.113.50", "198.51.100.7", "9.9.9.9",
+		"203.0.113.2", "203.0.113.50", "198.51.100.7", "9.9.9.9", "10.0.1.1", "10.0.2.1",
 	}
 	services := []uint32{
 		compile.ServiceNumber(6, 80), compile.ServiceNumber(6, 443), compile.ServiceNumber(6, 444),
@@ -132,6 +141,14 @@ func randomQuery(rng *rand.Rand, published int) policy.Query {
 		}
 		return q
 	}
+	if rng.IntN(10) == 0 { // DHCP
+		return policy.Query{
+			From:    pick(rng, []string{"lan1", "lan2", "wan"}),
+			Src:     netip.MustParseAddr(pick(rng, []string{"0.0.0.0", "10.0.1.99", "10.0.2.77"})),
+			Dst:     netip.MustParseAddr(pick(rng, []string{"255.255.255.255", "10.0.1.1", "10.0.2.1", "10.0.3.10"})),
+			Service: pick(rng, []uint32{compile.DHCPServer, compile.DHCPServer, compile.DHCPClient}),
+		}
+	}
 	return policy.Query{
 		From: pick(rng, []string{"", "lan1", "lan2", "dmz", "wan"}),
 		Src:  netip.MustParseAddr(pick(rng, hosts)), Dst: netip.MustParseAddr(pick(rng, hosts)),
@@ -142,13 +159,18 @@ func randomQuery(rng *rand.Rand, published int) policy.Query {
 // randomObjects also returns how many ports are published, from 8000 up.
 func randomObjects(rng *rand.Rand) (objects []string, published int) {
 	o := configtest.Object
+	// Mostly the network with the server; sometimes a smaller, a larger or another one.
+	dmz := []string{`"10.0.3.1/24"`, `"10.0.3.1/24"`, `"10.0.3.1/24"`, `"10.0.3.1/24", "198.51.100.1/24"`, `"10.0.3.1/27"`, `"10.0.4.1/24"`}
+	access := []string{"[]", "[ping]", "[https]", "[https, ping]"}
 	// Sometimes the servers are in the Zone inside, so that its built-in rule and the
 	// published ports meet.
 	zones := pick(rng, [][2]string{{"lan2", "dmz"}, {"dmz", "lan2"}})
+	dhcp := pick(rng, []string{"", `, systemServices: {dhcp: {lan1: {range: {start: 10.0.1.100, end: 10.0.1.200}, dnsServers: [9.9.9.9]}}}`})
 	objects = []string{
-		o("Interface", "lan1", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["10.0.1.1/24"]}}`),
-		o("Interface", "lan2", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["10.0.2.1/24"]}}`),
-		o("Interface", "dmz", `{type: physical, device: eth3, ipv4: {mode: static, addresses: ["10.0.3.1/24"]}}`),
+		o("System", "system", fmt.Sprintf(`{hostname: fw, admin: {%s}%s}`, pick(rng, []string{"", "trustedHosts: [a1]", "httpsPort: 444"}), dhcp)),
+		o("Interface", "lan1", fmt.Sprintf(`{type: physical, device: eth1, allowAccess: %s, ipv4: {mode: static, addresses: ["10.0.1.1/24"]}}`, pick(rng, access))),
+		o("Interface", "lan2", fmt.Sprintf(`{type: physical, device: eth2, allowAccess: %s, ipv4: {mode: static, addresses: ["10.0.2.1/24"]}}`, pick(rng, access))),
+		o("Interface", "dmz", fmt.Sprintf(`{type: physical, device: eth3, ipv4: {mode: static, addresses: [%s]}}`, pick(rng, dmz))),
 		o("Interface", "wan", `{type: physical, device: eth4, ipv4: {mode: static, addresses: ["203.0.113.2/24"], gateway: 203.0.113.1}}`),
 		o("Zone", "inside", fmt.Sprintf(`{interfaces: [lan1, %s], intraZoneTraffic: %s}`, zones[0], pick(rng, []string{"allow", "deny"}))),
 		o("Zone", "servers", fmt.Sprintf(`{interfaces: [%s]}`, zones[1])),
@@ -201,7 +223,8 @@ func randomObjects(rng *rand.Rand) (objects []string, published int) {
 					continue
 				}
 				rules = append(rules, fmt.Sprintf(`{name: r%d, enabled: %v, source: %s, destination: %s, service: %s, action: %s}`,
-					i, enabled, list(addresses), list(addresses), list(services), pick(rng, []string{"accept", "drop"})))
+					i, enabled, list(addresses), list(addresses), list(services),
+					pick(rng, []string{"accept", "accept", "drop", "drop", "accept, nat: {type: snat}", "accept, nat: {type: snat, translateSourceTo: vip}"})))
 			}
 			objects = append(objects, o("RuleSet", from+"-"+to, fmt.Sprintf(`{from: %s, to: %s, rules: [%s]}`, from, to, strings.Join(rules, ", "))))
 		}

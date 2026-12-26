@@ -20,10 +20,17 @@ import (
 // Model is what a configuration means for IPv4 traffic. IPv6 is not forwarded yet
 // (R-057), so IPv6 addresses match nothing here.
 type Model struct {
-	Interfaces []*Interface // in file order
+	Interfaces []*Interface   // in file order
+	Addresses  []NamedAddress // Addresses and AddressGroups with IPv4 addresses, in file order
 
 	tree  *config.Tree
 	pairs map[[2]string]*Pair
+}
+
+// NamedAddress is an Address or an AddressGroup with its IPv4 addresses.
+type NamedAddress struct {
+	Name string
+	Set  Set
 }
 
 // Interface is one Interface with everything that refers to it.
@@ -75,6 +82,9 @@ type Rule struct {
 
 	Source, Destination, Service Set
 
+	// SNAT is set for snat and both.
+	SNAT *SourceTranslation
+
 	// Translation is set for dnat and both. Such a rule matches only the packets
 	// that it translated (ADR-0021).
 	Translation *Translation
@@ -82,6 +92,14 @@ type Rule struct {
 
 // Accept reports whether the action is accept.
 func (r *Rule) Accept() bool { return r.Spec.Action == v1alpha1.RuleActionAccept }
+
+// SourceTranslation is what replaces the source address: one from Pool, which is the
+// Address object with that name, or the address of the outgoing Interface when Address
+// is "". The Pool of an IPv6 object is empty.
+type SourceTranslation struct {
+	Address string
+	Pool    Set
+}
 
 // Translation is the destination that the client connects to, and what replaces it.
 type Translation struct {
@@ -124,6 +142,20 @@ func NewModel(t *config.Tree) (*Model, error) {
 			b.addresses[o.GetMetadata().Name] = o
 		case *v1alpha1.Service, *v1alpha1.ServiceGroup:
 			b.services[o.GetMetadata().Name] = o
+		}
+	}
+	for _, o := range t.Objects() {
+		name := o.GetMetadata().Name
+		if b.addresses[name] != o {
+			continue
+		}
+		// An object with an FQDN or MAC Address in it stands for more than is known here.
+		set, unresolved, err := b.knownAddresses([]v1alpha1.ObjectName{name})
+		if err != nil {
+			return nil, err
+		}
+		if len(set) > 0 && len(unresolved) == 0 {
+			b.m.Addresses = append(b.m.Addresses, NamedAddress{string(name), set})
 		}
 	}
 	if err := b.interfaces(); err != nil {
@@ -302,6 +334,15 @@ func (b *builder) rule(rs *v1alpha1.RuleSet, index int) (*Rule, error) {
 	}
 	if r.Service, err = b.serviceSet(spec.Service); err != nil {
 		return nil, err
+	}
+	if spec.NAT != nil && spec.NAT.Type.SNAT() {
+		r.SNAT = &SourceTranslation{}
+		if pool := spec.NAT.TranslateSourceTo; pool != nil {
+			r.SNAT.Address = string(*pool)
+			if r.SNAT.Pool, err = b.addressSet([]v1alpha1.ObjectName{*pool}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if spec.NAT != nil && spec.NAT.Type.DNAT() {
 		if r.Translation, err = b.translation(r); err != nil {

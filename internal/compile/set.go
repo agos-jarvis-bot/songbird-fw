@@ -49,6 +49,30 @@ func (s Set) Contains(v uint32) bool {
 // Union returns the numbers that are in s, in t or in both.
 func (s Set) Union(t Set) Set { return NewSet(slices.Concat(s, t)...) }
 
+// Minus returns the numbers that are in s but not in t.
+func (s Set) Minus(t Set) Set {
+	var out Set
+	for _, r := range s {
+		lo := uint64(r.Lo)
+		for _, x := range t {
+			if uint64(x.Hi) < lo || x.Lo > r.Hi {
+				continue
+			}
+			if uint64(x.Lo) > lo {
+				out = append(out, Range{uint32(lo), x.Lo - 1}) // #nosec G115 -- lo < x.Lo
+			}
+			lo = uint64(x.Hi) + 1
+		}
+		if lo <= uint64(r.Hi) {
+			out = append(out, Range{uint32(lo), r.Hi}) // #nosec G115 -- lo <= r.Hi
+		}
+	}
+	return out
+}
+
+// Intersect returns the numbers that are in both sets.
+func (s Set) Intersect(t Set) Set { return s.Minus(s.Minus(t)) }
+
 // EveryAddress is the set of all IPv4 addresses.
 var EveryAddress = Set{{0, math.MaxUint32}}
 
