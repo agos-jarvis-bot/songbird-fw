@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths: ["adr/**", "docs/**", "README.md", "schema/README.md", "scripts/adr_index.py", ".github/workflows/adr-index.yaml"]
+  # Run on every PR because this check is required by branch protection on main.
   pull_request:
-    paths: ["adr/**", "docs/**", "README.md", "schema/README.md", "scripts/adr_index.py", ".github/workflows/adr-index.yaml"]
 
 permissions:
   contents: read
