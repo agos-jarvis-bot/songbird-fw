@@ -530,3 +530,23 @@ func TestListenOnTwicePointer(t *testing.T) {
 		t.Errorf("paths %v, want %v", got, wantPaths)
 	}
 }
+
+// The third Interface overlaps the second, not the first.
+func TestSubnetOverlapWithAnyEarlierInterface(t *testing.T) {
+	issues := issuesFor(t, with(base(), map[string]string{
+		"x1.yaml": obj("Interface", "x1", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["10.9.0.1/24"]}}`),
+		"x2.yaml": obj("Interface", "x2", `{type: physical, device: eth3, ipv4: {mode: static, addresses: ["10.9.0.129/25"]}}`),
+	}))
+	if len(issues) != 1 || issues[0].Name != "x2" || !strings.Contains(issues[0].Message, "'x1'") {
+		t.Errorf("findings %v, want one on x2 that names x1", issues)
+	}
+}
+
+func TestDifferentProtocolNumbers(t *testing.T) {
+	issues := issuesFor(t, with(base(), map[string]string{
+		"vpn.yaml": obj("Service", "vpn", `{protocols: [{protocol: ip, protocolNumber: 50}, {protocol: ip, protocolNumber: 51}]}`),
+	}))
+	if len(issues) != 0 {
+		t.Errorf("findings %v, want none", issues)
+	}
+}
