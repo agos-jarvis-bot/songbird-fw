@@ -8,6 +8,7 @@ import (
 
 	"github.com/songbird-fw/songbird-fw/internal/config"
 	"github.com/songbird-fw/songbird-fw/internal/diag"
+	"github.com/songbird-fw/songbird-fw/internal/validate"
 )
 
 // Helpers for the DNAT conflict scenarios (DM-35, DM-40, DM-41).
@@ -525,4 +526,79 @@ func TestDNATFindingDetails(t *testing.T) {
 			t.Error("a warning must not block validation")
 		}
 	})
+}
+
+// The Data Plane translates IPv4 only: a rule that publishes an IPv6 server translates no
+// IPv4 packet, so it is not in conflict with the rule for the IPv4 server.
+func TestDNATToIPv6(t *testing.T) {
+	files := with(base(), map[string]string{
+		"wan.yaml": obj("Interface", "wan", `{type: physical, device: eth0, allowAccess: [ssh], ipv4: {mode: static, addresses: ["203.0.113.2/24"]}}`),
+		"h6.yaml":  obj("Address", "host6", `{subnet: "2001:db8::10/128"}`),
+		"ssh.yaml": obj("Service", "ssh", `{protocols: [{protocol: tcp, port: 22}]}`),
+		"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [
+			{name: v4, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat}},
+			{name: v6, source: [any6], destination: [host6], service: [https], action: accept, nat: {type: dnat}},
+			{name: v6-ssh, source: [any6], destination: [host6], service: [ssh], action: accept, nat: {type: dnat}}]}`),
+	})
+	if issues := issuesFor(t, files); len(issues) != 0 {
+		t.Errorf("findings %v, want none", issues)
+	}
+}
+
+// Nothing arrives on an Interface that is down, so there is nothing to warn about.
+func TestNoWarningWithoutIncomingInterface(t *testing.T) {
+	files := with(base(), map[string]string{
+		"wan.yaml": obj("Interface", "wan", `{type: physical, device: eth0, enabled: false, ipv4: {mode: static, addresses: ["203.0.113.2/24"]}}`),
+		"rs.yaml":  obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat, translateDestinationFrom: [pub]")),
+	})
+	if issues := issuesFor(t, files); len(issues) != 0 {
+		t.Errorf("findings %v, want none", issues)
+	}
+}
+
+// An omitted original destination stands for the addresses of all members of the Zone, on
+// every one of them (dataplane.md §7.4): the address of wan, given by DHCP, is published for
+// packets that arrive on lan2 too.
+func TestDNATAddressOfAnotherMember(t *testing.T) {
+	files := with(base(), map[string]string{
+		"wan.yaml":  obj("Interface", "wan", `{type: physical, device: eth0, ipv4: {mode: dhcp}}`),
+		"lan2.yaml": obj("Interface", "lan2", `{type: physical, device: eth2, ipv4: {mode: none}}`),
+		"z.yaml":    obj("Zone", "outside", `{interfaces: [wan, lan2]}`),
+		"r1.yaml":   obj("RuleSet", "r1", `{from: outside, to: lan, rules: [{name: own, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat}}]}`),
+		"r2.yaml":   obj("RuleSet", "r2", `{from: lan2, to: lan, rules: [{name: every, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat, translateDestinationFrom: [any]}}]}`),
+	})
+	issues := issuesFor(t, files)
+	if len(issues) != 1 || issues[0].Rule != validate.RuleDNATOverlap || !strings.Contains(issues[0].Message, "'lan2'") {
+		t.Errorf("findings %v, want one dnat-overlap on lan2", issues)
+	}
+}
+
+// DM-35 on an Interface whose address is not known: "any" contains it all the same.
+func TestDNATManagementPortWithDHCP(t *testing.T) {
+	for original, want := range map[string]int{
+		"":                                  1,
+		", translateDestinationFrom: [any]": 1,
+		", translateDestinationFrom: [pub]": 0, // it could be the address, but nobody knows
+	} {
+		issues := issuesFor(t, with(base(), map[string]string{
+			"wan.yaml": obj("Interface", "wan", `{type: physical, device: eth0, allowAccess: [https], ipv4: {mode: dhcp}}`),
+			"rs.yaml":  obj("RuleSet", "rs", dnatRule("host", "https", "type: dnat"+original)),
+		}))
+		if len(issues) != want || (want == 1 && issues[0].Rule != validate.RuleDNATManagementPort) {
+			t.Errorf("type: dnat%s: findings %v, want %d dnat-management-port", original, issues, want)
+		}
+	}
+}
+
+// The same translation on two Interfaces that no RuleSet has in common is no conflict.
+func TestDNATOnDifferentInterfaces(t *testing.T) {
+	const every = `rules: [{name: every, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat, translateDestinationFrom: [any]}}]}`
+	files := with(base(), map[string]string{
+		"dmz.yaml": obj("Interface", "dmz", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["192.168.30.1/24"]}}`),
+		"r1.yaml":  obj("RuleSet", "r1", `{from: wan, to: lan, `+every),
+		"r2.yaml":  obj("RuleSet", "r2", `{from: dmz, to: lan, `+every),
+	})
+	if issues := issuesFor(t, files); len(issues) != 0 {
+		t.Errorf("findings %v, want none", issues)
+	}
 }

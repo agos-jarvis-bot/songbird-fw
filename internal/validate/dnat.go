@@ -36,7 +36,8 @@ type dnatDestination struct {
 	coversAll     bool
 }
 
-// dnatRule is one enabled dnat/both Rule with its original traffic.
+// dnatRule is one enabled dnat/both Rule that translates IPv4 packets, with its
+// original traffic.
 type dnatRule struct {
 	ruleSet     *v1alpha1.RuleSet
 	index       int
@@ -62,7 +63,7 @@ func (c *checker) dnatConflicts() {
 		}
 		for i := range rs.Spec.Rules {
 			r := &rs.Spec.Rules[i]
-			if !ruleEnabled(r) || r.NAT == nil || !r.NAT.Type.DNAT() {
+			if !ruleEnabled(r) || r.NAT == nil || !r.NAT.Type.DNAT() || c.translatesToIPv6(r) {
 				continue
 			}
 			info := &dnatRule{
@@ -94,6 +95,17 @@ func (c *checker) dnatConflicts() {
 				b.rule.Name, a.rule.Name, name(a.ruleSet), c.where(a.ruleSet), name(itf))
 		}
 	}
+}
+
+// translatesToIPv6: the Data Plane translates only IPv4 so far, so such a rule takes no
+// packet (as in internal/compile).
+func (c *checker) translatesToIPv6(r *v1alpha1.Rule) bool {
+	if len(r.Destination) != 1 {
+		return false // dnat-destination reports it
+	}
+	o := c.ns[nsAddress][string(r.Destination[0])]
+	a, ok := o.(*v1alpha1.Address)
+	return ok && a.Spec.FQDN == nil && a.Spec.MAC == nil && len(addressObjectRanges(a)) == 0
 }
 
 func ruleEnabled(r *v1alpha1.Rule) bool { return r.Enabled == nil || *r.Enabled }
@@ -386,30 +398,31 @@ func dnatRangesContain(rs []dnatNumberRange, v uint32) bool {
 	return found
 }
 
-// sharedOverlapInterface returns the first incoming Interface on which the
-// destinations of a and b overlap (for the message). Both rules share it.
+// sharedOverlapInterface returns the first incoming Interface that a and b share if
+// their destinations overlap.
 func (c *checker) sharedOverlapInterface(a, b *dnatRule) (*v1alpha1.Interface, bool) {
-	ranges := dnatRangesIntersect(a.destination.ranges, b.destination.ranges)
+	if !a.destination.overlaps(b.destination) {
+		return nil, false
+	}
 	for _, itf := range c.t.Interfaces {
-		n := name(itf)
-		if !a.incomingSet[n] || !b.incomingSet[n] {
-			continue
-		}
-		if ranges || bothContainUnknownAddress(a.destination, b.destination, itf) {
+		if a.incomingSet[name(itf)] && b.incomingSet[name(itf)] {
 			return itf, true
 		}
 	}
 	return nil, false
 }
 
-// bothContainUnknownAddress reports whether both destinations contain the one
-// unknown address of a DHCP Interface (or cover everything, like any).
-func bothContainUnknownAddress(a, b dnatDestination, itf *v1alpha1.Interface) bool {
-	if itf.Spec.IPv4 == nil || itf.Spec.IPv4.Mode != v1alpha1.IPv4ModeDHCP {
-		return false
+// overlaps: a known address in both, or the unknown address of the same DHCP Interface.
+func (d dnatDestination) overlaps(e dnatDestination) bool {
+	if dnatRangesIntersect(d.ranges, e.ranges) {
+		return true
 	}
-	n := name(itf)
-	return (a.ownInterfaces[n] || a.coversAll) && (b.ownInterfaces[n] || b.coversAll)
+	for itf := range d.ownInterfaces {
+		if e.ownInterfaces[itf] || e.coversAll {
+			return true
+		}
+	}
+	return d.coversAll && len(e.ownInterfaces) > 0
 }
 
 // dnatManagement implements DM-35: a dnat rule must not take the management
@@ -463,7 +476,7 @@ func quotedList(items []string) string {
 // them has DHCP we cannot know, so there is no finding.
 func (c *checker) dnatForeign(info *dnatRule) {
 	entries := info.rule.NAT.TranslateDestinationFrom
-	if len(entries) == 0 {
+	if len(entries) == 0 || len(info.incoming) == 0 {
 		return
 	}
 	own := map[uint32]bool{}
