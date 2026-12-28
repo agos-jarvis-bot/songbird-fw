@@ -55,6 +55,31 @@ func (c *checker) dnatConflicts() {
 	if sys := c.t.System(); sys != nil && sys.Spec.Admin != nil && sys.Spec.Admin.HTTPSPort != nil {
 		httpsPort = uint16(*sys.Spec.Admin.HTTPSPort) // #nosec G115 -- schema port 1-65535
 	}
+	rules := c.dnatRules()
+	for _, r := range rules {
+		c.dnatManagement(r, httpsPort)
+		c.dnatForeign(r)
+	}
+	for i := range rules {
+		for j := 0; j < i; j++ {
+			a, b := rules[j], rules[i]
+			if !dnatRangesIntersect(a.services, b.services) {
+				continue
+			}
+			itf, ok := c.sharedOverlapInterface(a, b)
+			if !ok {
+				continue
+			}
+			c.report(b.ruleSet, RuleDNATOverlap, fmt.Sprintf("/spec/rules/%d/nat", b.index),
+				"rule '%s' overlaps rule '%s' of RuleSet '%s' (%s) on Interface '%s': both translate the same original destination and service (DM-41)",
+				b.rule.Name, a.rule.Name, name(a.ruleSet), c.where(a.ruleSet), name(itf))
+		}
+	}
+}
+
+// dnatRules collects the enabled dnat/both Rules that translate IPv4 packets, in the
+// order of the files.
+func (c *checker) dnatRules() []*dnatRule {
 	var rules []*dnatRule
 	for _, rs := range c.t.RuleSets {
 		incoming, ok := c.incomingInterfaces(rs.Spec.From)
@@ -76,25 +101,9 @@ func (c *checker) dnatConflicts() {
 			info.destination = c.originalDestination(r, incoming)
 			info.services = c.originalServices(r)
 			rules = append(rules, info)
-			c.dnatManagement(info, httpsPort)
-			c.dnatForeign(info)
 		}
 	}
-	for i := range rules {
-		for j := 0; j < i; j++ {
-			a, b := rules[j], rules[i]
-			if !dnatRangesIntersect(a.services, b.services) {
-				continue
-			}
-			itf, ok := c.sharedOverlapInterface(a, b)
-			if !ok {
-				continue
-			}
-			c.report(b.ruleSet, RuleDNATOverlap, fmt.Sprintf("/spec/rules/%d/nat", b.index),
-				"rule '%s' overlaps rule '%s' of RuleSet '%s' (%s) on Interface '%s': both translate the same original destination and service (DM-41)",
-				b.rule.Name, a.rule.Name, name(a.ruleSet), c.where(a.ruleSet), name(itf))
-		}
-	}
+	return rules
 }
 
 // translatesToIPv6: the Data Plane translates only IPv4 so far, so such a rule takes no

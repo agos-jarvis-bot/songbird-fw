@@ -602,3 +602,15 @@ func TestDNATOnDifferentInterfaces(t *testing.T) {
 		t.Errorf("findings %v, want none", issues)
 	}
 }
+
+func TestDNATServiceGroup(t *testing.T) {
+	files := with(base(), map[string]string{
+		"sg.yaml": obj("ServiceGroup", "sg", `{members: [alt, https]}`),
+		"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [
+			{name: group, source: [any], destination: [host], service: [sg], action: accept, nat: {type: dnat}},
+			{name: one, source: [any], destination: [host], service: [https], action: accept, nat: {type: dnat}}]}`),
+	})
+	if issues := issuesFor(t, files); len(issues) != 1 || issues[0].Rule != validate.RuleDNATOverlap {
+		t.Errorf("findings %v, want one dnat-overlap", issues)
+	}
+}
