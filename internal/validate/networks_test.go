@@ -259,30 +259,31 @@ func TestGroupInterface(t *testing.T) {
 }
 
 func TestGroupInterfacePointerAndMessage(t *testing.T) {
-	withMembers := with(base(), map[string]string{
-		"a.yaml": obj("Address", "h1", `{interface: lan, subnet: "192.168.1.10/32"}`),
-		"b.yaml": obj("Address", "h2", `{interface: wan, subnet: "203.0.113.10/32"}`),
-		"g.yaml": obj("AddressGroup", "g", `{interface: lan, members: [h1, h2]}`),
-	})
-	issues := issuesFor(t, withMembers)
-	if len(issues) != 1 {
-		t.Fatalf("findings %v, want one", issues)
-	}
-	if issues[0].Path != "/spec/interface" || !strings.Contains(issues[0].Message, "g") || !strings.Contains(issues[0].Message, "h2") {
-		t.Errorf("finding %+v, want /spec/interface naming the group and a member", issues[0])
-	}
-
-	unboundGroup := with(base(), map[string]string{
-		"a.yaml": obj("Address", "h1", `{interface: lan, subnet: "192.168.1.10/32"}`),
-		"b.yaml": obj("Address", "h2", `{interface: wan, subnet: "203.0.113.10/32"}`),
-		"g.yaml": obj("AddressGroup", "g", `{members: [h1, h2]}`),
-	})
-	issues = issuesFor(t, unboundGroup)
-	if len(issues) != 1 {
-		t.Fatalf("findings %v, want one", issues)
-	}
-	if issues[0].Path != "/spec/members" || !strings.Contains(issues[0].Message, "h1") {
-		t.Errorf("finding %+v, want /spec/members naming a member", issues[0])
+	const (
+		lan  = `{interface: lan, subnet: "192.168.1.10/32"}`
+		wan  = `{interface: wan, subnet: "203.0.113.10/32"}`
+		free = `{subnet: "192.168.1.10/32"}`
+	)
+	for _, tt := range []struct{ name, h1, h2, group, path, message string }{
+		{"members of two Interfaces", lan, wan, `{members: [h1, h2]}`, "/spec/members",
+			"members 'h1' and 'h2' are bound to different Interfaces, 'lan' and 'wan': split the group, or remove 'interface' from its members (DM-16)"},
+		{"members of two Interfaces, bound group", lan, wan, `{interface: lan, members: [h1, h2]}`, "/spec/interface",
+			"members 'h1' and 'h2' are bound to different Interfaces, 'lan' and 'wan': split the group, or remove 'interface' from its members (DM-16)"},
+		{"one member is not bound", lan, free, `{interface: lan, members: [h1, h2]}`, "/spec/interface",
+			"member 'h1' is bound to Interface 'lan' but member 'h2' is not bound (DM-16)"},
+		{"the group is not bound", lan, lan, `{members: [h1, h2]}`, "/spec/members",
+			"all members are bound to Interface 'lan': the group needs 'interface: lan' (DM-16)"},
+		{"the group is bound to another Interface", lan, lan, `{interface: wan, members: [h1, h2]}`, "/spec/interface",
+			"the group is bound to Interface 'wan' but its members to 'lan' (DM-16)"},
+		{"only the group is bound", free, free, `{interface: wan, members: [h1, h2]}`, "/spec/interface",
+			"the group is bound to Interface 'wan' but its members are not bound (DM-16)"},
+	} {
+		issues := issuesFor(t, with(base(), map[string]string{
+			"a.yaml": obj("Address", "h1", tt.h1), "b.yaml": obj("Address", "h2", tt.h2), "g.yaml": obj("AddressGroup", "g", tt.group),
+		}))
+		if len(issues) != 1 || issues[0].Path != tt.path || issues[0].Message != tt.message {
+			t.Errorf("%s: got %v\nwant %s (%s)", tt.name, issues, tt.message, tt.path)
+		}
 	}
 }
 

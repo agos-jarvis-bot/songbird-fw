@@ -5,7 +5,6 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/songbird-fw/songbird-fw/internal/config"
 	"github.com/songbird-fw/songbird-fw/internal/config/v1alpha1"
 )
 
@@ -89,61 +88,65 @@ func (c *checker) gateways() {
 // the same Interface and the group's interface equals it, or none is bound.
 func (c *checker) groupInterfaces() {
 	for _, g := range c.t.AddressGroups {
-		pointer := "/spec/members"
-		groupState := ""
-		if g.Spec.Interface != nil {
-			itf, ok := c.ns[nsNetwork][string(*g.Spec.Interface)].(*v1alpha1.Interface)
-			if !ok {
-				continue // dangling or wrong kind, reported elsewhere
-			}
-			groupState, pointer = name(itf), "/spec/interface"
-		}
-		type entity struct {
-			label string
-			state string
-		}
-		entities := []entity{{"group", groupState}}
-		for _, m := range g.Spec.Members {
-			a, ok := c.ns[nsAddress][string(m)].(*v1alpha1.Address)
-			if !ok {
-				continue
-			}
-			state := ""
-			if n := name(a); n != config.AnyAddress && n != config.Any6Address && a.Spec.Interface != nil {
-				itf, ok := c.ns[nsNetwork][string(*a.Spec.Interface)].(*v1alpha1.Interface)
-				if !ok {
-					continue // dangling or wrong kind, reported elsewhere
-				}
-				state = name(itf)
-			}
-			entities = append(entities, entity{string(m), state})
-		}
-		bad := -1
-		for k := 1; k < len(entities); k++ {
-			if entities[k].state != entities[0].state {
-				bad = k
-				break
-			}
-		}
-		if bad < 0 {
+		group, ok := c.binding(g.Spec.Interface)
+		if !ok {
 			continue
 		}
-		other := entities[bad]
+		pointer := "/spec/members"
+		if group != "" {
+			pointer = "/spec/interface"
+		}
+		type member struct{ name, itf string }
+		var members []member
+		for _, m := range g.Spec.Members {
+			if a, ok := c.ns[nsAddress][string(m)].(*v1alpha1.Address); ok {
+				if itf, ok := c.binding(a.Spec.Interface); ok {
+					members = append(members, member{string(m), itf})
+				}
+			}
+		}
+		if len(members) == 0 {
+			continue
+		}
+		// first is a bound member if there is one; other is a member that differs, one
+		// that is bound too if possible: no binding of the group can repair that.
+		first := members[max(0, slices.IndexFunc(members, func(m member) bool { return m.itf != "" }))]
+		other := first
+		for _, m := range members {
+			if m.itf != first.itf && (other == first || other.itf == "") {
+				other = m
+			}
+		}
 		switch {
-		case entities[0].state == "":
+		case other.itf != first.itf && other.itf != "":
 			c.report(g, RuleGroupInterface, pointer,
-				"group '%s' is not bound to an Interface but member '%s' is bound to '%s' (DM-16)",
-				name(g), other.label, other.state)
-		case other.state == "":
+				"members '%s' and '%s' are bound to different Interfaces, '%s' and '%s': split the group, or remove 'interface' from its members (DM-16)",
+				first.name, other.name, first.itf, other.itf)
+		case other.itf != first.itf:
 			c.report(g, RuleGroupInterface, pointer,
-				"group '%s' is bound to Interface '%s' but member '%s' is not bound (DM-16)",
-				name(g), entities[0].state, other.label)
+				"member '%s' is bound to Interface '%s' but member '%s' is not bound (DM-16)", first.name, first.itf, other.name)
+		case group == first.itf:
+		case group == "":
+			c.report(g, RuleGroupInterface, pointer,
+				"all members are bound to Interface '%s': the group needs 'interface: %s' (DM-16)", first.itf, first.itf)
+		case first.itf == "":
+			c.report(g, RuleGroupInterface, pointer,
+				"the group is bound to Interface '%s' but its members are not bound (DM-16)", group)
 		default:
 			c.report(g, RuleGroupInterface, pointer,
-				"group '%s' is bound to Interface '%s' but member '%s' is bound to '%s' (DM-16)",
-				name(g), entities[0].state, other.label, other.state)
+				"the group is bound to Interface '%s' but its members to '%s' (DM-16)", group, first.itf)
 		}
 	}
+}
+
+// binding is the name of the Interface that an Address or a group is bound to, or "".
+// ok is false if the reference is wrong, which another rule reports.
+func (c *checker) binding(itf *v1alpha1.ObjectName) (string, bool) {
+	if itf == nil {
+		return "", true
+	}
+	_, ok := c.ns[nsNetwork][string(*itf)].(*v1alpha1.Interface)
+	return string(*itf), ok
 }
 
 // duplicateProtocols implements DM-17: a Service has no two identical
@@ -229,7 +232,7 @@ func (c *checker) dhcpNetworkRules() {
 					continue
 				}
 				isOwn := slices.Contains(own, ip)
-				if !isOwn && !(haveGW && ip == gw) {
+				if !isOwn && (!haveGW || ip != gw) {
 					continue
 				}
 				reason := "the pool's gateway"
