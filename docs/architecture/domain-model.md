@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.8-draft |
+| Version | 0.9-draft |
 | Aligned with | [Requirements Analysis](../requirements-analysis.md); schema `v1alpha1` in [`schema/`](../../schema/) for colors, NAT and names; team decisions of 2026-10-19 for the remaining differences |
 
 Conceptual model of the firewall's **configuration objects**. It describes what exists, how it is connected, and which constraints always hold. It contains no technical details (eBPF, netlink, exact YAML format) and no runtime state (conntrack, leases, sessions).
@@ -19,7 +19,15 @@ The model covers **IPv4 only**. IPv6 and Router Advertisement are deferred (see 
 
 ## Changes
 
-**0.8** (this version) — DNAT matched after translation
+**0.9** (this version) — checked against the Validator
+
+- **DM-35** covers `ssh` too, which `allowAccess` has since issue #41.
+- **DM-36** applies to the effective list of a pair of Interfaces, as the design notes already said, and covers the other limits of ADR-0006.
+- **DM-41**: a `dnat` Policy that never decides is a finding of `songbird lint` (R-064), like every other Policy without effect, not a Validator warning.
+- **DM-46** added: the `gateway` of an Interface, which the schema has and this model did not.
+- [Schema alignment](#schema-alignment) lists the constraints that the Validator does not enforce yet.
+
+**0.8** — DNAT matched after translation
 
 - **DNAT is matched after translation** ([ADR-0021](../../adr/0021-dnat-matched-after-translation.md), superseding ADR-0010). A Policy's `destination` and `service` are always the final ones; `nat` is `{type: snat|dnat|both, translateSourceTo, translateDestinationFrom, translateServiceFrom}`. `both` combines SNAT and DNAT on one Flow. DM-12, DM-13, DM-35, DM-40, DM-41 and DM-44 rewritten.
 
@@ -78,6 +86,7 @@ classDiagram
         +String type
         +Integer vlanId
         +List~String~ addresses
+        +String gateway
         +List~String~ allowAccess
     }
     class DhcpConfig {
@@ -253,6 +262,7 @@ Consequences on this model:
 | parent | ref Interface | for `vlan` | the physical Interface carrying the 802.1Q tag (DM-03) |
 | vlanId | integer 1–4094 | for `vlan` | |
 | addresses | list of IPv4 address/prefix | yes | primary, secondary and additional subnets |
+| gateway | IPv4 | no | default gateway through this Interface, only with static addresses (DM-46) |
 | allowAccess | list of enum (ping, https, ssh) | no | Management Services reachable on the firewall through the addresses of this Interface, under the **strict owner rule** (the packet must also arrive on this Interface); default: none (DM-05, #19, #41) |
 
 *(DHCPv4 configuration moved to `SystemServices.dhcp.<interface>` in RA 2.0.5 / `schema/system.schema.json`; open issue #13 resolved.)*
@@ -466,9 +476,9 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 | DM-12 | (Restriction, as in FortiGate.) An Address, AddressGroup or InterfaceAddresses bound to an Interface is usable as a source only in RuleSets whose `from` is that Interface or a Zone containing it, and as a destination only in RuleSets whose `to` is that Interface or a Zone containing it. An original destination of a `dnat` Policy (`translateDestinationFrom`) is received on the incoming side, so it is checked against `from` (e.g. `wan-ip`, bound to `wan`, in `untrusted → dmz-zone`). Implemented for Address and AddressGroup (R-012.5). |
 | DM-13 | `nat` is forbidden when `action = drop`. `snat` has no `translateDestinationFrom` nor `translateServiceFrom`; `dnat` has no `translateSourceTo`; `both` may have all three. `translateSourceTo`, if present, is a subnet or range Address. `translateServiceFrom`, if present, is a Service with exactly one tcp/udp/sctp entry and a single port or a range; the Policy's `service` is then exactly one Service with the same protocol and the same number of ports. |
 | DM-40 | A `dnat` or `both` Policy has exactly one `destination`, a single-host or range Address (not a group, not `any`). `any`/`any6` in `translateDestinationFrom` need an explicit original service (`translateServiceFrom`, or a `service` other than `any`). The other addresses of `translateDestinationFrom` should be addresses of the `from` Interface (or of a member of the `from` Zone): otherwise the Validator warns, because traffic to them is not normally received by the firewall. |
-| DM-41 | Two `dnat`/`both` Policies whose RuleSets share an incoming Interface do not overlap on (protocol, original destination, original service). Otherwise the translation of a packet would be ambiguous (`dataplane.md` §7.4). A `dnat` Policy matches only the packets it translated; one shadowed by an earlier Policy of its RuleSet produces a Validator warning. |
-| DM-35 | If `https` is in `allowAccess` of an Interface, no `dnat` Policy whose RuleSet comes from that Interface has an original destination that includes an address of that Interface (an omitted `translateDestinationFrom` always does) on TCP with an original service (`translateServiceFrom`, or `service` when it is omitted) that includes the management HTTPS port (443 by default, `System.admin.httpsPort` in the schema). |
-| DM-36 | The number of enabled Policies in a RuleSet does not exceed the per-RuleSet limit of the Data Plane (ADR-0006). The Validator enforces it, so that an Apply never fails on map size. |
+| DM-41 | Two `dnat`/`both` Policies whose RuleSets share an incoming Interface do not overlap on (protocol, original destination, original service). Otherwise the translation of a packet would be ambiguous (`dataplane.md` §7.4). A `dnat` Policy matches only the packets it translated; one that an earlier Policy shadows is reported by `songbird lint` (R-064). |
+| DM-35 | If `https` is in `allowAccess` of an Interface, no `dnat` Policy whose RuleSet comes from that Interface has an original destination that includes an address of that Interface (an omitted `translateDestinationFrom` always does) on TCP with an original service (`translateServiceFrom`, or `service` when it is omitted) that includes the management HTTPS port (443 by default, `System.admin.httpsPort` in the schema). The same holds for `ssh` and TCP 22. |
+| DM-36 | The effective list of an ordered pair of Interfaces (DM-42), counting enabled Policies and the built-in accept of `intraZoneTraffic: allow`, does not exceed the per-RuleSet limit of the Data Plane (ADR-0006). The same holds for the other limits of ADR-0006 that depend on the Configuration: number of lists, Policies in all lists together, port classes, DNAT entries. The Validator enforces them, so that an Apply never fails on map size. |
 
 ### Objects
 
@@ -491,6 +501,7 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 |---|---|
 | DM-22 | A StaticRoute's `gateway` lies in a subnet of `outInterface`. |
 | DM-23 | Among the StaticRoutes with the same `destination`, the active route is the one with the lowest `distance`, then the lowest `priority`. No two routes share `(destination, distance, priority)`: equal-cost multipath is not supported (decided 2026-10-19). |
+| DM-46 | An Interface's `gateway` lies in one of the Interface's subnets and is not one of its own addresses. |
 
 ### DHCPv4
 
@@ -550,11 +561,27 @@ The 2026-10-19 decisions (removing `Interface.spec.role`, limiting `allowAccess`
 
 Still to align or add in the schema:
 
-- `StaticRoute` (DM-22, DM-23; needed in 0.1 for M3).
+- `StaticRoute` (DM-22, DM-23; needed in 0.1, milestone M2b; issue #160).
+
+Accepted by the Validator today although this model forbids it (checked 2026-12-28, one configuration per constraint; issues #157, #158, #159):
+
+| Constraint | What gets through |
+|---|---|
+| DM-04 | Two Interfaces with overlapping subnets, or with the same address |
+| DM-16 | A group with members of different Interfaces |
+| DM-17 | The same protocol entry twice in a Service |
+| DM-26, DM-29 | A DHCP gateway inside the range; a reservation of the Interface address |
+| DM-35 | A `dnat` Policy that takes the HTTPS or SSH management port of the firewall |
+| DM-36 | More Policies or DNAT entries than the Data Plane can hold |
+| DM-40 | No warning for an original destination that is not an address of the firewall |
+| DM-41 | Two `dnat` Policies for the same connection |
+| DM-45 | An Interface listed in `listenOn` next to its own Zone |
+| DM-46 | A gateway outside the subnets of its Interface |
 
 *(Policy field `log` removed from `ruleset.schema.json`, `v1alpha1.Rule` and `examples/valid/` in this cleanup.)*
 
 ## Open questions
 
+- **Default routes**: how the `gateway` of an Interface and a StaticRoute to `0.0.0.0/0` work together (distance and priority of the first), and whether two Interfaces with a `gateway` are allowed, since DM-23 excludes two routes with the same distance and priority (issue #153).
 - **DnsService details**: forwarder/recursor settings (R-018), local names (R-018.2) and failover (R-034) still to be modelled (issue #16).
 - **Still to model**: User and Role (R-043), Repository (R-021), notifications (R-030), TLS/ACME (R-038), HA (R-023) (issue #17).

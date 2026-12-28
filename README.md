@@ -88,7 +88,8 @@ XDP decides, the kernel routes, TC rewrites addresses. Connection tracking is So
 |---|---|---|
 | Configuration schema, validator, formatter, `explain`, `diff` | Working | [`schema/`](schema/), [`cmd/songbird/`](cmd/songbird/), [`internal/`](internal/) |
 | eBPF filtering: parser, classifier, connection tracking, events | Working in tests, on every pull request; nothing loads it on a real machine yet | [`bpf/`](bpf/), [`test/`](test/) |
-| Daemon that applies a configuration, with rollback | Next (M3) | |
+| Policy tool: `test`, `lint`, OPNsense import, GitHub Action, preview 0.0.1 | Next (M2b) | |
+| Daemon that applies a configuration, with rollback | Then (M3) | |
 | NAT | Then (M4) | |
 | Benchmark, packaging, release 0.1 | Then (M5) | |
 | DHCP, DNS, web UI, appliance image | After 0.1 | |

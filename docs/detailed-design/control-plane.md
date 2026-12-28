@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | **Document** | DD-CP – Control Plane detailed design |
-| **Version** | 0.1.10-draft (milestone M1 deliverable, issue #60) |
+| **Version** | 0.1.11-draft (milestone M1 deliverable, issue #60) |
 | **Status** | Draft for team review |
 | **Codes against** | [components.md](../architecture/components.md) and [reconciliation.md](../architecture/reconciliation.md) (components, contracts and rationale — **not** repeated here) |
 | **Decisions** | [ADR-0001](../../adr/0001-yaml-in-git-source-of-truth.md), [ADR-0008](../../adr/0008-schema-versioning-and-rollback.md), [ADR-0012](../../adr/0012-canonical-yaml-serialisation.md), [ADR-0015](../../adr/0015-go-for-the-control-plane.md), [ADR-0016](../../adr/0016-cilium-ebpf-library.md), [ADR-0018](../../adr/0018-crd-style-configuration-objects.md), [ADR-0019](../../adr/0019-ci-runner-for-privileged-tests.md), [ADR-0020](../../adr/0020-local-api-on-unix-socket.md) |
-| **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-046.3, R-052, R-061, R-062; C-004, C-005 |
+| **Requirements** | R-020, R-020.1, R-020.2, R-020.3, R-020.6, R-020.7, R-021.5, R-026, R-033.1, R-046.1, R-046.3, R-052, R-061 to R-065; C-004, C-005 |
 | **Tested by** | Test Plan suites S1 (VALID), S3 (CLASS, reference classifier), S7 (CFG); unit tests of Reconciler and Applier with fakes (`reconciliation.md` §12) |
-| **Built in** | M1 (§3, §4, §5.2 Validator, §8 `validate`), M2 (classifier bitmaps and reference classifier, `internal/compile/classify`, data-plane DD M2-03, suite S3), M3 (everything else) |
+| **Built in** | M1 (§3, §4, §5.2 Validator, §8 `validate`), M2 (classifier bitmaps and reference classifier, `internal/compile/classify`, data-plane DD M2-03, suite S3), M2b (§8.1 to §8.5: `internal/policy`, `internal/importer`, suite S9), M3 (everything else) |
 
 Rule of thumb, as for the Data Plane: `components.md` and `reconciliation.md` answer *what and why*; this document answers *which package, which type, which signature*. If they disagree, this document wins for M1/M3 and the architecture document is updated in the same PR.
 
@@ -23,7 +23,7 @@ Signatures are written in Go and are binding for names, parameters and results. 
 
 | Component | 0.1 | Package |
 |---|---|---|
-| CLI | **Implemented**: `validate`, `fmt`, `explain`, `diff`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli`, `internal/policy` |
+| CLI | **Implemented**: `validate`, `fmt`, `explain`, `diff`, `test`, `lint`, `import`, `apply`, `status`, `export`, `serve` (§8) | `cmd/songbird`, `internal/cli`, `internal/policy`, `internal/importer` |
 | API Server | **Implemented as the local API only** (ADR-0020, §7); HTTPS listener from 0.2/0.3 | `internal/api` |
 | Config Manager | **Implemented**: local repository, commits, subscription; no remote, no secrets (R-020.5 is 0.3) | `internal/configstore` |
 | Validator | **Implemented** (M1): schema layer + semantic rules | `internal/validate` |
@@ -71,7 +71,8 @@ internal/
   validate/              Validator: schema layer + semantic rules (§6)
   compile/               Compiler: tree -> Model (§5.3), Model + facts -> Plan (pure)
   compile/classify/      classifier bitmaps and the reference Go classifier (M2, suite S3)
-  policy/                questions about the policy, from the Model alone: `explain` (§8.1), `diff` (§8.2)
+  policy/                questions about the policy, from the Model alone: `explain` (§8.1), `diff` (§8.2), `test` (§8.3), `lint` (§8.4)
+  importer/opnsense/     OPNsense config.xml -> configuration tree and report (§8.5), pure
   plan/                  Plan, section types and runtime facts, shared by compile, apply and drivers (§5.3)
   reconcile/             Reconciler loop and status (§9)
   apply/                 Applier: phased transaction across drivers (§5.5)
@@ -104,7 +105,8 @@ test/
 | `observe` | `reconcile`, `driver`, `plan`, `errs` | `api`, `configstore` |
 | `events` | `errs`; receives the ring-buffer map from `cmd/songbird` | `driver/*`, `config`, `api` |
 | `policy` | `config`, `config/v1alpha1`, `diag`, `compile` | everything else in `internal/`; I/O |
-| `cli` | `api/client`, `config`, `config/v1alpha1`, `validate`, `compile`, `policy`, `diag`, `errs` (kind names only) | everything else |
+| `importer/*` | `config`, `config/v1alpha1`, `diag` | everything else in `internal/`; I/O |
+| `cli` | `api/client`, `config`, `config/v1alpha1`, `validate`, `compile`, `policy`, `importer/*`, `diag`, `errs` (kind names only) | everything else |
 
 Generated code (`bpf2go` output) is never edited by hand; CI fails when it is out of date (issue #67). The types of `config/v1alpha1` are hand-written; CI fails when they drift from the schema (issue #62, §4.1).
 
@@ -544,6 +546,9 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 | `songbird fmt <src> <dst>` / `songbird fmt --check <dir>` | No | The offline half of `export`: load and validate `<src>`, write it in canonical form into the empty or missing `<dst>`; with `--check`, write nothing and exit 1 if `<dir>` is not canonical (M1; R-020.1, R-020.7) |
 | `songbird explain <dir> [--from <if>] [--to <if>] [--src <ip> --dst <ip> --service <s>]` | No | Say what happens to the first packet of a connection, which Policy decides and why the earlier ones do not (R-061). Without a packet: the RuleSets of every pair of Interfaces in evaluation order (R-046.3) |
 | `songbird diff <old dir> <new dir>` | No | Say which new connections the second configuration opens, closes or translates differently (R-062) |
+| `songbird test <dir>` | No | Check the configuration against the expectations of the user (R-063, §8.3) |
+| `songbird lint <dir> [--strict]` | No | Report Policies and objects without effect (R-064, §8.4). Findings do not change the exit code; with `--strict` they give 1 |
+| `songbird import opnsense <config.xml> <dir>` | No | Write the translated configuration into an empty or missing `<dir>` and print the report (R-065, §8.5) |
 | `songbird export <dir> [--rev <rev>]` | Yes | `GET /v1/config`, write the canonical files into an empty `<dir>` and the revision into `<dir>/.songbird/base` (R-020.1, R-020.7) |
 | `songbird serve` | — | Run the daemon (§2); used by the systemd unit only |
 
@@ -607,6 +612,48 @@ What counts as a difference:
 | Connections that are already open | Not looked at |
 
 **Exactness is tested**: for random pairs of configurations, a packet is in the difference if and only if `Explain` gives two different answers, for random packets and for the corners of every reported difference (`TestDiffAgreesWithExplain`).
+
+### 8.3 `songbird test`
+
+An expectation names sources, destinations and services, by object name or by value, optionally the Interfaces, and a verdict.
+
+- `accept` holds if **every** connection it names is accepted; `drop` holds if **none** is.
+- It is checked with the boxes and classes of §8.2, so it is exact, not a sample.
+- A failed expectation shows one connection that breaks it, with the answer of `Explain` for it.
+- An expectation that names no possible connection (an empty group, a source to which no route leads) is an **error**: it would hold for the wrong reason.
+- Exit codes: 0 when all hold, 1 when one fails or the configuration is invalid, 2 for a usage error.
+
+The format of the expectations and where they live is open (§12, item 11): every YAML file under the configuration directory is part of the Configuration today, and an unknown `kind` is an error.
+
+### 8.4 `songbird lint`
+
+The Validator rejects what is wrong; `lint` reports what is valid and has no effect. A Policy of a Zone is in the effective list of many pairs of Interfaces, so it is reported only if the finding holds in **all** of them.
+
+| Finding | Meaning |
+|---|---|
+| `never-decides` | Earlier Policies take every packet that this one matches. Also a `dnat` Policy whose translated packets an earlier Policy takes (DM-41) |
+| `redundant` | Without the Policy, `Diff` reports no difference |
+| `no-route` | No address of the source is behind an incoming Interface, or none of the destination behind an outgoing one |
+| `unused-object` | No Policy, group or setting uses the object. Shipped objects are not reported |
+
+A finding is a `diag.Issue` with severity `Warning`, printed like those of `validate`.
+
+### 8.5 `songbird import opnsense`
+
+```go
+package opnsense
+
+// Import translates an OPNsense configuration. It is pure. It fails only when the input is
+// not an OPNsense configuration; what it cannot translate is in the Report.
+func Import(config io.Reader) (*config.Tree, *Report, error)
+```
+
+- **Everything is accounted for.** Each Interface, VLAN, route, alias, filter rule and NAT rule of the source is either in the tree or in the Report, with the reason. A disabled rule becomes a disabled Policy.
+- **Less rather than more.** A rule that has no exact translation becomes one that accepts less, or a disabled one, and the Report says so.
+- **No secrets.** The importer reads a list of known sections and nothing else. Users, certificates, keys and VPN settings are named in the Report as "not imported", without their content.
+- The result must pass the Validator; the CLI checks it before writing a file.
+
+How the rules map is open (§12, item 12). OPNsense filters where a packet **enters** and knows no outgoing Interface, has floating and group rules with their own order, and keeps outbound NAT in a separate list; a RuleSet needs both sides and holds the NAT in the Policy.
 
 ## 9. Reconciler
 
@@ -687,6 +734,10 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 8 | Netlink operations that are not reversible | M3 Network Driver | #30 |
 | 9 | Ownership of unmanaged Interfaces | M3 Network Driver | #28 |
 | 10 | Separate processes for Alerting/UI | 0.3 | #43 |
+| 11 | Format and place of the expectations of `songbird test` (§8.3) | M2b | #154 |
+| 12 | Translation of OPNsense rules into RuleSets (§8.5) | M2b | #155 |
+| 13 | `gateway` of an Interface next to a StaticRoute to `0.0.0.0/0` (domain model, open questions) | M2b | #153 |
+| 14 | Who obtains the address of an Interface with `mode: dhcp`: the schema accepts it, no requirement or component covers it | M3 Network Driver | #171 |
 
 ---
 
@@ -698,6 +749,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 0.1.8-draft | 2026-12-25 | Hermes (for Agos review) | The Dataplane Driver switches generation with `gen_seq` alone (data-plane DD §5). |
 | 0.1.9-draft | 2026-12-25 | Hermes (for Agos review) | `songbird explain` (R-061, §8.1): new package `internal/policy`; the Compiler has a first step that needs no runtime facts, `NewModel` (§3, §5.3). |
 | 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `songbird diff` (R-062, §8.2). |
+| 0.1.11-draft | 2026-12-28 | Hermes (for Agos review) | Design of `songbird test`, `lint` and `import opnsense` (R-063 to R-065, §8.3 to §8.5), package `internal/importer` (§3), open items 11 to 14 (§12). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
