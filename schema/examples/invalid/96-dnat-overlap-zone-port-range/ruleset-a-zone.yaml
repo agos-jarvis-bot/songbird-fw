@@ -1,0 +1,8 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "RuleSet"
+metadata: { name: "zone" }
+spec:
+  from: "outside"
+  to: "lan"
+  rules:
+    - { name: "range", source: ["any"], destination: ["host"], service: ["ports"], action: "accept", nat: { type: "dnat" } }

@@ -45,6 +45,9 @@ const (
 	RuleDNATAnyOriginal          = "dnat-any-original"
 	RuleDNATServiceFromShape     = "dnat-service-from-shape"
 	RuleDNATServiceMismatch      = "dnat-service-mismatch"
+	RuleDNATOverlap              = "dnat-overlap"
+	RuleDNATManagementPort       = "dnat-management-port"
+	RuleDNATForeignAddress       = "dnat-foreign-address"
 	RuleSystemSingleton          = "system-singleton"
 	RuleDNS64WithoutNAT64        = "dns64-without-nat64"
 	RuleRecursiveUpstreams       = "recursive-upstreams"
@@ -74,6 +77,7 @@ var Rules = []string{
 	RuleRangeFamily, RuleCIDR, RuleIPAddress, RuleSameEndpoint, RuleDuplicatePair, RuleDuplicateRule,
 	RuleMACAsDestination, RuleBoundAddress, RuleUnsupportedAddressKind, RuleNATAddressKind, RuleDNATDestination,
 	RuleDNATAnyOriginal, RuleDNATServiceFromShape, RuleDNATServiceMismatch,
+	RuleDNATOverlap, RuleDNATManagementPort, RuleDNATForeignAddress,
 	RuleSystemSingleton, RuleDNS64WithoutNAT64, RuleRecursiveUpstreams, RuleDHCPNeedsStatic,
 	RuleDHCPRangeOrder, RuleDHCPRangeSubnet, RuleDHCPRangeOwnAddress, RuleDHCPGatewaySubnet,
 	RuleDHCPReservationSubnet, RuleDHCPReservationDup, RuleDHCPAdvertisesSilentServ,
@@ -125,6 +129,7 @@ func Semantic(t *config.Tree) []diag.Issue {
 	c.dhcpNetworkRules()
 	c.listenOnTwice()
 	c.ruleSets()
+	c.dnatConflicts()
 	diag.Sort(c.out)
 	return c.out
 }
@@ -141,6 +146,12 @@ func name(o v1alpha1.Object) string { return string(o.GetMetadata().Name) }
 // report adds an error at a JSON pointer of obj.
 func (c *checker) report(obj v1alpha1.Object, rule, pointer, format string, args ...any) {
 	c.add(diag.Error, obj, rule, pointer, fmt.Sprintf(format, args...))
+}
+
+// warn adds a warning at a JSON pointer of obj. A warning is reported but does
+// not block the configuration.
+func (c *checker) warn(obj v1alpha1.Object, rule, pointer, format string, args ...any) {
+	c.add(diag.Warning, obj, rule, pointer, fmt.Sprintf(format, args...))
 }
 
 func (c *checker) add(severity diag.Severity, obj v1alpha1.Object, rule, pointer, message string) {

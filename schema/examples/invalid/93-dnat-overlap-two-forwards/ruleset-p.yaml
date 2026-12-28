@@ -1,0 +1,9 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "RuleSet"
+metadata: { name: "p" }
+spec:
+  from: "wan"
+  to: "lan"
+  rules:
+    - { name: "web1", source: ["any"], destination: ["host1"], service: ["https"], action: "accept", nat: { type: "dnat" } }
+    - { name: "web2", source: ["any"], destination: ["host2"], service: ["https"], action: "accept", nat: { type: "dnat" } }

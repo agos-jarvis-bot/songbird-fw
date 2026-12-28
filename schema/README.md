@@ -87,6 +87,9 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `dnat-destination` | For `dnat`/`both`, the rule's `destination` (the translated one) is exactly one single-host or range Address |
 | `dnat-any-original` | `any`/`any6` in `translateDestinationFrom` needs an explicit original service (`translateServiceFrom`, or a `service` other than `any`) |
 | `dnat-service-from-shape` / `dnat-service-mismatch` | `translateServiceFrom` has one tcp/udp/sctp entry with a single port or a range; the rule's `service` is then exactly one Service with the same protocol and the same number of ports |
+| `dnat-overlap` | Two enabled `dnat`/`both` rules whose RuleSets share an incoming Interface (directly or through its Zone) do not overlap on protocol, original destination and original service; one finding per pair, at the later rule (DM-41) |
+| `dnat-management-port` | A `dnat`/`both` rule whose original traffic includes an address of an incoming Interface with `https` or `ssh` in `allowAccess` must not take the HTTPS management port (`System.spec.admin.httpsPort`, 443 by default) or TCP 22 (DM-35) |
+| `dnat-foreign-address` | Warning: an entry of `translateDestinationFrom` other than `any`/`any6` should contain only addresses of the incoming Interfaces; skipped when an incoming Interface has DHCP (DM-40) |
 | `system-singleton` | At most one System object |
 | `dhcp-needs-static` / `dhcp-range-subnet` / `dhcp-range-order` / `dhcp-range-own-address` / `dhcp-gateway-subnet` / `dhcp-reservation-subnet` / `dhcp-reservation-dup` | DHCP pool well-formed against its Interface |
 | `dhcp-gateway-in-range` | A DHCP pool's `gateway` does not lie in its dynamic range (DM-26) |

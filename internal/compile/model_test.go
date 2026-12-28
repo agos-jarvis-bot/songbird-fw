@@ -268,12 +268,13 @@ func TestTranslation(t *testing.T) {
 	o := configtest.Object
 	m := model(t, network(
 		o("Service", "public", `{protocols: [{protocol: tcp, port: "8000-8010"}]}`),
+		o("Service", "other", `{protocols: [{protocol: tcp, port: "9000-9010"}]}`),
 		o("Service", "inside", `{protocols: [{protocol: tcp, port: "80-90"}]}`),
 		o("Address", "vip", `{subnet: 203.0.113.100/32}`),
 		o("RuleSet", "rs", `{from: outside, to: lan1, rules: [
 			{name: own-address, source: [any], destination: [host-a], service: [inside], action: accept, nat: {type: dnat, translateServiceFrom: public}},
 			{name: vip, source: [any], destination: [host-a], service: [web], action: accept, nat: {type: both, translateDestinationFrom: [vip]}},
-			{name: every-address, source: [any], destination: [host-a], service: [public], action: accept, nat: {type: dnat, translateDestinationFrom: [any]}},
+			{name: every-address, source: [any], destination: [host-a], service: [public], action: accept, nat: {type: dnat, translateServiceFrom: other, translateDestinationFrom: [any]}},
 			{name: only-snat, source: [any], destination: [host-a], service: [web], action: accept, nat: {type: snat}}]}`),
 	)...)
 	rules := m.Pair(m.Interface("wan1"), m.Interface("lan1")).Rules
@@ -299,8 +300,8 @@ func TestTranslation(t *testing.T) {
 		{"vip, other port", vip, addr("203.0.113.100"), "", tcp(8000), false},
 		{"vip rule, address of wan1", vip, addr("203.0.113.2"), "wan1", tcp(443), false},
 		{"vip rule, unknown address", vip, unknown, "wan2", tcp(443), false},
-		{"every address", every, addr("9.9.9.9"), "", tcp(8005), true},
-		{"every address, unknown one", every, unknown, "wan2", tcp(8005), true},
+		{"every address", every, addr("9.9.9.9"), "", tcp(9005), true},
+		{"every address, unknown one", every, unknown, "wan2", tcp(9005), true},
 	} {
 		if got := c.t.Matches(c.dst, c.owner, c.service); got != c.want {
 			t.Errorf("%s: translated %v, want %v", c.name, got, c.want)

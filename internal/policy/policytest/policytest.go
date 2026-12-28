@@ -14,6 +14,7 @@ import (
 
 	"github.com/songbird-fw/songbird-fw/internal/compile"
 	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
+	"github.com/songbird-fw/songbird-fw/internal/config"
 	"github.com/songbird-fw/songbird-fw/internal/config/configtest"
 	"github.com/songbird-fw/songbird-fw/internal/policy"
 )
@@ -71,6 +72,16 @@ func RandomModel(t testing.TB, rng *rand.Rand) (*compile.Model, int) {
 		t.Fatalf("NewModel: %v", err)
 	}
 	return m, published
+}
+
+// RandomUnvalidated builds a random configuration without the semantic rules of
+// the Validator. Dnat Policies that overlap each other occur in some of the trees,
+// so that a test can check that the Validator rejects them (DM-41). It also returns
+// how many ports are published, from 8000 up.
+func RandomUnvalidated(t testing.TB, rng *rand.Rand) (*config.Tree, int) {
+	t.Helper()
+	objects, published := randomObjectsWithOverlaps(rng, true)
+	return configtest.Unchecked(t, objects...), published
 }
 
 func packet(ids map[string]uint16, rulesets []classify.RuleSet, a *policy.Answer) Packet {
@@ -158,6 +169,17 @@ func RandomQuery(rng *rand.Rand, published int) policy.Query {
 
 // randomObjects also returns how many ports are published, from 8000 up.
 func randomObjects(rng *rand.Rand) (objects []string, published int) {
+	return randomObjectsWithOverlaps(rng, false)
+}
+
+// dnatOriginal is the original destination and service of a dnat rule of the
+// random configuration, so that a later rule can reuse them and overlap.
+type dnatOriginal struct {
+	service, dest string
+}
+
+func randomObjectsWithOverlaps(rng *rand.Rand, overlaps bool) (objects []string, published int) {
+	prior := map[string][]dnatOriginal{} // incoming side -> enabled dnat rules so far
 	o := configtest.Object
 	// Mostly the network with the server; sometimes a smaller, a larger or another one.
 	dmz := []string{`"10.0.3.1/24"`, `"10.0.3.1/24"`, `"10.0.3.1/24"`, `"10.0.3.1/24", "198.51.100.1/24"`, `"10.0.3.1/27"`, `"10.0.4.1/24"`}
@@ -215,11 +237,24 @@ func randomObjects(rng *rand.Rand) (objects []string, published int) {
 			for i := range rng.IntN(9) {
 				enabled := rng.IntN(6) != 0
 				if (to == "dmz" || to == "servers") && rng.IntN(3) == 0 {
-					// Every published port is used once, or the translation would be ambiguous.
-					objects = append(objects, o("Service", fmt.Sprintf("pub%d", published), fmt.Sprintf(`{protocols: [{protocol: tcp, port: %d}]}`, 8000+published)))
-					rules = append(rules, fmt.Sprintf(`{name: r%d, enabled: %v, source: %s, destination: [server], service: [%s], action: accept, nat: {type: dnat, translateServiceFrom: pub%d%s}}`,
-						i, enabled, list(addresses), pick(rng, []string{"p80", "p444"}), published, pick(rng, []string{"", ", translateDestinationFrom: [vip]"})))
-					published++
+					translated := pick(rng, []string{"p80", "p444"})
+					dest := pick(rng, []string{"", ", translateDestinationFrom: [vip]"})
+					service := fmt.Sprintf("pub%d", published)
+					// Every published port is used once, or the translation would be
+					// ambiguous. With overlaps, sometimes reuse an earlier dnat rule
+					// of the same incoming side, so that the Validator must reject it.
+					if overlaps && enabled && len(prior[from]) > 0 && rng.IntN(2) == 0 {
+						p := pick(rng, prior[from])
+						service, dest = p.service, p.dest
+					} else {
+						objects = append(objects, o("Service", service, fmt.Sprintf(`{protocols: [{protocol: tcp, port: %d}]}`, 8000+published)))
+						published++
+						if overlaps && enabled {
+							prior[from] = append(prior[from], dnatOriginal{service: service, dest: dest})
+						}
+					}
+					rules = append(rules, fmt.Sprintf(`{name: r%d, enabled: %v, source: %s, destination: [server], service: [%s], action: accept, nat: {type: dnat, translateServiceFrom: %s%s}}`,
+						i, enabled, list(addresses), translated, service, dest))
 					continue
 				}
 				rules = append(rules, fmt.Sprintf(`{name: r%d, enabled: %v, source: %s, destination: %s, service: %s, action: %s}`,

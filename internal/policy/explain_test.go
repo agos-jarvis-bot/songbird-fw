@@ -4,14 +4,17 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/songbird-fw/songbird-fw/internal/compile"
 	"github.com/songbird-fw/songbird-fw/internal/compile/classify"
 	"github.com/songbird-fw/songbird-fw/internal/config/configtest"
+	"github.com/songbird-fw/songbird-fw/internal/diag"
 	"github.com/songbird-fw/songbird-fw/internal/policy"
 	"github.com/songbird-fw/songbird-fw/internal/policy/policytest"
+	"github.com/songbird-fw/songbird-fw/internal/validate"
 )
 
 func office(t *testing.T) *compile.Model {
@@ -221,6 +224,49 @@ func TestExplainTwoTranslations(t *testing.T) {
 	_, err = policy.Explain(m, policy.Query{Src: netip.MustParseAddr("8.8.8.8"), DstInterface: "wan", Service: compile.ServiceNumber(6, 80)})
 	if err == nil || errors.Is(err, policy.ErrQuery) || !strings.Contains(err.Error(), "one and two both translate") {
 		t.Errorf("got %v, want both rules named", err)
+	}
+}
+
+// TestExplainAgreesWithValidatorAboutDNAT: for every configuration that passes the
+// Validator, Explain never answers that two dnat Policies translate the same packet
+// (DM-41). The random generator makes such overlaps, and the Validator must reject
+// them: the test fails when too few configurations are rejected with dnat-overlap.
+// Verifies-part: R-003
+func TestExplainAgreesWithValidatorAboutDNAT(t *testing.T) {
+	rng := rand.New(rand.NewPCG(20261228, 158)) // #nosec G404 -- deterministic test data
+	rejected, accepted := 0, 0
+	for range 200 {
+		tree, published := policytest.RandomUnvalidated(t, rng)
+		issues := validate.Semantic(tree)
+		if diag.HasErrors(issues) {
+			if slices.ContainsFunc(issues, func(is diag.Issue) bool { return is.Rule == validate.RuleDNATOverlap }) {
+				rejected++
+			}
+			continue
+		}
+		accepted++
+		m, err := compile.NewModel(tree)
+		if err != nil {
+			t.Fatalf("the Validator accepted a tree that the Model rejects: %v", err)
+		}
+		for range 100 {
+			q := policytest.RandomQuery(rng, published)
+			_, err := policy.Explain(m, q)
+			switch {
+			case err == nil, errors.Is(err, policy.ErrQuery):
+			case strings.Contains(err.Error(), "both translate this packet"):
+				t.Errorf("configuration passed the Validator, but Explain says two dnat rules translate a packet: %+v: %v", q, err)
+			default:
+				t.Fatalf("%+v: %v", q, err)
+			}
+		}
+	}
+	t.Logf("%d configurations passed the Validator, %d rejected with dnat-overlap", accepted, rejected)
+	if rejected < 20 {
+		t.Errorf("only %d configurations were rejected with dnat-overlap, want at least 20", rejected)
+	}
+	if accepted < 20 {
+		t.Errorf("only %d configurations passed the Validator, want at least 20", accepted)
 	}
 }
 

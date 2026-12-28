@@ -563,14 +563,11 @@ Still to align or add in the schema:
 
 - `StaticRoute` (DM-22, DM-23; needed in 0.1, milestone M2b; issue #160).
 
-Accepted by the Validator today although this model forbids it (checked 2026-12-28, one configuration per constraint; issues #158, #159):
+Accepted by the Validator today although this model forbids it (checked 2026-12-28, one configuration per constraint; issue #159):
 
 | Constraint | What gets through |
 |---|---|
-| DM-35 | A `dnat` Policy that takes the HTTPS or SSH management port of the firewall |
 | DM-36 | More Policies or DNAT entries than the Data Plane can hold |
-| DM-40 | No warning for an original destination that is not an address of the firewall |
-| DM-41 | Two `dnat` Policies for the same connection |
 
 *(Policy field `log` removed from `ruleset.schema.json`, `v1alpha1.Rule` and `examples/valid/` in this cleanup.)*
 

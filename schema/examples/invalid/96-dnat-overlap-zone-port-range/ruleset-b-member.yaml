@@ -1,0 +1,8 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "RuleSet"
+metadata: { name: "member" }
+spec:
+  from: "wan"
+  to: "lan"
+  rules:
+    - { name: "one", source: ["any"], destination: ["host"], service: ["one-port"], action: "accept", nat: { type: "dnat" } }

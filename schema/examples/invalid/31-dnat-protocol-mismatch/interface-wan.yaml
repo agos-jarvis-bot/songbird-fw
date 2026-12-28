@@ -1,4 +1,4 @@
 apiVersion: "config.songbird-fw.com/v1alpha1"
 kind: "Interface"
 metadata: { name: "wan" }
-spec: { type: "physical", device: "eth1" }
+spec: { type: "physical", device: "eth1", ipv4: { mode: "dhcp" } }

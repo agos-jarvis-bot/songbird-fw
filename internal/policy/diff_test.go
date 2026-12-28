@@ -185,7 +185,7 @@ func TestDiffDHCP(t *testing.T) {
 		static  = `{mode: static, addresses: ["203.0.113.2/24"], gateway: 203.0.113.1}`
 		publish = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: web}}`
 		vip     = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: web, translateDestinationFrom: [vip]}}`
-		every   = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: https, translateDestinationFrom: [any]}}`
+		every   = `{name: pub, source: [any], destination: [server], service: [alt], action: accept, nat: {type: dnat, translateServiceFrom: alt, translateDestinationFrom: [any]}}`
 		partner = `{name: no-partner, source: [partner], destination: [server], service: [alt], action: drop}, `
 		// DHCP to the firewall comes before any translation, so this rule never gets it.
 		relay = `, {name: relay, source: [any], destination: [server], service: [bootps], action: accept, nat: {type: dnat}}`

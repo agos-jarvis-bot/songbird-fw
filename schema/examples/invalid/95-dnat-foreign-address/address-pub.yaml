@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Address"
+metadata: { name: "pub" }
+spec: { subnet: "203.0.113.10/32" }
