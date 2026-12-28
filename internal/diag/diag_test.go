@@ -31,6 +31,18 @@ func TestIssueString(t *testing.T) {
 			want: "a.yaml:2: schema:enum: Router: no",
 		},
 	}
+	tests = append(tests, struct {
+		name string
+		in   diag.Issue
+		want string
+	}{
+		name: "warning",
+		in: diag.Issue{
+			Severity: diag.Warning, Rule: "some-rule", Kind: "RuleSet", Name: "in", Path: "/spec",
+			Origin: diag.Origin{File: "a.yaml", Line: 2}, Message: "look at this",
+		},
+		want: "a.yaml:2: warning: some-rule: RuleSet/in: look at this (/spec)",
+	})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.in.String(); got != tt.want {

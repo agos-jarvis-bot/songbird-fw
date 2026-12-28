@@ -42,7 +42,8 @@ type Issue struct {
 	Message string
 }
 
-// String formats the issue as `file:line: rule: Kind/name: message (path)`.
+// String formats the issue as `file:line: rule: Kind/name: message (path)`. A warning has
+// the word `warning: ` before the rule.
 func (i Issue) String() string {
 	var b strings.Builder
 	b.WriteString(i.Origin.File)
@@ -50,6 +51,9 @@ func (i Issue) String() string {
 		fmt.Fprintf(&b, ":%d", i.Origin.Line)
 	}
 	b.WriteString(": ")
+	if i.Severity == Warning {
+		b.WriteString("warning: ")
+	}
 	b.WriteString(i.Rule)
 	b.WriteString(": ")
 	if i.Kind != "" {

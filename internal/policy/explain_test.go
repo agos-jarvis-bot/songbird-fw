@@ -201,10 +201,11 @@ func TestExplainWithoutGateway(t *testing.T) {
 	}
 }
 
-// TestExplainTwoTranslations: the Validator does not check DM-41 yet.
+// TestExplainTwoTranslations: if two such rules got past the Validator (DM-41), Explain
+// must not pick one of them.
 func TestExplainTwoTranslations(t *testing.T) {
 	o := configtest.Object
-	m, err := compile.NewModel(configtest.Tree(t,
+	m, err := compile.NewModel(configtest.Unchecked(t,
 		o("Interface", "wan", `{type: physical, device: eth0, ipv4: {mode: static, addresses: ["203.0.113.2/24"], gateway: 203.0.113.1}}`),
 		o("Interface", "dmz", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["10.0.3.1/24"]}}`),
 		o("Address", "s1", `{subnet: 10.0.3.20/32}`),

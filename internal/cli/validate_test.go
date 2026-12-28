@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/songbird-fw/songbird-fw/internal/diag"
 )
 
 const corpus = "../../schema/examples"
@@ -50,6 +52,25 @@ func TestValidateYAMLSyntaxError(t *testing.T) {
 	code, out, _ := runValidate(t, dir)
 	if code != ExitInvalid || !strings.Contains(out, "broken.yaml:2: yaml:syntax") {
 		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+}
+
+// TestSummary: a warning is counted, but only errors make a configuration invalid.
+func TestSummary(t *testing.T) {
+	warning, failure := diag.Issue{Severity: diag.Warning}, diag.Issue{Severity: diag.Error}
+	for _, tt := range []struct {
+		issues []diag.Issue
+		code   int
+		want   string
+	}{
+		{nil, ExitOK, "3 objects, 0 errors\n"},
+		{[]diag.Issue{failure}, ExitInvalid, "3 objects, 1 errors\n"},
+		{[]diag.Issue{warning}, ExitOK, "3 objects, 0 errors, 1 warnings\n"},
+		{[]diag.Issue{warning, failure, warning}, ExitInvalid, "3 objects, 1 errors, 2 warnings\n"},
+	} {
+		if text, code := summary(3, tt.issues); text != tt.want || code != tt.code {
+			t.Errorf("summary = %q, exit %d; want %q, exit %d", text, code, tt.want, tt.code)
+		}
 	}
 }
 

@@ -112,7 +112,7 @@ go run ./cmd/songbird validate schema/examples/invalid/04-tcp-no-port   # findin
 
 ## The corpus is suite S1
 
-`go test ./internal/validate/` runs `examples/` as suite S1 of the [test plan](../docs/test-plan.md) (RA R-020.2, R-052): the valid tree must give no finding (`L1-VALID-000`), and every case of `invalid/` must be rejected with exactly the findings of its `expected` file (`invalid/07-nested-group` is `L1-VALID-007`). An `expected` file has one line per finding, `<file> <rule> <JSON pointer>` (`-` for the whole object), and `#` comments:
+`go test ./internal/validate/` runs `examples/` as suite S1 of the [test plan](../docs/test-plan.md) (RA R-020.2, R-052): the valid tree must give no finding (`L1-VALID-000`), and every case of `invalid/` must give exactly the findings of its `expected` file (`invalid/07-nested-group` is `L1-VALID-007`). An `expected` file has one line per finding, `<file> <rule> <JSON pointer>` (`-` for the whole object) and the word `warning` at the end if the finding is one, and `#` comments:
 
 ```
 ruleset-p2.yaml duplicate-pair /spec/to

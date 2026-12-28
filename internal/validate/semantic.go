@@ -125,9 +125,13 @@ func name(o v1alpha1.Object) string { return string(o.GetMetadata().Name) }
 
 // report adds an error at a JSON pointer of obj.
 func (c *checker) report(obj v1alpha1.Object, rule, pointer, format string, args ...any) {
+	c.add(diag.Error, obj, rule, pointer, fmt.Sprintf(format, args...))
+}
+
+func (c *checker) add(severity diag.Severity, obj v1alpha1.Object, rule, pointer, message string) {
 	c.out = append(c.out, diag.Issue{
-		Severity: diag.Error, Rule: rule, Kind: obj.GetKind(), Name: name(obj),
-		Path: pointer, Origin: c.t.Origin(obj, pointer), Message: fmt.Sprintf(format, args...),
+		Severity: severity, Rule: rule, Kind: obj.GetKind(), Name: name(obj),
+		Path: pointer, Origin: c.t.Origin(obj, pointer), Message: message,
 	})
 }
 

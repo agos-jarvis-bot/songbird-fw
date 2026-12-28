@@ -27,9 +27,18 @@ import (
 const corpusDir = "../../schema/examples"
 
 // expectation is one line of an `expected` file.
-type expectation struct{ file, rule, path string }
+type expectation struct {
+	file, rule, path string
+	severity         diag.Severity
+}
 
-func (e expectation) String() string { return fmt.Sprintf("%s %s %s", e.file, e.rule, e.path) }
+func (e expectation) String() string {
+	text := fmt.Sprintf("%s %s %s", e.file, e.rule, e.path)
+	if e.severity == diag.Warning {
+		text += " warning"
+	}
+	return text
+}
 
 var caseName = regexp.MustCompile(`^(\d{2})-[a-z0-9-]+$`)
 
@@ -49,10 +58,14 @@ func readExpected(t *testing.T, dir string) []expectation {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 3 {
-			t.Fatalf("expected:%d: want \"<file> <rule> <pointer or ->\", got %q", n, line)
+		e := expectation{severity: diag.Error}
+		if len(fields) == 4 && fields[3] == "warning" {
+			e.severity, fields = diag.Warning, fields[:3]
 		}
-		e := expectation{fields[0], fields[1], fields[2]}
+		if len(fields) != 3 {
+			t.Fatalf("expected:%d: want \"<file> <rule> <pointer or -> [warning]\", got %q", n, line)
+		}
+		e.file, e.rule, e.path = fields[0], fields[1], fields[2]
 		if e.path == "-" {
 			e.path = ""
 		}
@@ -125,8 +138,8 @@ func TestS1InvalidCases(t *testing.T) {
 
 			var got []string
 			for _, is := range issues {
-				got = append(got, expectation{filepath.Base(is.Origin.File), is.Rule, is.Path}.String())
-				if is.Origin.Line == 0 || is.Message == "" || is.Severity != diag.Error {
+				got = append(got, expectation{filepath.Base(is.Origin.File), is.Rule, is.Path, is.Severity}.String())
+				if is.Origin.Line == 0 || is.Message == "" {
 					t.Errorf("incomplete finding: %+v", is)
 				}
 			}

@@ -16,6 +16,8 @@ const ExitInvalid = 1
 const validateUsage = "usage: songbird validate <dir>\n\n" +
 	"Reads every .yaml and .yml file under <dir>, in any layout, and checks each\n" +
 	"object. Prints one line per finding as file:line: rule: Kind/name: message (path).\n" +
+	"A warning has the word \"warning:\" before the rule and does not make the\n" +
+	"configuration invalid.\n" +
 	"Exit status: 0 valid, 1 invalid, 2 usage error.\n"
 
 // validateCommand implements `songbird validate <dir>`. It needs no daemon, so
@@ -49,16 +51,27 @@ func validateCommand(args []string, stdout, stderr io.Writer) int {
 	issues = append(issues, found...)
 	diag.Sort(issues)
 
-	errCount := 0
 	for _, is := range issues {
 		_, _ = fmt.Fprintln(stdout, is)
-		if is.Severity == diag.Error {
-			errCount++
-		}
 	}
-	_, _ = fmt.Fprintf(stdout, "%d objects, %d errors\n", len(docs), errCount)
-	if errCount > 0 {
-		return ExitInvalid
+	text, code := summary(len(docs), issues)
+	_, _ = io.WriteString(stdout, text)
+	return code
+}
+
+// summary is the last line of the output, and the exit code: only errors make a
+// configuration invalid.
+func summary(objects int, issues []diag.Issue) (string, int) {
+	count := map[diag.Severity]int{}
+	for _, is := range issues {
+		count[is.Severity]++
 	}
-	return ExitOK
+	text := fmt.Sprintf("%d objects, %d errors", objects, count[diag.Error])
+	if n := count[diag.Warning]; n > 0 {
+		text += fmt.Sprintf(", %d warnings", n)
+	}
+	if count[diag.Error] > 0 {
+		return text + "\n", ExitInvalid
+	}
+	return text + "\n", ExitOK
 }

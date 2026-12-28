@@ -540,7 +540,7 @@ If `wait` expires before the Reconciler reports on the revision, the API answers
 
 | Command | Daemon needed | Does |
 |---|---|---|
-| `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: Kind/name: message (path)`; R-052 |
+| `songbird validate <dir>` | No | Load and validate a directory; print issues as `file:line: rule: Kind/name: message (path)`, with `warning: ` before the rule for a warning; R-052 |
 | `songbird apply <dir> [--wait 30s] [--base <rev>] [--force]` | Yes | Load `<dir>`, `PUT /v1/config` with the base read from `<dir>/.songbird/base` (written by `export`), or `--base`, or `--force`; print the result |
 | `songbird status [--json]` | Yes | `GET /v1/status` |
 | `songbird fmt <src> <dst>` / `songbird fmt --check <dir>` | No | The offline half of `export`: load and validate `<src>`, write it in canonical form into the empty or missing `<dst>`; with `--check`, write nothing and exit 1 if `<dir>` is not canonical (M1; R-020.1, R-020.7) |

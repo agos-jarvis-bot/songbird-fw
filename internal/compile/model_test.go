@@ -89,8 +89,8 @@ func TestAddressWithoutIPInARule(t *testing.T) {
 	}
 }
 
-// The Validator does not check DM-36 yet, so NewModel must: the data plane cannot hold
-// more rules, and nobody may get an answer about a configuration that cannot be loaded.
+// If too many rules got past the Validator (DM-36), NewModel must refuse them: the data
+// plane cannot hold more, and nobody may get an answer about a configuration that cannot be loaded.
 // Verifies-part: R-061
 func TestTooManyRules(t *testing.T) {
 	o := configtest.Object
@@ -99,7 +99,7 @@ func TestTooManyRules(t *testing.T) {
 		for i := range rules {
 			rules[i] = fmt.Sprintf(`{name: r%d, %s}`, i, accept)
 		}
-		_, err := compile.NewModel(configtest.Tree(t,
+		_, err := compile.NewModel(configtest.Unchecked(t,
 			o("Interface", "lan1", `{type: physical, device: eth1}`),
 			o("Interface", "lan2", `{type: physical, device: eth2}`),
 			o("Zone", "internal", `{interfaces: [lan1, lan2], intraZoneTraffic: `+intraZone+`}`),
