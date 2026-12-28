@@ -218,7 +218,7 @@ Rule: **nothing merges without a review by the other person.** For a two-person 
 | Topic | Rule |
 |---|---|
 | Order of work | **Documents → issues → decision or code.** 1. A change starts in the documents (requirement, plan, architecture, detailed design), in its own PR. 2. Issues are derived from the documents. 3. A `type/adr` or `type/decision` issue ends with a decision of the team, recorded in an ADR or in the document that asks the question; every other issue ends with a PR that closes it. If the work shows that a document is wrong, the document is corrected first. |
-| Branching | Trunk-based: short-lived branches, PR into `main`, squash merge, `main` always green. |
+| Branching | Trunk-based: short-lived branches, PR into `main`, merged with a merge commit (no squash, no rebase), `main` always green. A PR may be stacked on another open one; its text names that PR, and they are merged in order. Merge commits keep the commits that the next PR of a stack builds on. |
 | Commits | Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`); body references requirement IDs (`Refs: R-045, R-033`). |
 | Issues | One issue per WBS leaf or smaller, with its milestone, one `type/*` label, at least one `area/*` label, `release/0.1` when it is in the 0.1 scope, and `status/blocked` while it waits for another issue. GitHub Projects board with columns Backlog → Ready → In progress → Review → Done. |
 | Definition of Ready | Issue links the requirement IDs and the ADR(s) it depends on; verification method known. The text stands on its own: behaviour, files, tests that must fail first, and what is out of scope, so that a person or an AI agent who knows only the repository can do it. |
@@ -330,4 +330,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.13-draft | 2026-12-25 | Hermes (for Agos review) | R-060 (anti-spoofing) added to the 0.1 scope (§2.2). |
 | 0.2.14-draft | 2026-12-25 | Hermes (for Agos review) | R-061 (`songbird explain`) added to the 0.1 scope (§2.2). |
 | 0.2.15-draft | 2026-12-25 | Hermes (for Agos review) | R-062 (`songbird diff`) added to the 0.1 scope (§2.2). |
-| 0.2.16-draft | 2026-12-28 | Hermes (for Agos review) | Policy tool planned: preview 0.0.1 (§2.1), R-063 to R-067 in the 0.1 scope and the reason for the exception (§2.2), milestone M2b (§3), WBS 8 (§4), risk R11 (§8). Order of work: documents, issues, decision or code; issue labels and text (§7). |
+| 0.2.16-draft | 2026-12-28 | Hermes (for Agos review) | Policy tool planned: preview 0.0.1 (§2.1), R-063 to R-067 in the 0.1 scope and the reason for the exception (§2.2), milestone M2b (§3), WBS 8 (§4), risk R11 (§8). Order of work: documents, issues, decision or code; issue labels and text; merge commits instead of squash (§7). |
