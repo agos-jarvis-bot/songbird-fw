@@ -28,6 +28,8 @@ func ruleSetYAML(name, from, to string, n int) string {
 	return obj("RuleSet", name, fmt.Sprintf(`{from: %s, to: %s, rules: [%s]}`, from, to, rulesSpec(n)))
 }
 
+// loadCapacity returns the findings of the rule capacity only: some configurations here
+// break other rules too.
 func loadCapacity(t *testing.T, files map[string]string) []diag.Issue {
 	t.Helper()
 	docs, loadIssues, err := config.LoadDocuments(toMapFS(files))
@@ -37,7 +39,7 @@ func loadCapacity(t *testing.T, files map[string]string) []diag.Issue {
 	if len(loadIssues) != 0 {
 		t.Fatalf("loading: %v", loadIssues)
 	}
-	return runDocuments(t, docs)
+	return slices.DeleteFunc(runDocuments(t, docs), func(is diag.Issue) bool { return is.Rule != capacityRule })
 }
 
 func wantCapacity(t *testing.T, issues []diag.Issue, n int) []diag.Issue {
@@ -93,6 +95,21 @@ func TestCapacityRulesPerPair(t *testing.T) {
 			files: with(smallNetwork, map[string]string{
 				"z.yaml":  zoneAllow("z", []string{"lan", "wan"}, "allow"),
 				"rs.yaml": ruleSetYAML("rs", "lan", "wan", 1023),
+			}),
+		},
+		{
+			name: "1024 rules inside a Zone that denies are accepted",
+			files: with(smallNetwork, map[string]string{
+				"z.yaml":  zoneAllow("z", []string{"lan", "wan"}, "deny"),
+				"rs.yaml": ruleSetYAML("rs", "lan", "wan", 1024),
+			}),
+		},
+		{
+			name: "1024 rules between two Zones that allow inside are accepted",
+			files: with(smallNetwork, map[string]string{
+				"z1.yaml": zoneAllow("z1", []string{"lan"}, "allow"),
+				"z2.yaml": zoneAllow("z2", []string{"wan"}, "allow"),
+				"rs.yaml": ruleSetYAML("rs", "z1", "z2", 1024),
 			}),
 		},
 		{
@@ -284,7 +301,8 @@ func totalPoliciesNetwork(extra bool) map[string]string {
 		files[rs+".yaml"] = obj("RuleSet", rs, fmt.Sprintf(`{from: %s, to: b, rules: [%s]}`, name, acceptRule(i)))
 	}
 	if extra {
-		files["extra.yaml"] = obj("RuleSet", "extra", fmt.Sprintf(`{from: b, to: %s, rules: [%s]}`, names[0], acceptRule(999)))
+		// The first RuleSet of all, to show that the largest one is reported.
+		files["a-extra.yaml"] = obj("RuleSet", "extra", fmt.Sprintf(`{from: b, to: %s, rules: [%s]}`, names[0], acceptRule(999)))
 	}
 	return files
 }
@@ -372,6 +390,15 @@ func TestCapacityDNATAddressCount(t *testing.T) {
 	ruleFromZone := func(service string) string {
 		return obj("RuleSet", "rs", fmt.Sprintf(`{from: out, to: lan, rules: [{name: r, source: [any], destination: [host], service: [%s], action: accept, nat: {type: dnat}}]}`, service))
 	}
+	zoneOfThree := func(ports int) map[string]string {
+		return map[string]string{
+			"wanb.yaml": obj("Interface", "wanb", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["198.51.100.2/24"]}}`),
+			"wanc.yaml": obj("Interface", "wanc", `{type: physical, device: eth3, enabled: false, ipv4: {mode: static, addresses: ["192.0.2.3/24"]}}`),
+			"zone.yaml": obj("Zone", "out", `{interfaces: [wan, wanb, wanc]}`),
+			"svc.yaml":  portService("svc", ports),
+			"rs.yaml":   ruleFromZone("svc"),
+		}
+	}
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -413,13 +440,21 @@ func TestCapacityDNATAddressCount(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "Zone members count, a disabled member does not",
+			// The addresses of both members are published on both of them (dataplane.md §7.4).
+			name:  "2 Zone members x 2 addresses x 4096 ports is the limit, a disabled member does not count",
+			files: with(base(), zoneOfThree(4096)),
+		},
+		{
+			name:  "2 Zone members x 2 addresses x 4097 ports is rejected",
+			files: with(base(), zoneOfThree(4097)),
+			want:  1,
+		},
+		{
+			name: "a rule that publishes an IPv6 server has no entries",
 			files: with(base(), map[string]string{
-				"wanb.yaml": obj("Interface", "wanb", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["198.51.100.2/24"]}}`),
-				"wanc.yaml": obj("Interface", "wanc", `{type: physical, device: eth3, enabled: false, ipv4: {mode: static, addresses: ["198.51.100.3/24"]}}`),
-				"zone.yaml": obj("Zone", "out", `{interfaces: [wan, wanb, wanc]}`),
-				"svc.yaml":  portService("svc", 8192),
-				"rs.yaml":   ruleFromZone("svc"),
+				"host.yaml": obj("Address", "host", `{subnet: "2001:db8::10/128"}`),
+				"svc.yaml":  portService("svc", 20000),
+				"rs.yaml":   dnatRule("svc"),
 			}),
 		},
 		{
@@ -446,17 +481,6 @@ func TestCapacityDNATAddressCount(t *testing.T) {
 				"rs.yaml":   obj("RuleSet", "rs", `{from: wan, to: lan, rules: [{name: r, source: [any], destination: [host], service: [dest], action: accept, nat: {type: dnat, translateDestinationFrom: [half], translateServiceFrom: orig}}]}`),
 			}),
 			want: 1,
-		},
-		{
-			name: "ICMP, IP and any services have one entry each",
-			files: with(base(), map[string]string{
-				"icmp.yaml": obj("Service", "icmp", `{protocols: [{protocol: icmp}]}`),
-				"ip47.yaml": obj("Service", "ip47", `{protocols: [{protocol: ip, protocolNumber: 47}]}`),
-				"rs.yaml": obj("RuleSet", "rs", `{from: wan, to: lan, rules: [
-					{name: r1, source: [any], destination: [host], service: [any], action: accept, nat: {type: dnat, translateDestinationFrom: [pub]}},
-					{name: r2, source: [any], destination: [host], service: [icmp], action: accept, nat: {type: dnat, translateDestinationFrom: [pub]}},
-					{name: r3, source: [any], destination: [host], service: [ip47], action: accept, nat: {type: dnat, translateDestinationFrom: [pub]}}]}`),
-			}),
 		},
 	}
 	for _, tt := range tests {
@@ -512,4 +536,22 @@ func TestCapacityDNATIgnored(t *testing.T) {
 			wantCapacity(t, loadCapacity(t, tt.files), tt.want)
 		})
 	}
+}
+
+// A protocol without ports takes one entry, like a whole protocol: next to 16382 ports two
+// of them fit and three do not.
+func TestCapacityDNATWithoutPorts(t *testing.T) {
+	files := with(base(), map[string]string{
+		"svc.yaml":  portService("svc", 16382),
+		"icmp.yaml": obj("Service", "icmp", `{protocols: [{protocol: icmp}]}`),
+		"tcp.yaml":  obj("Service", "all-udp", `{protocols: [{protocol: ip, protocolNumber: 17}]}`),
+		"gre.yaml":  obj("Service", "gre", `{protocols: [{protocol: ip, protocolNumber: 47}]}`),
+	})
+	for services, want := range map[string]int{"svc, icmp, all-udp": 0, "svc, icmp, all-udp, gre": 1, "svc, any": 0} {
+		files["rs.yaml"] = obj("RuleSet", "rs", dnatRule("host", services, "type: dnat"))
+		wantCapacity(t, loadCapacity(t, files), want)
+	}
+	files["net.yaml"] = obj("Address", "net", `{subnet: "10.0.0.0/24"}`)
+	files["rs.yaml"] = obj("RuleSet", "rs", dnatRule("host", "any", "type: dnat, translateDestinationFrom: [net]"))
+	wantCapacity(t, loadCapacity(t, files), 0) // 256 addresses, not 256 addresses x 256 protocols
 }

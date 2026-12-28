@@ -22,7 +22,7 @@ eBPF maps have a fixed size set at creation, and the bitmap classifier has a fix
 | Port equivalence classes | 1 024 | `svc_bitmap` (`256 × 1 024 = 262 144`) | Global classes across all Policies' destination ports, ICMP types and codes, and other protocols |
 | Concurrent Flows | 1 048 576 | R-048 | Two CT entries each: 2 097 152. What happens beyond: [ADR-0023](0023-full-table-does-not-break-connections.md) |
 | Flows not confirmed yet (`ct_pending`) | 65 536 | Flood protection, [ADR-0022](0022-flows-confirmed-by-their-originator.md) | Two entries each: 131 072 |
-| DNAT entries (after port-range expansion) | 16 384 | Port ranges in `dnat` Policies | One entry is one (incoming Interface, protocol, original address, original port) after expanding `translateDestinationFrom` and the original service, as in `struct dnat_cand_key`; the Validator rejects a configuration that exceeds it; issue #20 may change this definition |
+| DNAT entries (after port-range expansion) | 16 384 | Port ranges in `dnat` Policies | One entry per incoming Interface, original address and original port ([dataplane.md §7.4](../docs/architecture/dataplane.md)); `any` counts as one. The Validator rejects a configuration that exceeds the limit. Issue #20 may change how ranges count |
 | Ring buffer | 8 MB | R-026.1 | Rate limiting still applies |
 
 **Memory estimate for conntrack**: key 40 bytes + entry 112 bytes + per-element overhead, twice per Flow, is **432 MB for 1 048 576 Flows** (measured), reserved at start. If this is too much for the target hardware, the default becomes lower.

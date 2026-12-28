@@ -25,7 +25,7 @@ The model covers **IPv4 only**. IPv6 and Router Advertisement are deferred (see 
 - **DM-36** applies to the effective list of a pair of Interfaces, as the design notes already said, and covers the other limits of ADR-0006.
 - **DM-41**: a `dnat` Policy that never decides is a finding of `songbird lint` (R-064), like every other Policy without effect, not a Validator warning.
 - **DM-46** added: the `gateway` of an Interface, which the schema has and this model did not.
-- The Validator enforces all constraints on what the schema has today (issues #157, #158, #159). `StaticRoute` follows with the schema.
+- The ten constraints that the Validator did not enforce when they were checked on 2026-12-28 are enforced now (issues #157, #158, #159).
 
 **0.8** — DNAT matched after translation
 
@@ -478,7 +478,7 @@ Other objects reference a Color by name in `color`, never by a literal hex.
 | DM-40 | A `dnat` or `both` Policy has exactly one `destination`, a single-host or range Address (not a group, not `any`). `any`/`any6` in `translateDestinationFrom` need an explicit original service (`translateServiceFrom`, or a `service` other than `any`). The other addresses of `translateDestinationFrom` should be addresses of the `from` Interface (or of a member of the `from` Zone): otherwise the Validator warns, because traffic to them is not normally received by the firewall. |
 | DM-41 | Two `dnat`/`both` Policies whose RuleSets share an incoming Interface do not overlap on (protocol, original destination, original service). Otherwise the translation of a packet would be ambiguous (`dataplane.md` §7.4). The Validator does not know an address given by DHCP: if it falls into the original destination of another Policy, only the Compiler can see it, when it learns the address (`plan.Facts`, issue #169). A `dnat` Policy matches only the packets it translated; one that an earlier Policy shadows is reported by `songbird lint` (R-064). |
 | DM-35 | If `https` is in `allowAccess` of an Interface, no `dnat` Policy whose RuleSet comes from that Interface has an original destination that includes an address of that Interface (an omitted `translateDestinationFrom` always does) on TCP with an original service (`translateServiceFrom`, or `service` when it is omitted) that includes the management HTTPS port (443 by default, `System.admin.httpsPort` in the schema). The same holds for `ssh` and TCP 22. |
-| DM-36 | The effective list of an ordered pair of Interfaces (DM-42), counting enabled Policies and the built-in accept of `intraZoneTraffic: allow`, does not exceed the per-RuleSet limit of the Data Plane (ADR-0006). The same holds for the other limits of ADR-0006 that depend on the Configuration: number of lists, Policies in all lists together, port classes, DNAT entries. The Validator enforces them, so that an Apply never fails on map size. |
+| DM-36 | The effective list of an ordered pair of Interfaces (DM-42), counting enabled Policies and the built-in accept of `intraZoneTraffic: allow`, does not exceed the per-RuleSet limit of the Data Plane (ADR-0006). The same holds for the number of lists, the Policies in all lists together and the DNAT entries (ADR-0006). The Validator enforces them, so that an Apply does not fail on map size. Only the Compiler can count the port classes: it fails before anything is written. |
 
 ### Objects
 
