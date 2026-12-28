@@ -734,9 +734,10 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 8 | Netlink operations that are not reversible | M3 Network Driver | #30 |
 | 9 | Ownership of unmanaged Interfaces | M3 Network Driver | #28 |
 | 10 | Separate processes for Alerting/UI | 0.3 | #43 |
-| 11 | Format and place of the expectations of `songbird test` (§8.3) | M2b | to open |
-| 12 | Translation of OPNsense rules into RuleSets (§8.5) | M2b | to open |
-| 13 | `gateway` of an Interface next to a StaticRoute to `0.0.0.0/0` (domain model, open questions) | M2b | to open |
+| 11 | Format and place of the expectations of `songbird test` (§8.3) | M2b | #154 |
+| 12 | Translation of OPNsense rules into RuleSets (§8.5) | M2b | #155 |
+| 13 | `gateway` of an Interface next to a StaticRoute to `0.0.0.0/0` (domain model, open questions) | M2b | #153 |
+| 14 | Who obtains the address of an Interface with `mode: dhcp`: the schema accepts it, no requirement or component covers it | M3 Network Driver | #171 |
 
 ---
 
@@ -748,7 +749,7 @@ Fakes live next to their interface (`driver/drivertest`, `configstore/storetest`
 | 0.1.8-draft | 2026-12-25 | Hermes (for Agos review) | The Dataplane Driver switches generation with `gen_seq` alone (data-plane DD §5). |
 | 0.1.9-draft | 2026-12-25 | Hermes (for Agos review) | `songbird explain` (R-061, §8.1): new package `internal/policy`; the Compiler has a first step that needs no runtime facts, `NewModel` (§3, §5.3). |
 | 0.1.10-draft | 2026-12-25 | Hermes (for Agos review) | `songbird diff` (R-062, §8.2). |
-| 0.1.11-draft | 2026-12-28 | Hermes (for Agos review) | Design of `songbird test`, `lint` and `import opnsense` (R-063 to R-065, §8.3 to §8.5), package `internal/importer` (§3), open items 11 to 13 (§12). |
+| 0.1.11-draft | 2026-12-28 | Hermes (for Agos review) | Design of `songbird test`, `lint` and `import opnsense` (R-063 to R-065, §8.3 to §8.5), package `internal/importer` (§3), open items 11 to 14 (§12). |
 | 0.1.6-draft | 2026-12-13 | Hermes (for Agos review) | `Format` implemented and specified in §4.3; `songbird fmt` (§8); round-trip tests (§12). |
 | 0.1.5-draft | 2026-12-13 | Hermes (for Agos review) | Issue #65: corpus is suite S1 in `go test`; the Python prototype is retired (§3). |
 | 0.1.4-draft | 2026-12-13 | Hermes (for Agos review) | Issue #64: semantic layer; `Tree` is typed, with `Origin` per object and `BuildTree` (§4.1, §4.2); shipped objects added by `BuildTree`; `Semantic` and `Documents` (§5.2). |
