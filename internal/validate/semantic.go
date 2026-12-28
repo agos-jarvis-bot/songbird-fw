@@ -56,6 +56,13 @@ const (
 	RuleDHCPReservationSubnet    = "dhcp-reservation-subnet"
 	RuleDHCPReservationDup       = "dhcp-reservation-dup"
 	RuleDHCPAdvertisesSilentServ = "dhcp-advertises-silent-service"
+	RuleSubnetOverlap            = "subnet-overlap"
+	RuleGatewaySubnet            = "gateway-subnet"
+	RuleGroupInterface           = "group-interface"
+	RuleDuplicateProtocol        = "duplicate-protocol"
+	RuleDHCPGatewayInRange       = "dhcp-gateway-in-range"
+	RuleDHCPReservationOwnAddr   = "dhcp-reservation-own-address"
+	RuleListenOnTwice            = "listen-on-twice"
 )
 
 // Rules lists every rule ID of the semantic layer. A test keeps it equal to
@@ -70,6 +77,8 @@ var Rules = []string{
 	RuleSystemSingleton, RuleDNS64WithoutNAT64, RuleRecursiveUpstreams, RuleDHCPNeedsStatic,
 	RuleDHCPRangeOrder, RuleDHCPRangeSubnet, RuleDHCPRangeOwnAddress, RuleDHCPGatewaySubnet,
 	RuleDHCPReservationSubnet, RuleDHCPReservationDup, RuleDHCPAdvertisesSilentServ,
+	RuleSubnetOverlap, RuleGatewaySubnet, RuleGroupInterface, RuleDuplicateProtocol,
+	RuleDHCPGatewayInRange, RuleDHCPReservationOwnAddr, RuleListenOnTwice,
 }
 
 // Namespaces: objects of the kinds in one namespace share their names.
@@ -103,12 +112,18 @@ func Semantic(t *config.Tree) []diag.Issue {
 	c.colors()
 	c.colorReferences()
 	c.interfaces()
+	c.subnetOverlaps()
+	c.gateways()
 	c.duplicateVLANsAndDevices()
 	c.zones()
 	c.addresses()
 	c.groups()
+	c.groupInterfaces()
 	c.predefined()
+	c.duplicateProtocols()
 	c.systems()
+	c.dhcpNetworkRules()
+	c.listenOnTwice()
 	c.ruleSets()
 	diag.Sort(c.out)
 	return c.out

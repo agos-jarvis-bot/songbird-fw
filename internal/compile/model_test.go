@@ -20,6 +20,15 @@ func model(t testing.TB, objects ...string) *compile.Model {
 	return m
 }
 
+func modelUnchecked(t testing.TB, objects ...string) *compile.Model {
+	t.Helper()
+	m, err := compile.NewModel(configtest.Unchecked(t, objects...))
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	return m
+}
+
 func network(extra ...string) []string {
 	o := configtest.Object
 	return append([]string{
@@ -347,7 +356,9 @@ func TestAccess(t *testing.T) {
 
 func TestRoute(t *testing.T) {
 	o := configtest.Object
-	m := model(t, network(
+	// Overlapping subnets are forbidden by DM-04; this test checks which one
+	// the router picks, so the tree skips the semantic rules on purpose.
+	m := modelUnchecked(t, network(
 		o("Interface", "host", `{type: physical, device: eth5, ipv4: {mode: static, addresses: ["10.0.1.129/25"]}}`),
 		o("Interface", "site", `{type: physical, device: eth6, ipv4: {mode: static, addresses: ["10.0.0.1/16"]}}`))...)
 	for a, want := range map[string]string{

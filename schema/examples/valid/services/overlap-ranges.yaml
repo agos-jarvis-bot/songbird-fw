@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../songbird.schema.json
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Service"
+metadata:
+  name: "overlap-ranges"
+  comment: "Overlapping but different port ranges are allowed (DM-17)"
+spec:
+  protocols:
+    - { protocol: "tcp", port: "8000-8100" }
+    - { protocol: "tcp", port: "8050-8150" }

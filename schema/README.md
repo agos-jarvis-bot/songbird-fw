@@ -89,7 +89,14 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `dnat-service-from-shape` / `dnat-service-mismatch` | `translateServiceFrom` has one tcp/udp/sctp entry with a single port or a range; the rule's `service` is then exactly one Service with the same protocol and the same number of ports |
 | `system-singleton` | At most one System object |
 | `dhcp-needs-static` / `dhcp-range-subnet` / `dhcp-range-order` / `dhcp-range-own-address` / `dhcp-gateway-subnet` / `dhcp-reservation-subnet` / `dhcp-reservation-dup` | DHCP pool well-formed against its Interface |
+| `dhcp-gateway-in-range` | A DHCP pool's `gateway` does not lie in its dynamic range (DM-26) |
+| `dhcp-reservation-own-address` | A DHCP reservation is neither an address of the Interface nor the pool's gateway (DM-29) |
 | `dhcp-advertises-silent-service` | R-017.6 coherence between DHCP-advertised DNS/NTP and `listenOn` |
+| `subnet-overlap` | Two Interfaces cannot have IPs in overlapping subnets (DM-04); secondary addresses of one Interface may share a subnet |
+| `gateway-subnet` | An Interface's `ipv4.gateway` lies in one of its subnets and is not one of its own addresses (DM-46) |
+| `group-interface` | All members of an AddressGroup belong to the same Interface and the group's `interface` equals it, or none is bound (DM-16) |
+| `duplicate-protocol` | A Service has no two identical protocol entries (DM-17); overlapping but different port ranges are allowed |
+| `listen-on-twice` | An Interface appears at most once in the expanded `listenOn` of DNS or NTP (DM-45) |
 | `predefined-immutable` / `any-protocol` | Shipped `any`/`any6`/Service `any` are immutable; `predefined: true` and `protocol: any` are allowed only on them (`predefined-unknown` above covers unknown `predefined: true` names on both Colors and core objects) |
 | `unsupported-address-kind` | An enabled rule may not reference an FQDN or MAC Address (in `source`, `destination` or `translateDestinationFrom`) until the Data Plane supports them (RA R-012.4) |
 | `dns64-without-nat64` / `recursive-upstreams` | System cross-section consistency |

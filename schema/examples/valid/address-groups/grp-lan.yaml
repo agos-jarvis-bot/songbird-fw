@@ -6,4 +6,5 @@ metadata:
   comment: "Everything in the office network"
   color: "blue"
 spec:
+  # Members of different Interfaces cannot be bound (DM-16).
   members: ["lan1-subnet", "printers"]

@@ -66,6 +66,12 @@ spec:
         leaseTime: "1h"
         dnsServers: ["9.9.9.9"]
         ntpServers: ["162.159.200.1"]
+      guest:
+        range: { start: "10.10.0.100", end: "10.10.0.150" }
+        gateway: "10.10.0.254"            # outside the range, inside the subnet (DM-26)
+        dnsServers: ["9.9.9.9"]
+        reservations:
+          - { mac: "aa:bb:cc:dd:ee:99", address: "10.10.0.50", hostname: "printer-guest" }  # neither own nor gateway (DM-29)
 
   logging:
     directory: "/var/lib/songbird/log"

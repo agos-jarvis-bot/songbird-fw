@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../songbird.schema.json
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Interface"
+metadata:
+  name: "guest"
+  comment: "Guest network; two addresses in overlapping subnets of one Interface are allowed (DM-04)"
+spec:
+  type: "physical"
+  device: "enp4s0"
+  ipv4:
+    mode: "static"
+    addresses: ["10.10.0.1/24", "10.10.0.200/25"]
