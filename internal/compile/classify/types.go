@@ -3,14 +3,18 @@
 // data plane (M2-03, Test Plan §6 suite S3, R-014.4, R-046.1).
 package classify
 
-import "net/netip"
+import (
+	"net/netip"
+
+	"github.com/songbird-fw/songbird-fw/internal/limits"
+)
 
 // Capacity constants mirroring bpf/c/types.h and ADR-0006.
 const (
 	BitmapWords        = 16
-	MaxRulesets        = 256
-	MaxRulesPerRuleset = 1024
-	MaxPortClasses     = 1024
+	MaxRulesets        = limits.Rulesets
+	MaxRulesPerRuleset = limits.RulesPerRuleset
+	MaxPortClasses     = limits.PortClasses
 )
 
 // Drop reason wire values mirroring enum drop_reason in bpf/c/types.h.

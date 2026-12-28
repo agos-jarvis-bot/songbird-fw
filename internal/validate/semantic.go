@@ -66,6 +66,7 @@ const (
 	RuleDHCPGatewayInRange       = "dhcp-gateway-in-range"
 	RuleDHCPReservationOwnAddr   = "dhcp-reservation-own-address"
 	RuleListenOnTwice            = "listen-on-twice"
+	RuleCapacity                 = "capacity"
 )
 
 // Rules lists every rule ID of the semantic layer. A test keeps it equal to
@@ -83,6 +84,7 @@ var Rules = []string{
 	RuleDHCPReservationSubnet, RuleDHCPReservationDup, RuleDHCPAdvertisesSilentServ,
 	RuleSubnetOverlap, RuleGatewaySubnet, RuleGroupInterface, RuleDuplicateProtocol,
 	RuleDHCPGatewayInRange, RuleDHCPReservationOwnAddr, RuleListenOnTwice,
+	RuleCapacity,
 }
 
 // Namespaces: objects of the kinds in one namespace share their names.
@@ -130,6 +132,7 @@ func Semantic(t *config.Tree) []diag.Issue {
 	c.listenOnTwice()
 	c.ruleSets()
 	c.dnatConflicts()
+	c.capacity()
 	diag.Sort(c.out)
 	return c.out
 }

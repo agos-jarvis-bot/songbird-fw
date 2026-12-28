@@ -25,7 +25,7 @@ The model covers **IPv4 only**. IPv6 and Router Advertisement are deferred (see 
 - **DM-36** applies to the effective list of a pair of Interfaces, as the design notes already said, and covers the other limits of ADR-0006.
 - **DM-41**: a `dnat` Policy that never decides is a finding of `songbird lint` (R-064), like every other Policy without effect, not a Validator warning.
 - **DM-46** added: the `gateway` of an Interface, which the schema has and this model did not.
-- [Schema alignment](#schema-alignment) lists the constraints that the Validator does not enforce yet.
+- The Validator enforces all constraints on what the schema has today (issues #157, #158, #159). `StaticRoute` follows with the schema.
 
 **0.8** — DNAT matched after translation
 
@@ -562,12 +562,6 @@ The 2026-10-19 decisions (removing `Interface.spec.role`, limiting `allowAccess`
 Still to align or add in the schema:
 
 - `StaticRoute` (DM-22, DM-23; needed in 0.1, milestone M2b; issue #160).
-
-Accepted by the Validator today although this model forbids it (checked 2026-12-28, one configuration per constraint; issue #159):
-
-| Constraint | What gets through |
-|---|---|
-| DM-36 | More Policies or DNAT entries than the Data Plane can hold |
 
 *(Policy field `log` removed from `ruleset.schema.json`, `v1alpha1.Rule` and `examples/valid/` in this cleanup.)*
 

@@ -1,0 +1,4 @@
+apiVersion: "config.songbird-fw.com/v1alpha1"
+kind: "Service"
+metadata: { name: "web" }
+spec: { protocols: [{ protocol: "tcp", port: "20000-39999" }] }

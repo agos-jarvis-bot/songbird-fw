@@ -69,6 +69,7 @@ internal/
   config/v1alpha1/       Go types of every kind, written by hand and checked against schema/*.schema.json by a test (issue #62)
   configstore/           Config Manager: Git repository, commits, subscription, schema migration (ADR-0008)
   validate/              Validator: schema layer + semantic rules (§6)
+  limits/                capacity limits of the Data Plane (ADR-0006), shared by validate and compile
   compile/               Compiler: tree -> Model (§5.3), Model + facts -> Plan (pure)
   compile/classify/      classifier bitmaps and the reference Go classifier (M2, suite S3)
   policy/                questions about the policy, from the Model alone: `explain` (§8.1), `diff` (§8.2), `test` (§8.3), `lint` (§8.4)
@@ -97,7 +98,7 @@ test/
 | Package | May import (inside `internal/`) | Must not import |
 |---|---|---|
 | `config` | `config/v1alpha1`, `diag` | everything else in `internal/` |
-| `validate`, `compile` | `config`, `config/v1alpha1`, `diag`, `plan` (compile only) | anything doing I/O: `configstore`, `driver/...`, `api`, `os`/`net` for side effects |
+| `validate`, `compile` | `config`, `config/v1alpha1`, `diag`, `limits`, `plan` (compile only) | anything doing I/O: `configstore`, `driver/...`, `api`, `os`/`net` for side effects |
 | `driver/*` | `driver`, `plan`, `errs`, `diag` | `config`, `configstore`, `validate`, `compile`, other drivers |
 | `apply` | `driver`, `plan`, `errs` | `config`, `compile`, `reconcile` |
 | `reconcile` | `configstore`, `config`, `validate`, `compile`, `apply`, `plan`, `driver`, `diag`, `errs` | `api`, `cli` |

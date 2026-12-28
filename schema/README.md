@@ -103,6 +103,7 @@ Decision: **JSON Schema is the normative artifact**; the cross-object rules that
 | `predefined-immutable` / `any-protocol` | Shipped `any`/`any6`/Service `any` are immutable; `predefined: true` and `protocol: any` are allowed only on them (`predefined-unknown` above covers unknown `predefined: true` names on both Colors and core objects) |
 | `unsupported-address-kind` | An enabled rule may not reference an FQDN or MAC Address (in `source`, `destination` or `translateDestinationFrom`) until the Data Plane supports them (RA R-012.4) |
 | `dns64-without-nat64` / `recursive-upstreams` | System cross-section consistency |
+| `capacity` | Effective Policy lists per Interface pair, number of lists, total effective Policies and DNAT entries fit in the Data Plane (DM-36, ADR-0006) |
 
 ## Usage
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/songbird-fw/songbird-fw/internal/compile"
 	"github.com/songbird-fw/songbird-fw/internal/config/configtest"
+	"github.com/songbird-fw/songbird-fw/internal/limits"
 )
 
 func model(t testing.TB, objects ...string) *compile.Model {
@@ -98,8 +99,9 @@ func TestAddressWithoutIPInARule(t *testing.T) {
 	}
 }
 
-// If too many rules got past the Validator (DM-36), NewModel must refuse them: the data
-// plane cannot hold more, and nobody may get an answer about a configuration that cannot be loaded.
+// The Validator rejects these configurations with rule capacity (DM-36); NewModel
+// keeps its own check as a safety net: the data plane cannot hold more, and nobody
+// may get an answer about a configuration that cannot be loaded.
 // Verifies-part: R-061
 func TestTooManyRules(t *testing.T) {
 	o := configtest.Object
@@ -128,6 +130,148 @@ func TestTooManyRules(t *testing.T) {
 			t.Errorf("%d rules, traffic inside the zone %s: %v", c.n, c.intraZone, err)
 		}
 	}
+}
+
+// At the limit the Validator and the compiler must count alike: NewModel and
+// Classifier accept the same configurations (DM-36, ADR-0006).
+func TestCapacityLimitsAgree(t *testing.T) {
+	o := configtest.Object
+	rules := func(prefix string, n int) string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf(`{name: %s%d, %s}`, prefix, i, accept)
+		}
+		return strings.Join(out, ", ")
+	}
+	ruleSet := func(name, from, to, body string) string {
+		return o("RuleSet", name, fmt.Sprintf(`{from: %s, to: %s, rules: [%s]}`, from, to, body))
+	}
+	ids := func(names []string) map[string]uint16 {
+		m := map[string]uint16{}
+		for i, n := range names {
+			m[n] = uint16(i + 1) // #nosec G115 -- small test networks
+		}
+		return m
+	}
+
+	t.Run("rules per list", func(t *testing.T) {
+		objects := []string{
+			o("Interface", "lan1", `{type: physical, device: eth1}`),
+			o("Interface", "lan2", `{type: physical, device: eth2}`),
+			o("Zone", "internal", `{interfaces: [lan1, lan2], intraZoneTraffic: allow}`),
+			ruleSet("a", "lan1", "lan2", rules("a", 512)),
+			ruleSet("b", "lan1", "internal", rules("b", 511)),
+		}
+		m := model(t, objects...)
+		list, err := m.Classifier(ids([]string{"lan1", "lan2"}))
+		if err != nil {
+			t.Fatalf("Classifier at the limit: %v", err)
+		}
+		found := false
+		for _, rs := range list {
+			if rs.InIf == 1 && rs.OutIf == 2 {
+				found = true
+				if len(rs.Rules) != limits.RulesPerRuleset {
+					t.Errorf("lan1 -> lan2 has %d rules, want %d", len(rs.Rules), limits.RulesPerRuleset)
+				}
+			}
+		}
+		if !found {
+			t.Error("Classifier has no RuleSet for lan1 -> lan2")
+		}
+		above := append(objects[:4:4], ruleSet("b", "lan1", "internal", rules("b", 512)))
+		if _, err := compile.NewModel(configtest.Unchecked(t, above...)); err == nil || !strings.Contains(err.Error(), "lan1 -> lan2 has") {
+			t.Errorf("one rule above the list limit: %v", err)
+		}
+	})
+
+	t.Run("number of lists", func(t *testing.T) {
+		const ifaceCount = 17
+		var objects []string
+		names := make([]string, ifaceCount)
+		for i := range names {
+			names[i] = fmt.Sprintf("i%02d", i)
+			objects = append(objects, o("Interface", names[i], fmt.Sprintf(`{type: physical, device: eth%d}`, i)))
+		}
+		build := func(n int) []string {
+			objs := append([]string(nil), objects...)
+			idx := 0
+			for a := range ifaceCount {
+				for b := range ifaceCount {
+					if a == b || idx >= n {
+						continue
+					}
+					objs = append(objs, ruleSet(fmt.Sprintf("rs%03d", idx), names[a], names[b], rules("r", 1)))
+					idx++
+				}
+			}
+			return objs
+		}
+		m := model(t, build(limits.Rulesets)...)
+		list, err := m.Classifier(ids(names))
+		if err != nil || len(list) != limits.Rulesets {
+			t.Fatalf("Classifier at %d lists: %v, %d lists", limits.Rulesets, err, len(list))
+		}
+		seen := map[uint16]bool{}
+		for _, rs := range list {
+			seen[rs.ID] = true
+		}
+		if len(seen) != limits.Rulesets {
+			t.Errorf("classifier used %d different list IDs, want %d", len(seen), limits.Rulesets)
+		}
+		above, err := compile.NewModel(configtest.Unchecked(t, build(limits.Rulesets+1)...))
+		if err != nil {
+			t.Fatalf("NewModel above list limit: %v", err)
+		}
+		if _, err := above.Classifier(ids(names)); err == nil || !strings.Contains(err.Error(), "more than 256 different lists") {
+			t.Errorf("one list above the limit: %v", err)
+		}
+	})
+
+	t.Run("total effective policies only counted", func(t *testing.T) {
+		var objects []string
+		names := make([]string, 64)
+		for i := range names {
+			names[i] = fmt.Sprintf("a%02d", i+1)
+			objects = append(objects, o("Interface", names[i], fmt.Sprintf(`{type: physical, device: eth%d}`, i+10)))
+		}
+		objects = append(objects,
+			o("Interface", "b", `{type: physical, device: eth99}`),
+			o("Zone", "za", `{interfaces: [`+strings.Join(names, ", ")+`]}`),
+			ruleSet("big", "za", "b", rules("big", 1023)),
+		)
+		for i, name := range names {
+			objects = append(objects, ruleSet(fmt.Sprintf("x%02d", i+1), name, "b", rules("x", 1)))
+		}
+		m := model(t, objects...)
+		list, err := m.Classifier(ids(append(names, "b")))
+		if err != nil {
+			t.Fatalf("Classifier at the total limit: %v", err)
+		}
+		var sum int
+		for _, rs := range list {
+			sum += len(rs.Rules)
+		}
+		if sum != limits.EffectivePolicies {
+			t.Errorf("compiler counts %d effective policies, want %d", sum, limits.EffectivePolicies)
+		}
+	})
+
+	t.Run("DNAT entries", func(t *testing.T) {
+		objects := []string{
+			o("Interface", "wan1", `{type: physical, device: eth1, ipv4: {mode: static, addresses: ["203.0.113.2/24"]}}`),
+			o("Interface", "lan1", `{type: physical, device: eth2, ipv4: {mode: static, addresses: ["192.168.1.1/24"]}}`),
+			o("Address", "net", `{subnet: "10.0.0.0/24"}`),
+			o("Address", "host", `{subnet: "192.168.1.10/32"}`),
+			o("Service", "orig", `{protocols: [{protocol: tcp, port: "10000-10063"}]}`),
+			o("Service", "dest", `{protocols: [{protocol: tcp, port: "20000-20063"}]}`),
+			o("RuleSet", "rs", `{from: wan1, to: lan1, rules: [{name: r, source: [any], destination: [host], service: [dest], action: accept, nat: {type: dnat, translateDestinationFrom: [net], translateServiceFrom: orig}}]}`),
+		}
+		m := model(t, objects...)
+		if _, err := m.Classifier(ids([]string{"wan1", "lan1"})); err != nil {
+			t.Fatalf("Classifier at the DNAT limit: %v", err)
+		}
+	})
 }
 
 func TestInterfacesThatAreDown(t *testing.T) {
