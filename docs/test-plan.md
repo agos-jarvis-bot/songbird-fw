@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | TP – Test Plan |
-| **Version** | 0.1.16-draft (v0, updated through milestone M2) |
+| **Version** | 0.1.17-draft (v0, updated through milestone M2) |
 | **Status** | Draft for team review |
 | **Inputs** | RA (`docs/requirements-analysis.md`, verification column), Project Plan §9, `docs/architecture/dataplane.md`, `schema/` corpus |
 | **Maintained** | This document starts at M0 and is updated in the same milestone that adds a behaviour (Project Plan §9). The matrix never lags the code. |
@@ -61,6 +61,7 @@ Every test case has a stable identifier, used in code annotations, the traceabil
 | NAT | SNAT/DNAT (TC) |
 | EVENT | Events, traffic log, counters |
 | CFG | Loader, compiler, apply, rollback |
+| POLICY | Policy tool: `explain`, `diff`, `test`, `lint`, `import` |
 | NET | Netlink, interfaces, routing |
 | SYS | System services (DHCP/DNS/NTP) |
 | AUTH | Auth, audit, UI security (0.3+) |
@@ -124,6 +125,7 @@ Each suite maps to the 0.1 exit criteria (Project Plan §2.2). "Owner" = the mil
 | S6 | **NAT** | L2-NAT | Masquerade, SNAT pool, DNAT with/without port translation (single port and port range), DNAT and SNAT on one Flow (`both`), traffic sent directly to the internal address not matched by the `dnat` Policy, reply translation, checksum with offloads on/off | M4 | 3 |
 | S7 | **Apply & resilience** | L2-CFG | Atomic apply with deliberately broken block → byte-identical rollback (R-020.6); `kill -9` keeps forwarding, restart re-attaches to pinned maps | M3 | 4, 5 |
 | S8 | **Benchmark smoke** | L4-PERF | pktgen in netns: pps/latency/session-scale report; numbers proposed to RA R-047…R-049 | M5 | 7 |
+| S9 | **Policy tool** | L1-POLICY | `explain` and `diff` against each other and against the reference classifier (R-061, R-062); expectations that hold, that fail and that name no connection (R-063); one sample per `lint` finding, and no `diff` after removing a reported Policy (R-064); OPNsense samples with expected tree and report, planted secrets, blocked connections (R-065) | M2b | exit gate of M2b |
 
 S3's fuzz and S5's PMTUD are the two suites most likely to surface design bugs; schedule them early in their milestones.
 
@@ -138,7 +140,7 @@ S3's fuzz and S5's PMTUD are the two suites most likely to surface design bugs; 
 - **L5/L6**: a checklist exists in the PR template for the artifact type being reviewed.
 
 ### Per release (0.1)
-1. All suites S1–S8 green on `main` and on the release tag, on both CI-fast and CI-bpf.
+1. All suites S1–S9 green on `main` and on the release tag, on both CI-fast and CI-bpf.
 2. Matrix: every Must requirement of the 0.1 scope `covered`; zero `red`.
 3. Benchmark report attached to the release notes, with the reference platform named.
 4. Zero open flaky-test quarantines older than one milestone.
@@ -161,6 +163,7 @@ S3's fuzz and S5's PMTUD are the two suites most likely to surface design bugs; 
 | M0 | This plan reviewed; netns helper designed |
 | M1 | S1 in CI; matrix job live (annotations parsed, even if mostly `uncovered`); CI-bpf workflow with the `test/env` preflight (ADR-0019) |
 | M2 | `L1-CFG` map-load test in M2-01 (loads every BPF map with its declared type and key/value sizes on CI-bpf, failing on invalid `ARRAY` keys or struct-size drift); S2–S5; fuzz equivalence running nightly if too slow for per-PR; CI-target nightly job with the first L2 suite |
+| M2b | S9; the GitHub Action tested by pull requests on this repository (R-066) |
 | M3 | S7 |
 | M4 | S6 |
 | M5 | S8 on the Bench self-hosted runner; release gate §7 enforced on the tag |
@@ -201,3 +204,4 @@ The person who ships a feature writes its tests; the other person reviews both. 
 | 0.1.14-draft | 2026-12-25 | Hermes (for Agos review) | S5 covers the egress check (`L1-EGR`, `L2-EGR`) and changes under an active Flow (`L2-ACT`). |
 | 0.1.15-draft | 2026-12-25 | Hermes (for Agos review) | S4 and S5 cover a full connection table (`L1-CT-07x`, `L2-FULL`). |
 | 0.1.16-draft | 2026-12-25 | Hermes (for Agos review) | S4 covers the sweeper (`L1-CT-08x`); `L2-FULL` covers how it makes room. |
+| 0.1.17-draft | 2026-12-28 | Hermes (for Agos review) | Area `POLICY` and suite S9 for the policy tool (milestone M2b). |

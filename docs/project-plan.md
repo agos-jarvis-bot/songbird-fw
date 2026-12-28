@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | PP – Project Plan |
-| **Version** | 0.2.15-draft |
+| **Version** | 0.2.16-draft |
 | **Status** | Draft for team decision |
 | **Inputs** | [Requirements Analysis](requirements-analysis.md), [architecture documents](architecture/README.md), [ADRs](../adr/README.md), [YAML schema](../schema/README.md), prototypes |
 | **Outputs** | Release scope, milestones, work breakdown, risk register, process rules |
@@ -14,7 +14,7 @@
 
 ## 1. Purpose and planning approach
 
-This plan turns the Requirements Analysis into an ordered sequence of releases, each of which is a **usable firewall**, not a pile of components. The guiding rule is the one from the RA preface: *coding is a consequence of design*. Every release therefore has the same internal order — design → detailed design → tests defined → code → verification — and no release starts coding before its ADRs are written.
+This plan turns the Requirements Analysis into an ordered sequence of releases, each of which is a **usable firewall**, not a pile of components (the preview 0.0.1 is the one exception, §2.1). The guiding rule is the one from the RA preface: *coding is a consequence of design*. Every release therefore has the same internal order — design → detailed design → tests defined → code → verification — and no release starts coding before its ADRs are written.
 
 The plan is **incremental** (each release adds end-to-end capability) and **iterative** (each release may revise the architecture through ADRs). It is not a waterfall: the RA, the architecture and this plan are living documents versioned in Git and changed through pull requests, exactly like the code.
 
@@ -33,12 +33,13 @@ The plan is **incremental** (each release adds end-to-end capability) and **iter
 
 ## 2. Release roadmap
 
-Four releases. Each is defined by (a) a one-sentence capability statement, (b) the exact requirement IDs it closes, (c) an exit criterion that is a test, not an opinion.
+Four releases, after a preview of the command-line tools. Each is defined by (a) a one-sentence capability statement, (b) the exact requirement IDs it closes, (c) an exit criterion that is a test, not an opinion.
 
 ### 2.1 Overview
 
 | Release | Capability statement | Closes (RA IDs) |
 |---|---|---|
+| **0.0.1 "Policy tool"** (preview) | One program, without a firewall, a daemon or root: it validates, explains, compares, tests and lints a Songbird Configuration, and imports one from OPNsense. | the *Policy tool* row of §2.2 |
 | **0.1 "Vertical slice"** | A Linux VM with Songbird installed forwards IPv4 between two interfaces as a *stateful*, YAML-configured firewall with SNAT/DNAT, managed only through the CLI, with flow events on stdout/file. | see §2.2 |
 | **0.2 "Network appliance"** | Adds DHCP, DNS, NTP, the read-only Web UI with live traffic log and the first rule editor; still a dev VM image. | see §2.3 |
 | **0.3 "Product"** | Immutable Hadron image with A/B updates, HTTPS management with authentication/audit, GitOps commit/push, setup wizard. First version someone else can install. | see §2.3 |
@@ -48,7 +49,9 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 
 **Principle**: 0.1 proves the two riskiest bets at once — (1) that the eBPF classifier + own conntrack design in `dataplane.md` works, and (2) that "YAML → validate → compile → atomic apply" is a sound control-plane model. Everything that does not serve those two proofs is deferred, *including Must requirements*.
 
-#### In scope (44 requirements: 40 Must, 4 Should)
+**One exception, decided on 2026-12-23**: the policy tool comes before the daemon (milestone M2b). It is useful to someone who has no Songbird firewall yet, it needs neither the kernel nor hardware, and it tests the Compiler that the daemon will use.
+
+#### In scope (49 requirements: 40 Must, 8 Should, 1 Could)
 
 | Area | IDs | Notes |
 |---|---|---|
@@ -58,7 +61,7 @@ Four releases. Each is defined by (a) a one-sentence capability statement, (b) t
 | Stateful | **R-045, R-045.1, R-045.2** | Accepted in RA 2.0.6. A stateless firewall proves nothing. |
 | Default deny & events | R-033, R-026, R-026.1 | Events to a local JSON-lines file; no UI. |
 | Configuration | R-020, R-020.1, R-020.2, R-020.3, R-020.4, R-020.6, R-020.7 | Import/export/validate/atomic apply; export writes one object per file. R-020.5 (secret encryption) deferred: 0.1 has no secrets. |
-| Tooling | R-052, R-061, R-062 | `songbird validate` CLI (Must since RA 2.0.6). `songbird explain`: which Policy decides about a packet, from the YAML alone (RA 2.0.9). `songbird diff`: what a change opens and closes (RA 2.0.10). |
+| Policy tool | R-052, R-061, R-062, R-063, R-064, R-065, R-066, R-067 (C) | Commands that need only the YAML: `songbird validate` (Must since RA 2.0.6), `explain`, `diff`, `test`, `lint`, `import opnsense`; the GitHub Action and the browser playground built on them. Published early as 0.0.1. The Should and Could items do not hold back 0.1. |
 | Fragments | R-053 | Default drop of non-initial fragments; trivial once the parser exists. |
 | Anti-spoofing | R-060 | A new Flow is accepted only from the Interface its source is behind. Added in RA 2.0.8. |
 | Management access | R-056 | ICMP echo and SSH per Interface (HTTPS management comes with the UI). Decided in issue #41: `ssh` is active in `allowAccess` from 0.1. |
@@ -109,14 +112,15 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 | **M0** | **Plan & architecture baseline** | This plan approved; the *Proposed* ADRs needed by 0.1 moved to *Accepted* (or revised), ADR-0002, 0006 and 0007 accepted as *targets* (§5); ADR-0011 and ADR-0013 written (§5); RA proposals decided (done in RA 2.0.6); deployment view added to the architecture docs; monorepo import merged (done); **Test Plan v0** (§9: methods, infrastructure, environments, traceability-matrix format and test-ID convention); **data-plane detailed design** (detailed design of WBS 3: BPF map layouts with key/value structs, program structure and tail-call boundaries, generation-swap protocol) — the document M2 codes against. | Every ADR of §5 marked for M0 is accepted, or accepted as a target where it waits for a spike or the benchmark; architecture, Test Plan v0 and data-plane detailed design reviewed by both team members. | 5–7 |
 | **M1** | **Schema & validator** | `songbird validate` in Go (JSON Schema layer via `santhosh-tekuri/jsonschema`, semantic layer from the rule table in `schema/README.md`); example corpus as test suite; Go types checked against the schema by a test; CI pipeline (lint, unit tests, corpus); **control-plane detailed design** (detailed design of WBS 2 and 4: Go package layout, loader/compiler/applier interfaces with signatures, reconciliation states and error model) — the document M3 codes against. | Exit criterion 1; control-plane detailed design merged. | 8–10 |
 | **M2** | **Data-plane core** | `bpf2go` project skeleton; parser (L2/VLAN/IPv4 with IHL/fragments, 128-bit address normalisation); bit-vector classifier with two-generation maps; own conntrack with SYN-separate map, RELATED, timeouts, sweep; ring-buffer events; `PROG_TEST_RUN` unit tests; fuzz equivalence against the Go reference classifier. | Exit criteria 2 (filtering part), 6. | 20–28 |
+| **M2b** | **Policy tool (preview 0.0.1)** | Validator enforces every constraint of the domain model; `StaticRoute` in the schema, the Validator and the Compiler (DM-22, DM-23, R-001.5); `songbird test`, `songbird lint`, `songbird import opnsense`; GitHub Action; signed binaries, CHANGELOG and user guide; browser playground. | R-063 to R-065 covered in the traceability matrix; the Action runs on this repository (R-066); a real OPNsense configuration is imported and every item of it is accounted for; `v0.0.1` published and its signature verified on a clean machine. | ⟨fill⟩ |
 | **M3** | **Control-plane core** | Loader/compiler: YAML → object graph → map contents (LPM tries, port classes, effective Policy list per ordered pair of Interfaces, DM-42); netlink application of interfaces/VLANs/addresses/routes (distance and priority, R-001.5); atomic apply with generation swap and rollback; pinned maps and re-attach; event consumer writing JSON-lines; `songbird apply`, `songbird status`, `songbird export`. | Exit criteria 4, 5. | 14–18 |
 | **M4** | **NAT in TC** | DNAT (match after translation, rewrite in TC ingress), SNAT masquerade and pool with port allocation (TC egress), reverse translations via conntrack, checksum handling; integration tests with real traffic. | Exit criterion 3. | 10–14 |
 | **M5** | **Integration, benchmark, release** | netns integration suite in CI; benchmark harness (pktgen/TRex) and report; reference platform chosen (C-003) and target numbers proposed for RA R-047…R-049; packaging (`.deb` + systemd unit); user guide for the CLI; **REST API design** (OpenAPI draft for the UI of 0.2, routes and models already sketched in the PoC feasibility study); 0.1 tag. | Exit criterion 7; all 7 criteria green. | 10–12 |
-| | **Total 0.1** | | | **67–89 pd** |
+| | **Total 0.1**, without M2b | | | **67–89 pd** |
 
 **Detailed design before code.** Every WBS branch that produces code is preceded by a detailed-design document written in an earlier milestone: data plane (WBS 3) at M0, control plane (WBS 2, 4) at M1, REST API at M5 for the 0.2 UI. The Test Plan starts as v0 at M0 and is updated at every release; no implementation work starts before its document is merged and reviewed by both team members.
 
-**Parallelism**: M1 and M2 start together (one person each); M3 depends on M1 and on M2's map layout; M4 depends on M2+M3; M5 integrates. Critical path: M0 → M2 → M4 → M5.
+**Parallelism**: M1 and M2 start together (one person each); M2b depends on M1 and on the Compiler model, not on the data plane, and comes before M3 (§2.2); M3 depends on M1 and on M2's map layout; M4 depends on M2+M3; M5 integrates. Critical path: M0 → M2 → M4 → M5.
 
 **Sanity check**: at 2 × 2 hours/week, 0.1 takes roughly 150 weeks — e.g. 30 weeks at 10 h/week each, 15 weeks at 20 h/week each. If that is too long, the lever is scope (drop VLAN or DNAT port translation from 0.1), **not** quality gates.
 
@@ -157,10 +161,19 @@ Milestones are gates, each with a deliverable that is reviewed in a PR. Estimate
 ├── 6 Release engineering (M5)
 │   ├── 6.1 Packaging & systemd unit
 │   └── 6.2 CLI user guide, CHANGELOG, tag
-└── 7 Spikes (time-boxed, parallel, not on the critical path)
-    ├── 7.1 Hadron: kernel version, bpffs, TCX availability (feeds 0.3)
-    ├── 7.2 XDP native vs generic on target NICs / PPPoE (feeds C-003)
-    └── 7.3 UI stack confirmation (React PoC already exists; feeds 0.2)
+├── 7 Spikes (time-boxed, parallel, not on the critical path)
+│   ├── 7.1 Hadron: kernel version, bpffs, TCX availability (feeds 0.3)
+│   ├── 7.2 XDP native vs generic on target NICs / PPPoE (feeds C-003)
+│   └── 7.3 UI stack confirmation (React PoC already exists; feeds 0.2)
+└── 8 Policy tool (M2b)
+    ├── 8.1 Validator: constraints of the domain model not enforced yet
+    ├── 8.2 Static routes: schema, Validator, Compiler model
+    ├── 8.3 songbird test
+    ├── 8.4 songbird lint
+    ├── 8.5 OPNsense importer
+    ├── 8.6 GitHub Action
+    ├── 8.7 Release 0.0.1: binaries, signature, CHANGELOG, user guide
+    └── 8.8 Browser playground (songbird-site)
 ```
 
 ---
@@ -204,10 +217,11 @@ Rule: **nothing merges without a review by the other person.** For a two-person 
 
 | Topic | Rule |
 |---|---|
+| Order of work | **Documents → issues → decision or code.** 1. A change starts in the documents (requirement, plan, architecture, detailed design), in its own PR. 2. Issues are derived from the documents. 3. A `type/adr` or `type/decision` issue ends with a decision of the team, recorded in an ADR or in the document that asks the question; every other issue ends with a PR that closes it. If the work shows that a document is wrong, the document is corrected first. |
 | Branching | Trunk-based: short-lived branches, PR into `main`, squash merge, `main` always green. |
 | Commits | Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`); body references requirement IDs (`Refs: R-045, R-033`). |
-| Issues | One issue per WBS leaf or smaller; labels `area/dataplane`, `area/controlplane`, `area/schema`, `area/docs`, `release/0.1`; GitHub Projects board with columns Backlog → Ready → In progress → Review → Done. |
-| Definition of Ready | Issue links the requirement IDs and the ADR(s) it depends on; verification method known. |
+| Issues | One issue per WBS leaf or smaller, with its milestone, one `type/*` label, at least one `area/*` label, `release/0.1` when it is in the 0.1 scope, and `status/blocked` while it waits for another issue. GitHub Projects board with columns Backlog → Ready → In progress → Review → Done. |
+| Definition of Ready | Issue links the requirement IDs and the ADR(s) it depends on; verification method known. The text stands on its own: behaviour, files, tests that must fail first, and what is out of scope, so that a person or an AI agent who knows only the repository can do it. |
 | Definition of Done | Code + tests merged; CI green; traceability matrix updated; docs updated if behaviour changed; reviewer approved. |
 | ADR | Required for any decision that is expensive to reverse. Template in `adr/0000-template.md`. Superseding is done by a new ADR, never by editing. |
 | Documentation | Markdown in-repo, Mermaid diagrams, built with Zensical from `mkdocs.yml` and published to GitHub Pages (decided in #39; `.github/workflows/docs.yaml`). The old LyX/PDF toolchain is not used. |
@@ -234,6 +248,7 @@ Scored Probability × Impact, 1–3 each. Reviewed at every milestone gate.
 | R8 | **Checksum / offload bugs in TC NAT** (GSO/GRO, csum partial). | 2 | 2 | 4 | Use `bpf_l3/l4_csum_replace`; test with offloads on and off in netns; TRex validation in M5. |
 | R9 | Performance targets unachievable with forwarding via kernel stack (option A). | 2 | 2 | 4 | 0.1 benchmark decides; option B fast path is already designed as a follow-up. |
 | R10 | **Tooling churn** (`cilium/ebpf` API changes, Go version). | 2 | 1 | 2 | Pin versions; Dependabot with review. |
+| R11 | **The importer opens something that OPNsense blocked**: the two rule models differ (OPNsense filters where a packet enters and knows no outgoing Interface). | 2 | 3 | 6 | R-065: accept less when a translation is not exact, and report it; mapping decided before the code; tests with connections the source blocks. |
 
 ---
 
@@ -315,3 +330,4 @@ Benefits: one PR can touch requirement, ADR, schema, code and test together; one
 | 0.2.13-draft | 2026-12-25 | Hermes (for Agos review) | R-060 (anti-spoofing) added to the 0.1 scope (§2.2). |
 | 0.2.14-draft | 2026-12-25 | Hermes (for Agos review) | R-061 (`songbird explain`) added to the 0.1 scope (§2.2). |
 | 0.2.15-draft | 2026-12-25 | Hermes (for Agos review) | R-062 (`songbird diff`) added to the 0.1 scope (§2.2). |
+| 0.2.16-draft | 2026-12-28 | Hermes (for Agos review) | Policy tool planned: preview 0.0.1 (§2.1), R-063 to R-067 in the 0.1 scope and the reason for the exception (§2.2), milestone M2b (§3), WBS 8 (§4), risk R11 (§8). Order of work: documents, issues, decision or code; issue labels and text (§7). |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.2.1-draft (2026-12-02: CLI and local socket, ADR-0020) |
+| Version | 0.2.2-draft (2026-12-28: policy tool, R-063 to R-067) |
 | Inputs | [Requirements Analysis](../requirements-analysis.md), [domain-model.md](domain-model.md), [dataplane.md](dataplane.md); the loop itself is detailed in [reconciliation.md](reconciliation.md) |
 | Scope | Components, responsibilities, interfaces, dependency rules, requirement traceability |
 | Not covered here | Deployment on Hadron (separate `deployment.md`), internal design of the eBPF Data Plane (`dataplane.md`) |
@@ -143,7 +143,7 @@ Informal contracts. Signatures belong to the Detailed Design.
 
 These rules are what makes the component view checkable. They should be enforced in CI (e.g. Go `internal` packages and an import linter).
 
-1. Web UI and CLI depend only on the REST API. The exceptions are the commands that need no appliance: `songbird validate` and `fmt` link the Validator, `explain` and `diff` also the Compiler. In 0.1, before the REST API exists, the CLI reaches the same routes through the local Unix socket (ADR-0020).
+1. Web UI and CLI depend only on the REST API. The exceptions are the commands that need no appliance: `songbird validate`, `fmt` and `import` link the Validator, `explain`, `diff`, `test` and `lint` also the Compiler. In 0.1, before the REST API exists, the CLI reaches the same routes through the local Unix socket (ADR-0020).
 2. The API Server never calls drivers, services or the Data Plane. It **writes** through the Config Manager and **reads** status through the Observer.
 3. Validator and Compiler are pure: no I/O, no clock, no global state.
 4. Only the Applier calls `Driver.Commit`. Only the Reconciler calls the Applier.
@@ -232,6 +232,9 @@ Every requirement has exactly one **responsible** component, which carries the v
 | R-052 (`songbird validate`) | CLI | Validator |
 | R-061 (`songbird explain`) | CLI | Validator, Compiler |
 | R-062 (`songbird diff`) | CLI | Validator, Compiler |
+| R-063 (`songbird test`), R-064 (`songbird lint`) | CLI | Validator, Compiler |
+| R-065 (`songbird import opnsense`) | CLI | Validator |
+| R-066 (GitHub Action), R-067 (browser playground) | CLI (the same commands, packaged) | Validator, Compiler |
 
 ### Future components
 
